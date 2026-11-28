@@ -7,6 +7,7 @@ A step-by-step installer and manager for a small ("lite") self-hosted Forward Em
 
 It runs [`../lite/docker-compose.yml`](../lite/docker-compose.yml), which has three containers: the app, with every process run by [`../lite/supervisor.js`](../lite/supervisor.js), plus MongoDB and Redis. The full install uses one container per process. One hostname, e.g. `mail.example.com`, serves MX, IMAP, SMTP and the web interface, so one certificate covers everything.
 
+
 ## Requirements
 
 * Docker with Compose v2. On macOS use OrbStack, Colima or Docker Desktop, with the VM given 4 GB or more.
@@ -16,6 +17,7 @@ It runs [`../lite/docker-compose.yml`](../lite/docker-compose.yml), which has th
   * inbound port 25 forwarded to the box
   * outbound port 25 open (often blocked on home connections)
   * reverse DNS for the public address
+
 
 ## Usage
 
@@ -27,6 +29,7 @@ forwardemail-selfhost status | up | down | logs -f | upgrade [--version v2.19.21
 ```
 
 An install lives in `~/forwardemail` by default; change it with `--dir` or `FORWARDEMAIL_DIR`. Keep a copy of its `.env`: mailboxes and stored credentials cannot be read without the secrets in it.
+
 
 ## Development
 

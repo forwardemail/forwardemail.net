@@ -22,6 +22,7 @@ This section documents the CI/CD workflow for ForwardEmail's self-hosted solutio
 * [Versioning](#versioning)
 * [Accessing Images](#accessing-images)
 * [Contributing](#contributing)
+  * [Building the Image Locally](#building-the-image-locally)
 
 
 ## Overview
