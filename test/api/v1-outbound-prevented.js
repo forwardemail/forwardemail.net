@@ -251,7 +251,16 @@ test("the GTUBE test string and a link to a malware site are prevented in monito
       return name === 'malware.example.net' ? ['0.0.0.0'] : ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers({}, fake);
+  // (the default resolver blocks nothing: a name the malware resolver blocks
+  //  is asked of it too, as one that points to 0.0.0.0 itself is not blocked)
+  const resolvers = spamScanner.getResolvers(
+    {},
+    {
+      async resolve4() {
+        return ['192.0.2.1'];
+      }
+    }
+  );
   resolvers.malware = fake;
   // (and its family resolver the other, and malware too)
   resolvers.family = {

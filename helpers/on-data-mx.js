@@ -788,6 +788,22 @@ function isInternalError(err, isMailbox = false) {
   );
 }
 
+//
+// Our ARC seal on a message we send on, made with one signing time, as our
+// DKIM signature is (see `helpers/sign-message.js`): without `signTime`
+// mailauth reads the clock for the `t=` it signs and again for the `t=` it
+// writes in the header, and a seal made as the second changes between the two
+// does not verify
+//
+function seal(unsealed, session) {
+  return sealMessage(unsealed, {
+    ...config.signatureData,
+    signTime: new Date(),
+    authResults: session.arc.authResults,
+    cv: session.arc.status.result
+  });
+}
+
 // eslint-disable-next-line max-params
 async function imap(alias, headers, session, body, _spamScan) {
   const accepted = [];
@@ -871,11 +887,7 @@ async function imap(alias, headers, session, body, _spamScan) {
     );
 
     const unsealed = Buffer.concat([headers.build(), body]);
-    const sealHeaders = await sealMessage(unsealed, {
-      ...config.signatureData,
-      authResults: session.arc.authResults,
-      cv: session.arc.status.result
-    });
+    const sealHeaders = await seal(unsealed, session);
 
     // Reject early if server is shutting down — avoids sending a
     // contradictory 421 after the sender has already transmitted the
@@ -1601,11 +1613,7 @@ async function forward(recipient, headers, session, body) {
     try {
       // (as it is sent, see `stuffBareCrDots`)
       const unsealed = stuffBareCrDots(Buffer.concat([headers.build(), body]));
-      const sealHeaders = await sealMessage(unsealed, {
-        ...config.signatureData,
-        authResults: session.arc.authResults,
-        cv: session.arc.status.result
-      });
+      const sealHeaders = await seal(unsealed, session);
       const raw = Buffer.concat([sealHeaders, unsealed]);
 
       const startTime = Date.now();
@@ -1728,11 +1736,7 @@ async function forward(recipient, headers, session, body) {
         Buffer.concat([headers.build(), body])
       );
 
-      const sealHeaders = await sealMessage(unsealed, {
-        ...config.signatureData,
-        authResults: session.arc.authResults,
-        cv: session.arc.status.result
-      });
+      const sealHeaders = await seal(unsealed, session);
 
       const raw = Buffer.concat([sealHeaders, unsealed]);
 
@@ -2242,13 +2246,7 @@ async function forward(recipient, headers, session, body) {
     const unsealed = isReportBlocked
       ? null
       : stuffBareCrDots(Buffer.concat([headers.build(), body]));
-    const sealHeaders = isReportBlocked
-      ? null
-      : await sealMessage(unsealed, {
-          ...config.signatureData,
-          authResults: session.arc.authResults,
-          cv: session.arc.status.result
-        });
+    const sealHeaders = isReportBlocked ? null : await seal(unsealed, session);
 
     //
     // a sender this alias's forwarding address reported (see
@@ -2404,11 +2402,7 @@ async function forward(recipient, headers, session, body) {
         const unsealed = stuffBareCrDots(
           Buffer.concat([headers.build(), body])
         );
-        const sealHeaders = await sealMessage(unsealed, {
-          ...config.signatureData,
-          authResults: session.arc.authResults,
-          cv: session.arc.status.result
-        });
+        const sealHeaders = await seal(unsealed, session);
 
         // retry sending the email
         try {

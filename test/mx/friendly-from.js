@@ -290,6 +290,7 @@ async function setup(t, exchange) {
       ].join('\r\n')
     );
 
+    // (with one signing time, see `seal` in `helpers/on-data-mx.js`)
     const sealHeaders = await sealMessage(message, {
       signingDomain: sealerDomain,
       selector: 'arc',
@@ -297,6 +298,7 @@ async function setup(t, exchange) {
         type: 'pkcs8',
         format: 'pem'
       }),
+      signTime: new Date(),
       authResults: `${sealerDomain} 1; spf=none; dmarc=none; dkim=none; arc=none`,
       cv: 'none'
     });

@@ -44,6 +44,15 @@ const spamScanner = require('#helpers/spam-scanner');
 const createStats = require('#helpers/spam-scanner-stats');
 
 const client = new Redis();
+
+// a resolver that blocks nothing, as the default one is: a name the malware
+// resolvers block is asked of it too, as one that points to 0.0.0.0 itself
+// is not blocked
+const PLAIN = {
+  async resolve4() {
+    return ['192.0.2.1'];
+  }
+};
 client.setMaxListeners(0);
 
 const DEFAULTS = structuredClone(config.spamScanner);
@@ -2371,7 +2380,7 @@ test('a scan never requests or connects to an address a message links to, only l
       return ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const address = (name) => `http://127.0.0.1:${port}/${name}?token=1`;
@@ -2541,7 +2550,7 @@ test('a scan says whether every link host was looked up', async (t) => {
       return ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const raw = message([
@@ -2935,7 +2944,7 @@ test('every link host of an outbound message is looked up, and one linking to to
       return ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const linking = (count) =>
@@ -3112,6 +3121,52 @@ test('link hosts are asked of the Cloudflare malware and family resolvers, and a
   );
 });
 
+test('a link host that points to 0.0.0.0 itself is not blocked: the default resolver, which blocks nothing, answers that for it too', async (t) => {
+  config.spamScanner.cloudflare = true;
+  captureSpamScannerLog(t);
+  const lookups = [];
+  const fake = (category) => ({
+    async resolve4(name) {
+      lookups.push([category, name]);
+      // (as a host no longer in use does, of a company's own site)
+      if (name === 'go.shop.example.net') return ['0.0.0.0'];
+      if (category !== 'default' && name === 'malware.example.net')
+        return ['0.0.0.0'];
+      return ['192.0.2.1'];
+    }
+  });
+  const resolvers = spamScanner.getResolvers(client, fake('default'));
+  resolvers.malware = fake('malware');
+  resolvers.family = fake('family');
+  const scan = (host) =>
+    spamScanner.scan(
+      message([
+        'From: alice@example.com',
+        'To: bob@example.org',
+        'Subject: Your order',
+        '',
+        `Track your order at https://${host}/orders`
+      ]),
+      { client, direction: 'outbound', enforce: true }
+    );
+
+  const parked = await scan('go.shop.example.net');
+  t.deepEqual(spamScanner.getOutboundBlockingMessages(parked), []);
+  t.true(
+    lookups.some(
+      ([category, name]) =>
+        category === 'default' && name === 'go.shop.example.net'
+    )
+  );
+  // (one the default resolver has an address for is)
+  const blocked = await scan('malware.example.net');
+  t.true(
+    spamScanner
+      .getOutboundBlockingMessages(blocked)
+      .some((item) => item.includes('malware.example.net'))
+  );
+});
+
 test("by a domain's Spam Scanner settings: by default a link host the malware resolvers block blocks, and a program attachment; adult content protection adds the family resolvers, executable protection can be turned off, phishing protection cannot", async (t) => {
   config.spamScanner.cloudflare = true;
   captureSpamScannerLog(t);
@@ -3119,8 +3174,10 @@ test("by a domain's Spam Scanner settings: by default a link host the malware re
   const fake = (category) => ({
     async resolve4(name) {
       lookups.push([category, name]);
-      // (the family resolvers block malware too)
-      if (name === 'malware.example.net') return ['0.0.0.0'];
+      // (the family resolvers block malware too; the default one blocks
+      //  nothing)
+      if (category !== 'default' && name === 'malware.example.net')
+        return ['0.0.0.0'];
       if (category === 'family' && name === 'adult.example.net')
         return ['0.0.0.0'];
       return ['192.0.2.1'];
@@ -3179,12 +3236,13 @@ test("by a domain's Spam Scanner settings: by default a link host the malware re
       phishing: true,
       executable: true
     });
-    // (the malware resolvers only; lookups are shared once made, so only the
-    //  first domain's are made here)
+    // (the malware resolvers only, and the default one for the name they
+    //  block, see below; lookups are shared once made, so only the first
+    //  domain's are made here)
     const messages = await blocking(domain);
     t.true(messages.some((item) => item.includes('malware.example.net')));
     t.false(messages.some((item) => item.includes('adult.example.net')));
-    t.true(lookups.every(([category]) => category === 'malware'));
+    t.true(lookups.every(([category]) => category !== 'family'));
   }
 
   // (as origin blocked such links for every domain: phishing protection is
@@ -3610,7 +3668,7 @@ test('out of monitor mode, a link whose lookup fails the same way every time, or
       return ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const raw = message([
@@ -4124,7 +4182,7 @@ test('every link host of an outbound message is checked, also in what it carries
       return name.startsWith('bad') ? ['0.0.0.0'] : ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const raw = (html, text = 'Hello.') =>
@@ -6193,7 +6251,7 @@ test('names with no "/" after them, wrapped links, every name of an attachment a
       return name.startsWith('bad') ? ['0.0.0.0'] : ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const scanText = (text) =>
@@ -6347,7 +6405,7 @@ test('outbound, links a mail client or browser shows from documents held in othe
       return name.startsWith('bad') ? ['0.0.0.0'] : ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   const multipart = (part) =>
@@ -7006,7 +7064,7 @@ test('outbound, a message too complex to check in full is blocked, also in monit
       return name.startsWith('bad') ? ['0.0.0.0'] : ['192.0.2.1'];
     }
   };
-  const resolvers = spamScanner.getResolvers(client, fake);
+  const resolvers = spamScanner.getResolvers(client, PLAIN);
   resolvers.malware = fake;
   resolvers.family = fake;
   t.true(config.spamScanner.monitorOnly);

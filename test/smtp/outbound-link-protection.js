@@ -36,7 +36,9 @@ test.before(async () => {
   // (time for a worker's first scan, which loads the classifier)
   config.spamScanner.outboundTimeout = ms('20s');
   await spamScanner.reset();
-  const resolvers = spamScanner.getResolvers({}, blocks([MALWARE]));
+  // (the default resolver blocks nothing: a name the malware resolvers block
+  //  is asked of it too, as one that points to 0.0.0.0 itself is not blocked)
+  const resolvers = spamScanner.getResolvers({}, blocks([]));
   resolvers.malware = blocks([MALWARE]);
   resolvers.family = blocks([MALWARE, ADULT]);
 });

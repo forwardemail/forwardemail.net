@@ -24,7 +24,7 @@ const { Writable } = require('node:stream');
 
 const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
-const { authenticate } = require('mailauth');
+const mailauth = require('mailauth');
 const ms = require('ms');
 const mxConnect = require('@forwardemail/mx-connect');
 const nodemailer = require('nodemailer');
@@ -32,6 +32,25 @@ const pWaitFor = require('p-wait-for');
 const pify = require('pify');
 const test = require('ava');
 const { SMTPServer } = require('smtp-server');
+
+//
+// Lets a test have the second change while the MX server seals a message
+// (`sealMessage` is bound when the server loads, so this must run before it
+// does): the clock is a second on at each reading while the seal is made
+//
+const { authenticate, sealMessage } = mailauth;
+const { now } = Date;
+let isSecondChanging = false;
+mailauth.sealMessage = async (raw, options) => {
+  if (!isSecondChanging) return sealMessage(raw, options);
+  let seconds = 0;
+  Date.now = () => now() + seconds++ * 1000;
+  try {
+    return await sealMessage(raw, options);
+  } finally {
+    Date.now = now;
+  }
+};
 
 const utils = require('../utils');
 const MX = require('../../mx-server');
@@ -708,6 +727,37 @@ test('a dot after a bare CR is forwarded with the bytes that were signed', async
   t.true(received[0].includes('one\r..\r\ntwo'));
 
   // our ARC seal and DKIM signature verify against the bytes received
+  t.deepEqual(await checkOurSignatures(received[0]), {
+    dkim: 'pass',
+    arc: 'pass'
+  });
+});
+
+test('a message sealed as the second changes has a seal that verifies', async (t) => {
+  const { domain, received, port } = await setupForwarding(t);
+
+  // (mailauth reads the clock for the `t=` it signs and again for the `t=`
+  // it writes unless it is given a signing time, see `seal` in
+  // `helpers/on-data-mx.js`)
+  isSecondChanging = true;
+  t.teardown(() => {
+    isSecondChanging = false;
+  });
+  const raw = [
+    `To: test@${domain.name}`,
+    'From: sender@acme-mail.net',
+    'Subject: Minutes',
+    'Content-Type: text/plain; charset=us-ascii',
+    '',
+    'The minutes of the meeting are below.'
+  ].join('\r\n');
+  const reply = await sendAsWritten(
+    port,
+    { from: 'sender@acme-mail.net', to: `test@${domain.name}` },
+    raw
+  );
+  t.regex(reply, /^2/);
+  await pWaitFor(() => received.length === 1, { timeout: ms('10s') });
   t.deepEqual(await checkOurSignatures(received[0]), {
     dkim: 'pass',
     arc: 'pass'
