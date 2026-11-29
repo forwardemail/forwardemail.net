@@ -143,6 +143,60 @@ test('the non-ASCII header fields of a raw message are each encoded once', (t) =
   t.false(headers.to.includes('"'));
 });
 
+// Subjects that mixed a character the old emoji pattern matched (U+00A9,
+// U+00AE, U+2000-U+3300, U+1F000-U+1FFFF) with any other non-ASCII text were
+// encoded twice, and the encoded-words were not set off by white space.
+const MIXED_SUBJECTS = [
+  '字《',
+  'é—',
+  '麻雀 🀄',
+  '《》',
+  '麻雀',
+  'a《b》',
+  ...[
+    0xa9, 0xae, 0x20_00, 0x20_14, 0x30_42, 0x33_00, 0x1_f0_00, 0x1_f6_00,
+    0x1_f9_16, 0xaa, 0xe9, 0x3_a9, 0x1f_ff, 0x33_01, 0x4e_00, 0xff_1a,
+    0x1_d4_b3, 0x2_00_00
+  ].map((cp) => '字' + String.fromCodePoint(cp))
+];
+
+// RFC 2047 section 5: an encoded-word is set off by white space
+const ENCODED_WORD = /=\?[^?\s]+\?[bq]\?[^?\s]*\?=/gi;
+function assertEncodedOnce(t, value, expected) {
+  t.regex(value, /^[ -~]*$/);
+  t.is(libmime.decodeWords(value), expected);
+  for (const match of value.matchAll(ENCODED_WORD)) {
+    const before = value[match.index - 1];
+    const after = value[match.index + match[0].length];
+    t.true(before === undefined || before === ' ', value);
+    t.true(after === undefined || after === ' ', value);
+  }
+}
+
+for (const subject of MIXED_SUBJECTS) {
+  test(`the subject ${JSON.stringify(
+    subject
+  )} is encoded once, in the body and in a raw message`, async (t) => {
+    const headers = await builtHeaders({
+      from: 'a@example.com',
+      to: 'b@example.com',
+      subject,
+      text: 'x'
+    });
+    assertEncodedOnce(t, headers.subject, subject);
+    const raw = encodedRaw(
+      `From: a@example.com\r\nSubject: ${subject}\r\n\r\nx`
+    );
+    assertEncodedOnce(t, rawHeaders(raw).subject, subject);
+  });
+}
+
+test('a raw subject keeps leading and trailing non-ASCII white space', (t) => {
+  const subject = '\u3000件名\u00A0\u2000';
+  const raw = encodedRaw(`From: a@example.com\r\nSubject: ${subject}\r\n\r\nx`);
+  t.is(libmime.decodeWords(rawHeaders(raw).subject), subject);
+});
+
 test('a raw message with an ASCII header is left as it is', (t) => {
   const raw = 'From: a@example.com\r\nSubject: Hi\r\n\r\nBody with 😊';
   t.is(encodedRaw(raw), raw);

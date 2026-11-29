@@ -160,7 +160,8 @@ function encodeRawHeaders(raw) {
     const value = field
       .slice(index + 1)
       .replace(/\r?\n(?=[ \t])/g, '')
-      .trim();
+      // (only SP and HTAB: trim() would also drop U+3000, U+00A0, U+2000...)
+      .replace(/^[ \t]+|[ \t]+$/g, '');
     // encoded-words already in the value are decoded first, so they are not
     // encoded a second time (in an address field only display names are)
     const text = ADDRESS_HEADERS.has(name)
