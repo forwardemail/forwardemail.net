@@ -2911,7 +2911,7 @@ Ano. Forward Email podporuje server-side filtrování pomocí [Sieve](https://en
 | Actions and responses | `reject`, `ereject`, `vacation`, `vacation-seconds`, a `enotify` používající `mailto:`. Zastaralé prohlášení `require "notify"` je přijímáno jako vstupní alias pro `enotify`, ale `enotify` je inzerovaná schopnost. |
 | Message processing | `editheader`, `environment`, `foreverypart` (s `break`), `extracttext`, `replace`, a `mime`, který tyto tři příkazy také povoluje. |
 
-`redirect` nepotřebuje `require`. Odesílá se přes běžnou odchozí frontu, která přijme jen zprávu, jejíž From je váš alias, na doméně s odchozím SMTP; každá jiná zpráva zůstane ve vaší doručené poště. Přesměrování podléhají nakonfigurované politice pro přesměrování domén, kontrolám denylistu a limitům rychlosti. `editheader` nemůže upravovat chráněné hlavičky ověřování nebo směrování doručení, `Received` ani `Auto-Submitted`.
+`redirect` nepotřebuje `require`. Odesílá se přes naše odchozí SMTP jako váš alias, stejně jako přeposlání: From je váš alias, s původním odesílatelem jako jménem, v `X-Original-From` a v `Reply-To`, pokud jej zpráva nemá, a hlavička `Sender` se odstraní, takže přesměrování nemůže odeslat zprávu jménem nikoho jiného. Vaše doména potřebuje přístup k odchozímu SMTP. Nedoručenky se vracejí na váš alias a přesměrované zprávy najdete v [Můj účet → E-maily](/my-account/emails). Zpráva, kterou nelze přesměrovat nebo která má prázdného odesílatele obálky, zůstane ve vaší doručené poště. Přesměrování podléhají nakonfigurované politice pro přesměrování domén, kontrolám denylistu a limitům rychlosti. `editheader` nemůže upravovat chráněné hlavičky autentizace nebo směrování doručení, `Received` ani `Auto-Submitted`.
 
 #### Funkce, které nejsou podporovány
 

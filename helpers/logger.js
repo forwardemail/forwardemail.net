@@ -80,6 +80,45 @@ if (hasMixin) {
 
 const logger = new Axe(loggerConfig);
 
+//
+// Axe takes a message with a format specifier (`%s`, `%d`, `%i`, `%f`, `%j`,
+// `%o`, `%O` or `%%`) and an object as a format string and its argument: the
+// object is written into the message and is no longer the metadata.  A message
+// with text from outside in it (e.g. a request URL such as `/no/%o`, or a
+// lowercase percent-encoded path such as `/ru/%d0%bf`) lost its metadata
+// (request, user, domains) that way, so such a call is passed in the Bunyan
+// order (meta, message), in which Axe keeps the message as it is.  A format
+// string with a number or a string (e.g. `logger.info('%d sent', count)`) is
+// formatted as before.
+//
+const FORMAT_SPECIFIER = /%[%Odfijos]/;
+const LEVELS = new Set(['trace', 'debug', 'info', 'warn', 'error', 'fatal']);
+function isMessageAndMeta(message, meta) {
+  return (
+    typeof message === 'string' &&
+    FORMAT_SPECIFIER.test(message) &&
+    typeof meta === 'object' &&
+    meta !== null &&
+    !Array.isArray(meta) &&
+    !(meta instanceof Error)
+  );
+}
+
+const { log } = logger;
+logger.log = function (...args) {
+  // `logger.info(message, meta)` calls `log('info', message, meta)`
+  if (
+    args.length === 3 &&
+    LEVELS.has(args[0]) &&
+    isMessageAndMeta(args[1], args[2])
+  )
+    return log(args[0], args[2], args[1]);
+  // `logger.log(message, meta)`
+  if (args.length === 2 && isMessageAndMeta(args[0], args[1]))
+    return log(args[1], args[0]);
+  return log(...args);
+};
+
 const REDACTED_FIELDS = new Set([
   'body',
   'data',

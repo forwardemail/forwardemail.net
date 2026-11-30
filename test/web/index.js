@@ -4,9 +4,11 @@
  */
 
 const isCI = require('is-ci');
+const pWaitFor = require('p-wait-for');
 const test = require('ava');
 
 const utils = require('../utils');
+const logger = require('#helpers/logger');
 
 test.before(utils.setupMongoose);
 test.before(utils.setupWebServer);
@@ -64,6 +66,34 @@ test('GET /:locale/404', async (t) => {
 
   t.is(res.status, 404);
   t.assert(res.text.includes('Not Found'));
+});
+
+test('a path that cannot be decoded is a 400, and its request log keeps the path', async (t) => {
+  const { web } = t.context;
+  const logs = [];
+  // (a raw post hook is called with the level first)
+  const hook = (level, err, message, meta) => {
+    if (typeof message === 'string' && message.includes('HTTP/1.1'))
+      logs.push({ message, meta });
+    return [err, message, meta];
+  };
+
+  logger.config.hooks.post.push(hook);
+  t.teardown(() => {
+    logger.config.hooks.post.splice(logger.config.hooks.post.indexOf(hook), 1);
+  });
+
+  for (const path of ['/no/%o', '/pt/%s', '/en/faq%', '/en/%E0%A4%A']) {
+    const res = await web.get(path);
+    t.is(res.status, 400, `status of ${path}`);
+
+    await pWaitFor(() => logs.some((log) => log.message.includes(path)), {
+      timeout: 5000
+    });
+    const log = logs.find((log) => log.message.includes(path));
+    t.true(log.message.includes(`GET ${path} HTTP/1.1`), `message of ${path}`);
+    t.true(log.meta.request.url.endsWith(path), `request of ${path}`);
+  }
 });
 
 test('GET /:locale/privacy', async (t) => {

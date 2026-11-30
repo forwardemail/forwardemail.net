@@ -3083,7 +3083,12 @@ test('a FETCH of a list of uids reads each page with its own uids', async (t) =>
 // each of them (RFC 5228), from the temporary mailbox as well, once each,
 // and within the quota.
 //
-async function deliverWithSieve(t, content, count = 1) {
+async function deliverWithSieve(
+  t,
+  content,
+  count = 1,
+  fromLines = ['From: sender@example.com']
+) {
   const { alias, domain, user } = t.context;
   await SieveScripts.create({
     alias: alias._id,
@@ -3099,7 +3104,7 @@ async function deliverWithSieve(t, content, count = 1) {
       `Date: ${new Date().toUTCString()}`,
       `Message-ID: <${subject}@example.com>`,
       `To: ${alias.name}@${domain.name}`,
-      'From: sender@example.com',
+      ...fromLines,
       `Subject: ${subject}`,
       '',
       'x'.repeat(10_000)
@@ -3220,6 +3225,96 @@ test('a sieve redirect is sent once, however many times the message is delivered
   t.deepEqual(await deliver(), {});
   t.deepEqual(sent, [['elsewhere@example.net']]);
   t.deepEqual(await countByMailbox(t, subject), {});
+});
+
+// the message a redirect queued (with the outbound queue itself, which takes
+// only a From of the alias)
+async function getRedirected(t, to) {
+  const emails = await Emails.find({ 'envelope.to': to }).lean();
+  t.is(emails.length, 1);
+  const [email] = emails;
+  const message = await Emails.getMessage(email.message);
+  const raw = message.toString();
+  // (unfolded, RFC 5322 section 2.2.3)
+  const headers = raw
+    .slice(0, raw.indexOf('\r\n\r\n') + 2)
+    .replaceAll(/\r\n[ \t]+/g, ' ');
+  return { email, headers };
+}
+
+test('a sieve redirect sends a message from another sender as the alias, as a forward', async (t) => {
+  const { alias, domain } = t.context;
+  const address = `${alias.name}@${domain.name}`;
+  const to = `redirected-${randomUUID()}@example.net`;
+  const { subject } = await deliverWithSieve(
+    t,
+    `require ["copy"];\nredirect :copy "${to}";`
+  );
+  const { email, headers } = await getRedirected(t, to);
+  t.is(email.envelope.from, address);
+  t.is(email.alias.toString(), alias.id);
+  t.is(email.domain.toString(), domain.id);
+  t.is(email.subject, subject);
+  t.regex(
+    headers,
+    new RegExp(`^From: "sender@example\\.com" <${address}>\r$`, 'm')
+  );
+  t.regex(headers, /^X-Original-From: sender@example\.com\r$/m);
+  t.regex(headers, /^Reply-To: sender@example\.com\r$/m);
+  // (with :copy it is also kept)
+  t.deepEqual(await countByMailbox(t, subject), { INBOX: 1 });
+});
+
+test('a sieve redirect cannot send a message as someone else of the domain', async (t) => {
+  const { alias, domain } = t.context;
+  const address = `${alias.name}@${domain.name}`;
+  const admin = `admin@${domain.name}`;
+  const to = `redirected-${randomUUID()}@example.net`;
+  // (a script cannot change who a message is from: From and Sender are
+  // protected headers, and a script changing them is refused)
+  for (const name of ['From', 'Sender']) {
+    await t.throwsAsync(
+      SieveScripts.create({
+        alias: alias._id,
+        user: t.context.user._id,
+        domain: domain._id,
+        name: randomUUID(),
+        content: `require "editheader";\naddheader "${name}" "${admin}";`
+      }),
+      { message: new RegExp(`protected header: ${name}`, 'i') }
+    );
+  }
+
+  await deliverWithSieve(t, `require ["copy"];\nredirect :copy "${to}";`, 1, [
+    `From: "The Admin" <${admin}>`,
+    `From: ${admin}`,
+    `Sender: ${admin}`,
+    'Reply-To: replies@example.com'
+  ]);
+  const { email, headers } = await getRedirected(t, to);
+  t.is(email.envelope.from, address);
+  const from = headers.match(/^From: .*$/gm);
+  t.deepEqual(from, [`From: "${admin}" <${address}>`]);
+  t.notRegex(headers, /^sender:/im);
+  t.regex(headers, new RegExp(`^X-Original-From: ${admin}\r$`, 'm'));
+  // (a Reply-To it had is kept)
+  t.regex(headers, /^Reply-To: replies@example\.com\r$/m);
+});
+
+test('a sieve redirect that cannot be sent keeps the message', async (t) => {
+  const { queue } = Emails;
+  Emails.queue = async () => {
+    throw new Error('the outbound queue refused it');
+  };
+
+  t.teardown(() => {
+    Emails.queue = queue;
+  });
+  const { subject } = await deliverWithSieve(
+    t,
+    'redirect "elsewhere@example.net";'
+  );
+  t.deepEqual(await countByMailbox(t, subject), { INBOX: 1 });
 });
 
 test('a sieve copy to "Junk" goes to the spam folder', async (t) => {

@@ -2911,7 +2911,7 @@ IPv4와 IPv6 모두를 지원하며 포트 `443`(HTTPS)에서 이용 가능합�
 | 동작 및 응답 | `reject`, `ereject`, `vacation`, `vacation-seconds`, 및 `enotify` (mailto: 사용). 레거시 선언인 `require "notify"`는 `enotify`의 입력 별칭으로 허용되지만, 광고된 capability는 `enotify`입니다. |
 | 메시지 처리 | `editheader`, `environment`, `foreverypart`(`break` 포함), `extracttext`, `replace`, 및 `mime`(이 세 명령도 활성화). |
 
-`redirect`는 `require`가 필요 없습니다. 일반 아웃바운드 큐를 통해 전송되며, 이 큐는 From이 별칭이고 발신 SMTP가 있는 도메인의 메시지만 받습니다. 그 외의 메시지는 받은편지함에 보관됩니다. 리다이렉트는 구성된 리다이렉트 도메인 정책, 차단 목록 검사 및 속도 제한의 적용을 받습니다. `editheader`는 보호된 인증 헤더나 전달 라우팅 헤더, `Received`, `Auto-Submitted`를 수정할 수 없습니다.
+`redirect`는 `require`가 필요 없습니다. 전달과 마찬가지로 별칭으로 저희 발신 SMTP를 통해 전송됩니다. From은 별칭이 되고, 원래 발신자는 표시 이름, `X-Original-From`, 그리고 (메시지에 없는 경우) `Reply-To`에 들어가며, `Sender` 헤더는 제거되므로 리다이렉트로 다른 사람인 척 메시지를 보낼 수 없습니다. 도메인에 발신 SMTP 권한이 있어야 합니다. 반송 메일은 별칭으로 돌아오며, 리다이렉트된 메시지는 [내 계정 → 이메일](/my-account/emails)에 표시됩니다. 리다이렉트할 수 없거나 봉투 발신자가 비어 있는 메시지는 받은편지함에 보관됩니다. 리다이렉트는 구성된 리다이렉트 도메인 정책, 차단 목록 검사 및 속도 제한의 적용을 받습니다. `editheader`는 보호된 인증 또는 전달 라우팅 헤더, `Received`, `Auto-Submitted`를 수정할 수 없습니다.
 
 #### 지원되지 않는 기능
 

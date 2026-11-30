@@ -595,7 +595,8 @@
       "@zone-eu/wildduck@1.48.0": "patches/@zone-eu__wildduck@1.48.0.patch",
       "nodemailer@10.1.7": "patches/nodemailer@10.1.7.patch",
       "passport-local-mongoose@7.1.2": "patches/passport-local-mongoose@7.1.2.patch",
-      "mongoose@6.13.10": "patches/mongoose@6.13.10.patch"
+      "mongoose@6.13.10": "patches/mongoose@6.13.10.patch",
+      "@ladjs/koa-better-static@3.0.1": "patches/@ladjs__koa-better-static@3.0.1.patch"
     }
   },
   "private": true,

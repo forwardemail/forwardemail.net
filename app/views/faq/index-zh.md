@@ -2908,7 +2908,7 @@ Tasks.org 是一个流行的开源任务管理器，与 Forward Email 的 CalDAV
 | 操作与响应 | `reject`, `ereject`, `vacation`, `vacation-seconds`, 以及使用 `mailto:` 的 `enotify`。遗留声明 `require "notify"` 被接受作为 `enotify` 的输入别名，但 `enotify` 是对外声明的功能。 |
 | 消息处理 | `editheader`, `environment`, `foreverypart`（含 `break`）, `extracttext`, `replace`, 和 `mime`，后者也会启用这三个命令。 |
 
-`redirect` 无需 `require`。它通过常规的外发队列发送，该队列只接受 From 为您的别名、且所在域名启用了出站 SMTP 的邮件；其他邮件会保留在您的收件箱中。重定向受配置的重定向域策略、拒绝列表检查和速率限制的约束。`editheader` 无法修改受保护的认证或投递路由头、`Received` 或 `Auto-Submitted`。
+`redirect` 无需 `require`。它与转发一样，以您的别名通过我们的出站 SMTP 发送：From 是您的别名，原发件人作为显示名称，并写入 `X-Original-From`，以及（邮件没有时）`Reply-To`，同时会移除 `Sender` 头，因此重定向无法以任何其他人的身份发送邮件。您的域名需要出站 SMTP 权限。退信会返回到您的别名，重定向的邮件会列在 [我的账户 → 电子邮件](/my-account/emails) 中。无法重定向的邮件，或信封发件人为空的邮件，会保留在您的收件箱中。重定向受配置的重定向域策略、拒绝列表检查和速率限制的约束。`editheader` 无法修改受保护的认证或投递路由头、`Received` 或 `Auto-Submitted`。
 
 #### 不支持的功能
 

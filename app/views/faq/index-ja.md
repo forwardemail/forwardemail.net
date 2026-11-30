@@ -2912,7 +2912,7 @@ RSA証明書とECC（楕円曲線暗号）証明書の両方をサポートし�
 | アクションと応答 | `reject`, `ereject`, `vacation`, `vacation-seconds`, および `enotify`（`mailto:` を使用）。レガシーな宣言 `require "notify"` は `enotify` の入力エイリアスとして受け入れられますが、公開されている capability は `enotify` です。 |
 | メッセージ処理 | `editheader`, `environment`, `foreverypart`（`break` を含む）, `extracttext`, `replace`, および `mime`（これら 3 つのコマンドも有効にします）。 |
 
-`redirect` は `require` を必要としません。通常の送信キューを通じて送られ、このキューは From がエイリアスで、送信 SMTP が有効なドメインのメッセージのみを受け付けます。それ以外のメッセージは受信トレイに保持されます。リダイレクトは構成されたリダイレクトドメインポリシー、denylist チェック、およびレート制限の対象となります。`editheader` は保護された認証ヘッダーや配信ルーティングヘッダー、`Received`、`Auto-Submitted` を変更できません。
+`redirect` は `require` を必要としません。転送と同様に、エイリアスとして当社の送信 SMTP から送信されます。From はエイリアスになり、元の送信者は表示名、`X-Original-From`、および（メッセージにない場合）`Reply-To` に入り、`Sender` ヘッダーは削除されるため、リダイレクトで他人になりすましてメッセージを送信することはできません。ドメインで送信 SMTP が有効になっている必要があります。バウンスはエイリアスに戻り、リダイレクトされたメッセージは [マイアカウント → メール](/my-account/emails) に表示されます。リダイレクトできないメッセージや、エンベロープ送信者が空のメッセージは受信トレイに保持されます。リダイレクトは構成されたリダイレクトドメインポリシー、denylist のチェック、レート制限の対象です。`editheader` は保護された認証ヘッダーや配信ルーティングヘッダー、`Received`、`Auto-Submitted` を変更できません。
 
 #### サポートされていない機能
 

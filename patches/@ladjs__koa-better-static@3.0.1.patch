@@ -1,0 +1,13 @@
+diff --git a/index.js b/index.js
+index dd0016641a81760d196f88d5de0ad94345c7ba1e..002ce6b641143519277b45c1ea6e1d3e8319f08a 100644
+--- a/index.js
++++ b/index.js
+@@ -91,7 +91,7 @@ function serve(root, opts = {}) {
+       try {
+         path = decodeURIComponent(path);
+       } catch {
+-        ctx.throw('Could not decode path', 400);
++        ctx.throw(400, 'Could not decode path');
+         return;
+       }
+ 

@@ -96,6 +96,9 @@ overrides:
   node-libcurl>nan: 2.30.0
 
 patchedDependencies:
+  '@ladjs/koa-better-static@3.0.1':
+    hash: vjo4bkgkgogqrw43zw3lbyqhyi
+    path: patches/@ladjs__koa-better-static@3.0.1.patch
   '@zone-eu/mailsplit@5.4.15':
     hash: j5gfijafboejyxxu74jsgvlgo4
     path: patches/@zone-eu__mailsplit@5.4.15.patch
@@ -20102,7 +20105,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@ladjs/koa-better-static@3.0.1':
+  '@ladjs/koa-better-static@3.0.1(patch_hash=vjo4bkgkgogqrw43zw3lbyqhyi)':
     dependencies:
       debug: 4.4.3(supports-color@5.5.0)
       mime-types: 2.1.35
@@ -20312,7 +20315,7 @@ snapshots:
       '@koa/etag': 5.0.2(koa@3.2.1)
       '@koa/router': 13.1.1
       '@ladjs/i18n': 10.0.0
-      '@ladjs/koa-better-static': 3.0.1
+      '@ladjs/koa-better-static': 3.0.1(patch_hash=vjo4bkgkgogqrw43zw3lbyqhyi)
       '@ladjs/koa-cache-responses': 1.0.0
       '@ladjs/koa-isajax': 2.0.0
       '@ladjs/koa-simple-ratelimit': 4.1.1

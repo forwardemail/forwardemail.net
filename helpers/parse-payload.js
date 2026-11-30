@@ -34,6 +34,7 @@ const { Iconv } = require('iconv');
 const Boom = require('@hapi/boom');
 const { simpleParser } = require('mailparser');
 const { readKey } = require('openpgp');
+const addressParser = require('nodemailer/lib/addressparser');
 const _ = require('#helpers/lodash');
 const isEmail = require('#helpers/is-email');
 
@@ -135,6 +136,45 @@ const concurrency = Math.min(4, os.cpus().length);
 // share the same storage volume. TTL = 10 seconds.
 const DISK_SPACE_CACHE_TTL_MS = 10_000;
 const diskSpaceCache = new Map();
+
+//
+// The message a Sieve redirect sends (RFC 5228 section 4.2): it is sent as the
+// alias, as a forward is (see `rewriteFriendlyFrom` in `on-data-mx.js`), with
+// the From of the alias, the address it came from as the From's name, in
+// X-Original-From, and in Reply-To unless it has one (and no Sender, which a
+// mail client shows as who sent it on whose behalf).  The outbound queue
+// takes only a From of the alias and signs with its domain (DKIM), so the From
+// a message came with, sent on as it is, would be a message from anyone of
+// that domain (e.g. its admins) that they did not send, with what the script
+// changed in it (`editheader`, `replace`), signed as theirs.
+//
+async function getRedirectMessage(raw, aliasAddress) {
+  const splitter = new Splitter();
+  const joiner = new Joiner();
+  splitter.on('data', (data) => {
+    if (data.type !== 'node' || data.root !== true) return;
+    const { headers } = data;
+    headers.remove('Sender');
+    const [from] = addressParser(getHeaders(headers, 'from') || '', {
+      flatten: true
+    });
+    // (an address in a quoted name, so no quote, backslash or line break)
+    const original =
+      typeof from?.address === 'string'
+        ? from.address.replace(/["\\\r\n]/g, '').trim()
+        : '';
+    if (original) {
+      headers.update('From', `"${original}" <${aliasAddress}>`);
+      headers.update('X-Original-From', original);
+      if (!getHeaders(headers, 'reply-to'))
+        headers.update('Reply-To', original);
+    } else {
+      headers.update('From', aliasAddress);
+      headers.remove('X-Original-From');
+    }
+  });
+  return getStream.buffer(intoStream(raw).pipe(splitter).pipe(joiner));
+}
 
 function getCachedDiskSpace(storagePath, storageLocation) {
   const now = Date.now();
@@ -1735,15 +1775,24 @@ async function handlePayload(data, ws) {
                       continue;
                     }
 
-                    // Queue the redirect email using Emails.queue
+                    //
+                    // Sent by outbound SMTP as this alias (the envelope
+                    // sender, which bounces return to, and the From, see
+                    // `getRedirectMessage`), on a domain with outbound SMTP
+                    //
                     await Emails.queue({
                       info: {
-                        message: sieveRaw,
+                        message: await getRedirectMessage(
+                          sieveRaw,
+                          session.user.username
+                        ),
                         envelope: {
                           from: session.user.username,
                           to: [redirect.address]
                         }
                       },
+                      alias: { _id: session.user.alias_id },
+                      domain: session.user.domain_id,
                       user: { id: session.user.alias_user_id },
                       is_bounce: false
                     });
