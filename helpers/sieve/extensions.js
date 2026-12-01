@@ -389,7 +389,8 @@ class VacationExtension {
 
     // Validate from address if provided
     if (action.from) {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      // (labels between the dots, so it is linear: /[^\s@]+\.[^\s@]+$/ was not)
+      const emailRegex = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
       if (!emailRegex.test(action.from)) {
         errors.push('Invalid from address');
       }
@@ -754,13 +755,17 @@ class BodyExtension {
     }
 
     // Fall back to stripping HTML from body
-    return body
-      .replaceAll(/<[^>]*>/g, '')
-      .replaceAll('&nbsp;', ' ')
-      .replaceAll('&amp;', '&')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&quot;', '"');
+    return (
+      body
+        // (a tag ends at the next "<" too, as in `htmlToText` in engine.js: with
+        // /<[^>]*>/ a body of many "<" and no ">" took time in its square)
+        .replaceAll(/<[^<>]*>/g, '')
+        .replaceAll('&nbsp;', ' ')
+        .replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"')
+    );
   }
 
   /**

@@ -903,6 +903,24 @@ test('a regular expression replacement that could grow too large is not run', as
   t.is(replaced, 1);
 });
 
+// (the size is worked out in linear time: a pattern for `$<name>` took time
+// in the square of a template of many "$<" and no ">", seconds for a TXT
+// record of the size DNS allows)
+test('a template of many "$<" is checked in linear time', async (t) => {
+  const elapsed = async (template) => {
+    const ctx = makeContext({
+      [ROOT]: [[`forward-email=/^(support)$/:$1${template}@example.com`]]
+    });
+    const start = Date.now();
+    await run(ctx, `support@${ROOT}`).catch(() => {});
+    return Date.now() - start;
+  };
+
+  const short = await elapsed('$<');
+  const long = await elapsed('$<'.repeat(30_000));
+  t.true(long - short < 500, `took ${long} ms (${short} ms for one)`);
+});
+
 // (a lookup changes the records it reads in place: answer with copies, as a
 // resolver reading its cache does, so the same records can be read again)
 function answerWithCopies(ctx) {

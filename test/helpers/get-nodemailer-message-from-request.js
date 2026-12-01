@@ -197,6 +197,31 @@ test('a raw subject keeps leading and trailing non-ASCII white space', (t) => {
   t.is(libmime.decodeWords(rawHeaders(raw).subject), subject);
 });
 
+test('a raw subject has no space from a CR, VT or FF at its ends', (t) => {
+  for (const c of ['\r', '\v', '\f']) {
+    const raw = encodedRaw(
+      `From: a@example.com\r\nSubject: ${c}件名${c}\r\n\r\nx`
+    );
+    t.is(
+      libmime.decodeWords(rawHeaders(raw).subject),
+      '件名',
+      `with ${JSON.stringify(c)}`
+    );
+  }
+});
+
+test('a raw field with a long run of spaces in it is encoded in linear time', (t) => {
+  // (a backtracking pattern such as /[ \t]+$/ took seconds for each field)
+  const value = `件 ${' '.repeat(100_000 - 20)}名`;
+  const fields = Array.from({ length: 5 }, (_, i) => `X-Note-${i}: ${value}`);
+  const start = Date.now();
+  const raw = encodedRaw(
+    `From: a@example.com\r\n${fields.join('\r\n')}\r\n\r\nx`
+  );
+  t.true(Date.now() - start < 2000, `took ${Date.now() - start} ms`);
+  t.is(libmime.decodeWords(rawHeaders(raw)['x-note-0']), value);
+});
+
 test('a raw message with an ASCII header is left as it is', (t) => {
   const raw = 'From: a@example.com\r\nSubject: Hi\r\n\r\nBody with 😊';
   t.is(encodedRaw(raw), raw);

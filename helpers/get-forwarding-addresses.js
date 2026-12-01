@@ -168,10 +168,12 @@ const REGEX_INTERPOLATED_DOLLAR = new RE2(/(\$)([1-9]\d*|[$&`'])/);
 // refused before it runs (no address it makes can be over 254 octets anyway).
 //
 const MAX_REGEX_REPLACEMENT_LENGTH = 1024 * 1024;
-const REGEX_REPLACEMENT_TOKENS = /\$(?:[1-9]\d*|<[^>]*>|[$&`'])/g;
 
 function getMaxReplacementLength(regex, target, input) {
-  const tokens = target.match(REGEX_REPLACEMENT_TOKENS)?.length || 0;
+  // (each token starts with "$", so counting them is never fewer than there
+  // are, and is linear: a pattern for `$<name>` such as /<[^>]*>/ took time in
+  // the square of a target with many "$<" and no ">")
+  const tokens = target.split('$').length - 1;
   const matches = regex.global ? input.length + 1 : 1;
   return matches * (target.length + tokens * input.length) + input.length;
 }

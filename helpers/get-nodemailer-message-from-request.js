@@ -157,11 +157,17 @@ function encodeRawHeaders(raw) {
     const key = field.slice(0, index);
     const name = key.trim().toLowerCase();
     if (STRUCTURED_FIELDS.test(name)) return field;
-    const value = field
-      .slice(index + 1)
-      .replace(/\r?\n(?=[ \t])/g, '')
-      // (only SP and HTAB: trim() would also drop U+3000, U+00A0, U+2000...)
-      .replace(/^[ \t]+|[ \t]+$/g, '');
+    //
+    // ASCII white space only: trim() would also drop U+3000, U+00A0,
+    // U+2000..., and a CR, VT or FF left at an end (e.g. from a line that
+    // ended "\r\r\n") would be a space in the encoded-word.  (A pattern such
+    // as /[ \t]+$/ takes time in the square of the length of a run of spaces
+    // that does not end the value: seconds for one field of the size allowed.)
+    //
+    const value = _.trim(
+      field.slice(index + 1).replace(/\r?\n(?=[ \t])/g, ''),
+      ' \t\r\n\v\f'
+    );
     // encoded-words already in the value are decoded first, so they are not
     // encoded a second time (in an address field only display names are)
     const text = ADDRESS_HEADERS.has(name)

@@ -641,7 +641,9 @@ class SieveFilterHandler {
     }
 
     // Parse sender address
-    const senderMatch = from.match(/<([^>]+)>/) || [null, from];
+    // (the last "<" before the ">", so it is linear: /<([^>]+)>/ took time in
+    // the square of a From of many "<" and no ">")
+    const senderMatch = from.match(/<([^<>]+)>/) || [null, from];
     const senderAddress = senderMatch[1]?.toLowerCase();
 
     if (!senderAddress) {
