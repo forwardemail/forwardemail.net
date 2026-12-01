@@ -67,7 +67,8 @@ const {
   isBlocked,
   listBlocks,
   unblock,
-  hasAlignedDkim
+  hasAlignedDkim,
+  parseHeader
 } = require('#helpers/arf-recipient-block');
 const { isDestinationIssue } = require('#helpers/send-forwarding-issue-emails');
 const arfSenderBlock = require('#helpers/arf-sender-block');
@@ -2172,6 +2173,8 @@ test.serial(
       [
         `To: ${dave.address}`,
         'From: news@test.com',
+        // (as our SMTP servers set it)
+        `X-Forward-Email-ID: ${randomUUID().replace(/-/g, '').slice(0, 24)}`,
         'Subject: Our news',
         `Message-ID: <${randomUUID()}@test.com>`,
         'Date: Mon, 19 Oct 2026 10:30:00 +0000',
@@ -2205,6 +2208,56 @@ test.serial(
     await send(await userReport(dave, copy), { from: dave.address });
     await delivered(base + 6);
     t.is(await t.context.client.get(VERSION_KEY), '1');
+
+    // a message of someone else's that our MX servers forwarded here comes
+    // from our hosts too, without the ID our SMTP servers set: it is not
+    // ours, and its report is learned as any other
+    await send(
+      [
+        `To: ${dave.address}`,
+        'From: offers@test.com',
+        'Subject: Brimwick quorvane offer',
+        `Message-ID: <${randomUUID()}@test.com>`,
+        'Date: Mon, 19 Oct 2026 10:40:00 +0000',
+        '',
+        'Brimwick quorvane offer: act before midnight.',
+        ''
+      ].join('\r\n'),
+      { from: 'offers@test.com', to: [dave.address] }
+    );
+    const forwarded = await fetchCopy(4);
+    await send(await userReport(dave, forwarded), { from: dave.address });
+    t.is(await t.context.client.get(VERSION_KEY), '2');
+
+    // the field of a copy forwarded elsewhere says which it is too, so a
+    // report of mail our SMTP servers sent counts against no sender
+    const forward = async (id) => {
+      const count = received.length;
+      await send(
+        [
+          `To: bob@${domain.name}`,
+          'From: deals@sendertest.net',
+          ...(id ? [`X-Forward-Email-ID: ${id}`] : []),
+          'Subject: Quimberly deals',
+          `Message-ID: <${randomUUID()}@sendertest.net>`,
+          'Date: Mon, 19 Oct 2026 10:50:00 +0000',
+          '',
+          'Quimberly deals of the week.',
+          ''
+        ].join('\r\n'),
+        { from: 'deals@sendertest.net', to: [`bob@${domain.name}`] }
+      );
+      await pWaitFor(() => received.length === count + 1, {
+        timeout: ms('20s')
+      });
+      const [field] = getFields(received[count].raw, 'X-Forward-Email-Report');
+      return parseHeader(field);
+    };
+
+    const sent = await forward(randomUUID().replace(/-/g, '').slice(0, 24));
+    t.true(sent.ours);
+    const relayed = await forward();
+    t.falsy(relayed.ours);
 
     // a report of the message its sender's domain signed counts against
     // that sender (it starts their watch), and lists no one

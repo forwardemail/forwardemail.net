@@ -216,6 +216,21 @@ async function sendSysAdminEmail(template, err, session, headers) {
 //
 // TODO: digest email with parsed FQDN's or IP's parsed from rejected emails
 //
+//
+// Whether our SMTP servers sent a message (or it is our own): it came from
+// one of our hosts, by its forward-confirmed name, with the
+// X-Forward-Email-ID they set, which is removed from any other mail (see
+// `updateMXHeaders`).  Not mail of someone else's that our MX servers
+// forwarded to another address of ours, which comes from our hosts too.
+//
+function isFromOurSmtp(session, headers) {
+  return (
+    session.resolvedRootClientHostname === env.WEB_HOST &&
+    (headers.get('x-forward-email-id').length === 1 ||
+      session.originalFromAddressRootDomain === env.WEB_HOST)
+  );
+}
+
 async function addToDenylist(attr, headers, bounce, session) {
   // Check if the value is allowlisted before adding to denylist
   // This prevents allowlisted IPs/domains from being incorrectly denylisted
@@ -888,7 +903,7 @@ async function imap(alias, headers, session, body, _spamScan) {
         dkim: arfRecipientBlock.hasAlignedDkim(session),
         messageId: headers.getFirst('message-id'),
         body,
-        ours: session.resolvedRootClientHostname === env.WEB_HOST
+        ours: isFromOurSmtp(session, headers)
       });
       if (field) headers.add(arfRecipientBlock.HEADER, field);
     }
@@ -2212,7 +2227,10 @@ async function forward(recipient, headers, session, body) {
       destination: recipient.to[0],
       sender: reportSender,
       dkim: arfRecipientBlock.hasAlignedDkim(session),
-      messageId: headers.getFirst('message-id')
+      messageId: headers.getFirst('message-id'),
+      // (a report of it then counts against no sender for everyone, see
+      //  `recordReport` in `helpers/arf-sender-block.js`)
+      ours: isFromOurSmtp(session, headers)
     };
     // (a sender its recipient reported is refused below, before the copy is
     //  sealed)
