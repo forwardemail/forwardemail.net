@@ -266,25 +266,13 @@ async function addToDenylist(attr, headers, bounce, session) {
   const root = parseRootDomain(host);
 
   // lookup the main host, if not found, and if root differs, then lookup the root
-  let domain = await Domains.findOne({
-    plan: { $in: ['enhanced_protection', 'team'] },
-    // has_mx_record: true,
-    has_txt_record: true,
-    name: host
-  })
-    .lean()
-    .exec();
-
-  if (!domain && host !== root)
-    domain = await Domains.findOne({
-      plan: { $in: ['enhanced_protection', 'team'] },
-      // has_mx_record: true,
-      has_txt_record: true,
-      name: root
-    })
-      .lean()
-      .exec();
-
+  // (the domain whose verification record the name's DNS holds now: not
+  //  one of the same name in another account, whose admins it is not for)
+  let found = await arfRecipientBlock.findForwardingDomain(this.resolver, host);
+  if (!found && host !== root)
+    found = await arfRecipientBlock.findForwardingDomain(this.resolver, root);
+  if (!found) return;
+  const domain = await Domains.findById(found._id).lean().exec();
   if (!domain) return;
 
   const { to, locale } = await Domains.getToAndMajorityLocaleByDomain(domain);
@@ -3859,3 +3847,4 @@ module.exports = onDataMX;
 module.exports.updateMXHeaders = updateMXHeaders;
 module.exports.getDeliveryOutcome = getDeliveryOutcome;
 module.exports.checkBounceForSpam = checkBounceForSpam;
+module.exports.addToDenylist = addToDenylist;

@@ -19,6 +19,7 @@ const config = require('#config');
 const i18n = require('#helpers/i18n');
 const isEmail = require('#helpers/is-email');
 const calendarResponse = require('#helpers/calendar-response');
+const { findForwardingDomain } = require('#helpers/arf-recipient-block');
 
 //
 // What a calendar says of itself (its name, its description, what it was
@@ -1024,13 +1025,22 @@ async function sendCalendarEmail(
             // bypass.  REPLY messages flow back to the organizer through the
             // normal email path so existing iMIP processing remains intact.
             if (localPart && domainPart && method !== 'REPLY') {
-              const domainDoc = await Domains.findOne({
-                name: domainPart,
-                plan: { $in: ['enhanced_protection', 'team'] },
-                has_smtp: true
-              })
-                .lean()
-                .exec();
+              // (the domain whose verification record the name's DNS holds
+              //  now, not one of the same name in another account; without
+              //  it the invite goes by email, as to any other attendee)
+              const verified = await findForwardingDomain(
+                instance?.resolver || ctx?.resolver,
+                domainPart
+              );
+              const domainDoc = verified
+                ? await Domains.findOne({
+                    _id: verified._id,
+                    plan: { $in: ['enhanced_protection', 'team'] },
+                    has_smtp: true
+                  })
+                    .lean()
+                    .exec()
+                : null;
               if (
                 domainDoc &&
                 !domainDoc.is_global &&

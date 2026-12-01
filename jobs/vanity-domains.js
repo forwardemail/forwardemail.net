@@ -59,8 +59,15 @@ graceful.listen();
     else
       await Promise.all(
         config.vanityDomains.map(async (vanityDomain) => {
+          // (ours: the global one, or one an admin added; anyone can add
+          //  a domain of this name to their account, and theirs must not
+          //  be the one made global, on the team plan and unverified)
           const domain = await Domains.findOne({
-            name: vanityDomain
+            name: vanityDomain,
+            $or: [
+              { is_global: true },
+              { 'members.user': { $in: admins.map((admin) => admin._id) } }
+            ]
           });
           if (domain) {
             if (!domain.is_global) {

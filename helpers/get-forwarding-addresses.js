@@ -1118,12 +1118,28 @@ async function getForwardingAddresses(
             try {
               // find the alias by name pattern matching
               const aliasName = element.split(':')[0] || element;
-              const domainDoc = await Domains.findOne({
-                name: punycode.toUnicode(domain)
-              })
-                .select('_id name id members')
-                .lean()
-                .exec();
+              // (of the domain whose verification record the name's DNS
+              //  holds, not one of the same name in another account; a
+              //  free plan domain has no such record, so then only when
+              //  one domain of the name has its records, as two cannot be
+              //  told apart)
+              let domainDoc;
+              if (domainId) {
+                domainDoc = await Domains.findById(domainId)
+                  .select('_id name id members')
+                  .lean()
+                  .exec();
+              } else {
+                const named = await Domains.find({
+                  name: punycode.toUnicode(domain),
+                  has_txt_record: true
+                })
+                  .select('_id name id members')
+                  .limit(2)
+                  .lean()
+                  .exec();
+                if (named.length === 1) [domainDoc] = named;
+              }
 
               if (!domainDoc) return;
 

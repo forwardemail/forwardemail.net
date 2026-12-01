@@ -706,6 +706,7 @@ module.exports = {
   canonical,
   createHeader,
   findAlias,
+  findForwardingDomain,
   getAuthenticatedSender,
   hasAlignedDkim,
   hashBody,

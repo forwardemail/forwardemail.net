@@ -9,6 +9,10 @@
 // records' owner must not be able to put markup in an email sent from us
 // (to the domain's admins, with a copy to our alerts address).
 //
+// It, and the alert that a domain was denylisted, go to the admins of the
+// domain the name's DNS verifies: several accounts can have a domain of one
+// name, and only one of them has its verification record in DNS.
+//
 
 const emailPath = require.resolve('#helpers/email');
 require(emailPath);
@@ -26,7 +30,9 @@ const utils = require('../utils');
 
 const Domains = require('#models/domains');
 const Users = require('#models/users');
+const config = require('#config');
 const getForwardingAddresses = require('#helpers/get-forwarding-addresses');
+const { addToDenylist } = require('#helpers/on-data-mx');
 
 const DOMAIN = 'invalid-regex.example';
 const PATTERN = '/<a href=https://phish.example>reset(/';
@@ -66,7 +72,7 @@ test.after.always(() => {
   delete require.cache[emailPath];
 });
 
-test('the alias and its pattern are escaped', async (t) => {
+test.serial('the alias and its pattern are escaped', async (t) => {
   const ctx = {
     client: new Redis(),
     resolver: {
@@ -94,3 +100,132 @@ test('the alias and its pattern are escaped', async (t) => {
   t.true(message.includes('&lt;a href=https://phish.example&gt;'));
   t.false(message.includes('<a href'));
 });
+
+// (an admin with a verified email address, and a domain of theirs)
+async function createDomain(email, domain) {
+  const now = new Date();
+  const user = new mongoose.Types.ObjectId();
+  await Users.collection.insertOne({
+    _id: user,
+    id: user.toString(),
+    // (unique)
+    api_token: user.toString(),
+    email,
+    group: 'user',
+    plan: domain.plan,
+    is_banned: false,
+    has_verified_email: true,
+    created_at: now,
+    updated_at: now
+  });
+  const _id = new mongoose.Types.ObjectId();
+  await Domains.collection.insertOne({
+    _id,
+    id: _id.toString(),
+    has_txt_record: true,
+    has_mx_record: true,
+    is_global: false,
+    members: [{ user, group: 'admin' }],
+    created_at: now,
+    updated_at: now,
+    ...domain
+  });
+}
+
+function txt(records) {
+  return {
+    async resolveTxt(host) {
+      if (records[host]) return records[host].map((record) => [record]);
+      const err = new Error(`ENODATA ${host}`);
+      err.code = 'ENODATA';
+      throw err;
+    },
+    async resolveMx() {
+      return [{ exchange: 'mx1.forwardemail.net', priority: 10 }];
+    }
+  };
+}
+
+test.serial(
+  'no one is told of an invalid pattern in the records of a free plan domain two accounts have',
+  async (t) => {
+    const name = 'shared-name.example';
+    await createDomain('first@example.com', {
+      name,
+      plan: 'free',
+      verification_record: 'firstrecord'
+    });
+    await createDomain('second@example.com', {
+      name,
+      plan: 'free',
+      verification_record: 'secondrecord'
+    });
+    const count = sent.length;
+    try {
+      await getForwardingAddresses.call(
+        {
+          client: new Redis(),
+          resolver: txt({ [name]: [`forward-email=${PATTERN}:a@example.org`] })
+        },
+        `user@${name}`,
+        []
+      );
+    } catch {}
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1500);
+    });
+    t.is(sent.length, count);
+  }
+);
+
+test.serial(
+  'a denylisted domain is told to the admins of the domain its DNS verifies, not of one of the same name in another account',
+  async (t) => {
+    const name = 'denylisted-name.example';
+    // (the account that had the domain before, and the one that has it now)
+    await createDomain('former@example.com', {
+      name,
+      plan: 'enhanced_protection',
+      verification_record: 'formerrecord'
+    });
+    await createDomain('current@example.com', {
+      name,
+      plan: 'enhanced_protection',
+      verification_record: 'currentrecord'
+    });
+    const bounce = { err: { bounceInfo: { category: 'spam' } } };
+    const session = { remoteAddress: '192.0.2.10' };
+    const tell = async (records) => {
+      const count = sent.length;
+      await addToDenylist.call(
+        { client: new Redis(), resolver: txt(records) },
+        name,
+        null,
+        bounce,
+        session
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 500);
+      });
+      return sent.slice(count);
+    };
+
+    const told = await tell({
+      [name]: [`${config.paidPrefix}currentrecord`, 'v=spf1 -all']
+    });
+    t.is(told.length, 1);
+    t.deepEqual(told[0].message.to, ['current@example.com']);
+    // (and no one when its DNS verifies neither, or more than one)
+    t.deepEqual(await tell({ [name]: ['v=spf1 -all'] }), []);
+    t.deepEqual(
+      await tell({
+        [name]: [
+          `${config.paidPrefix}currentrecord`,
+          `${config.paidPrefix}formerrecord`
+        ]
+      }),
+      []
+    );
+  }
+);

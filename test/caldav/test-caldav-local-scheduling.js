@@ -14,6 +14,7 @@ const mongoose = require('mongoose');
 const utils = require('../utils');
 
 const Aliases = require('#models/aliases');
+const config = require('#config');
 const CalendarInvites = require('#models/calendar-invites');
 const Domains = require('#models/domains');
 const Emails = require('#models/emails');
@@ -68,11 +69,23 @@ function makeCtx({ username = 'organizer@example.com' } = {}) {
       warn: sinon.stub()
     },
     locale: 'en',
-    client: null // ctx.client=null prevents APN push in tests
+    client: null, // ctx.client=null prevents APN push in tests
+    // (the DNS of example.com holds the local domain's verification record)
+    resolver: {
+      async resolveTxt(host) {
+        if (host === 'example.com')
+          return [[`${config.paidPrefix}${VERIFICATION}`]];
+        const err = new Error(`ENODATA ${host}`);
+        err.code = 'ENODATA';
+        throw err;
+      }
+    }
   };
 }
 
 // Organizer alias returned for the initial ctx.state.user.alias_id lookup
+const VERIFICATION = 'localverification';
+
 const ORGANIZER_ALIAS = {
   _id: new mongoose.Types.ObjectId(),
   id: 'alias_org_id',
@@ -139,8 +152,10 @@ function stubAliasesFindOne(sandbox, localAliasDoc = LOCAL_ALIAS) {
 /**
  * Build a stub for Domains.findOne that:
  *   - Returns ORGANIZER_DOMAIN when queried by { id: ... } (organizer lookup)
- *   - Returns localDomainDoc when queried by { name: 'example.com', ... } (local delivery)
- *   - Returns null for any other domain name (e.g. 'other.com')
+ *   - Returns localDomainDoc when queried by the verification record the
+ *     DNS of example.com holds, or by its _id (local delivery): never by its
+ *     name, which a domain in another account can have too
+ *   - Returns null for anything else
  */
 function stubDomainsFindOne(sandbox, localDomainDoc = LOCAL_DOMAIN) {
   return sandbox.stub(Domains, 'findOne').callsFake((query) => {
@@ -148,7 +163,11 @@ function stubDomainsFindOne(sandbox, localDomainDoc = LOCAL_DOMAIN) {
     let result;
     if (isOrganizerLookup) {
       result = ORGANIZER_DOMAIN;
-    } else if (query.name === 'example.com') {
+    } else if (
+      localDomainDoc &&
+      (query.verification_record === VERIFICATION ||
+        String(query._id) === String(localDomainDoc._id))
+    ) {
       result = localDomainDoc;
     } else {
       result = null;
@@ -156,6 +175,7 @@ function stubDomainsFindOne(sandbox, localDomainDoc = LOCAL_DOMAIN) {
 
     return {
       populate: sinon.stub().returnsThis(),
+      select: sinon.stub().returnsThis(),
       lean: sinon.stub().returnsThis(),
       exec: sinon.stub().resolves(result)
     };
@@ -256,6 +276,31 @@ test('still emails remote attendees', async (t) => {
     allTo.some((to) => String(to).includes('remoteuser@other.com')),
     'Remote attendee must still receive an email'
   );
+});
+
+test('emails an attendee whose domain has another verification record in its DNS, though a domain of that name is in another account', async (t) => {
+  const { ctx, calendar } = t.context;
+  // (the name's DNS now verifies some other account's domain: the one found
+  //  by name before, with its mailboxes, is not who the invite is for)
+  ctx.resolver.resolveTxt = async () => [[`${config.paidPrefix}another`]];
+  const calendarEvent = {
+    eventId: 'event_123',
+    ical: makeVcalendar({ attendees: [{ email: 'localuser@example.com' }] })
+  };
+  await sendCalendarEmail(ctx, calendar, calendarEvent, 'REQUEST');
+  t.true(t.context.calendarInvitesCreate.notCalled);
+  const allTo = t.context.emailsQueue.args.flatMap((a) =>
+    [a[0].message.to].flat()
+  );
+  t.true(allTo.includes('localuser@example.com'));
+  // (and so with no verification record at all, or no resolver)
+  t.context.emailsQueue.resetHistory();
+  ctx.resolver.resolveTxt = async () => [['v=spf1 -all']];
+  await sendCalendarEmail(ctx, calendar, calendarEvent, 'REQUEST');
+  delete ctx.resolver;
+  await sendCalendarEmail(ctx, calendar, calendarEvent, 'REQUEST');
+  t.true(t.context.calendarInvitesCreate.notCalled);
+  t.is(t.context.emailsQueue.callCount, 2);
 });
 
 test('falls back to email delivery when Domains.findOne returns null for attendee domain', async (t) => {
