@@ -296,6 +296,11 @@ async function getForwardingAddresses(
   let aliasHasWkdDisabled = false;
   let vacationResponder = false;
   let aliasIds;
+  // (the id of the address's domain when no record names the address and
+  //  its mail goes where the domain's catch-all sends it, see below)
+  let domainId;
+  let catchAllDomain;
+  let hasGlobalHost = false;
   const domain = parseHostFromDomainOrAddress(address);
 
   const rootDomain = parseRootDomain(domain);
@@ -684,6 +689,7 @@ async function getForwardingAddresses(
 
     // if it was not empty then it was not a free domain
     if (!_.isEmpty(body)) isFreePlanDomain = false;
+    if (isSANB(body.domain_id)) domainId = body.domain_id;
 
     // body = {
     //   has_imap: boolean,
@@ -1358,6 +1364,7 @@ async function getForwardingAddresses(
       // allow domain alias forwarding
       // (e.. the record is just "b.com" if it's not a valid email)
       globalForwardingAddresses.push(`${username}@${lowerCaseAddress}`);
+      hasGlobalHost = true;
     } else if (isEmail(lowerCaseAddress)) {
       globalForwardingAddresses.push(lowerCaseAddress);
     } else if (isURL(element, config.isURLOptions)) {
@@ -1379,6 +1386,20 @@ async function getForwardingAddresses(
     for (const address of globalForwardingAddresses) {
       forwardingAddresses.push(address);
     }
+
+    //
+    // an address no record names, whose mail a catch-all sends to mailboxes
+    // elsewhere (not to another server under the same name, which may know
+    // the address), is one a sender may have made up: senders that write to
+    // many of these are counted (see `countTraps` in
+    // `helpers/arf-sender-block.js`)
+    //
+    if (
+      domainId &&
+      !hasGlobalHost &&
+      globalForwardingAddresses.every((address) => isEmail(address))
+    )
+      catchAllDomain = domainId;
   }
 
   //
@@ -1614,6 +1635,7 @@ async function getForwardingAddresses(
       aliasSmimeCertificate,
       aliasHasWkdDisabled,
       vacationResponder,
+      catchAllDomain,
       addresses: forwardingAddresses
     };
   return {
@@ -1623,6 +1645,7 @@ async function getForwardingAddresses(
     aliasSmimeCertificate,
     aliasHasWkdDisabled,
     vacationResponder,
+    catchAllDomain,
     addresses: forwardingAddresses.map((forwardingAddress) => {
       if (
         isFQDN(forwardingAddress) ||

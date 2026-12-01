@@ -1098,6 +1098,10 @@ Rapporter venligst ikke beskeden som spam, men videresend den i stedet til vores
 
 **E-mailadressen til at videresende spam til er:** <abuse@forwardemail.net>
 
+I vores [webmail](https://mail.forwardemail.net) og [apps](/download) kan du bruge **Rapportér spam**, som gør dette for dig. Rapporter træner vores spamfilter og tæller imod afsenderen: en afsender, som flere af vores kunder rapporterer, kommer på vores [denylist](#do-you-have-a-denylist) i en periode.
+
+Hvis en e-mail, du gerne ville have, er havnet i din Spam-mappe, så flyt den tilbage til din indbakke. Hvis en afsender fortæller dig, at deres e-mail til dig blev udskudt som spam, så <a href="/help">kontakt os</a>.
+
 ### Hvorfor vises mine test-mails sendt til mig selv i Gmail som "mistænkelige" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Hvis du ser denne fejlmeddelelse i Gmail, når du sender en test til dig selv, eller når en person, du sender e-mail til med dit alias, ser en e-mail fra dig for første gang, så **vær venlig ikke bekymret** – da dette er en indbygget sikkerhedsfunktion i Gmail.
@@ -4127,6 +4131,8 @@ Forward Email implementerer omfattende flerlaget beskyttelse:
 * **Misbrugsforebyggelse**: Bruger-specifikke misbrugsforebyggende kontroller og hash-baseret blokering af ondsindet indhold
 * **Håndhævelse af e-mail-autentificering**: Beskeder fra afsendere, der ikke er på tilladelseslisten, skal bestå mindst én af SPF eller DKIM (svarende til Gmail, Outlook og Yahoo-krav siden 2024). Beskeder uden nogen bestået autentificering afvises med fejlkode 550. DMARC-politikker `p=reject` og `p=quarantine` håndhæves.
 * **HELO/EHLO Denylist-kontrol**: Værtsnavnet præsenteret under SMTP HELO/EHLO-hilsenen kontrolleres mod vores denylist, hvilket giver beskyttelse selv når IPv6-afsendere mangler reverse DNS-poster
+* **Spam Scanner**: Indgående og udgående mail scannes med [Spam Scanner](https://spamscanner.net), vores open source-filter mod spam, phishing og virus. Indgående mail, som den markerer som spam, leveres til Spam-mappen i din postkasse eller videresendes med headerne `X-Spam-Flag` og `X-Spam-Status`, så din mailudbyder kan sortere den. Mail, som den er mest sikker på er spam, udskydes med fejlkoden 421, så en legitim afsender prøver igen, og en falsk positiv kan rettes
+* **Afsenderens omdømme**: En afsender, som flere af vores kunder rapporterer som spam, eller som skriver til mange adresser, der ikke findes på vores kunders domæner, kommer på vores [denylist](#do-you-have-a-denylist) i 7 dage
 
 Kilder:
 
@@ -4503,6 +4509,7 @@ Denne sektion beskriver vores proces relateret til SMTP-protokolkommandoen `DATA
    * `X-Forward-Email-ID` - dette gælder kun for udgående SMTP og korrelerer til e-mail-ID'et gemt i Min Konto → E-mails
    * `CFBL-Address` - med værdien `abuse@forwardemail.net`. Det fortæller postkasseudbydere, hvor spamklager skal sendes hen ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Vi tilføjer det til udgående SMTP-post og til post, vi videresender, når den ikke selv har sådan en header. Udgående SMTP-beskeder har også en ekstra DKIM-signatur fra `forwardemail.net`, som RFC'en kræver for denne adresse.
    * `CFBL-Feedback-ID` - tilføjes sammen med `CFBL-Address`. Det identificerer e-mailen i spamklager, der sendes til os.
+   * `X-Spam-Scanner-*` - resultaterne af scanningen af e-mailen med [Spam Scanner](https://spamscanner.net) (f.eks. dens score). E-mail markeret som spam får også headerne `X-Spam-Flag` og `X-Spam-Status`.
    * `X-Report-Abuse` - med værdien `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - med værdien `abuse@forwardemail.net`.
    * `X-Complaints-To` - med værdien `abuse@forwardemail.net`.
@@ -5506,7 +5513,13 @@ Afsendere, der opdages at sende spam eller virusindhold, vil blive tilføjet til
      * Tilføj en nøgle for rod-domænet af klientens løste værtsnavn (hvis nogen, og hvis det adskiller sig fra klientens løste værtsnavn).
 3. Hvis tælleren når 5 for en ikke-allowlistet afsender og nøgle, så denylistes nøglen i 30 dage, og en email sendes til vores abuse-team. Disse tal kan ændre sig, og opdateringer vil blive afspejlet her, efterhånden som vi overvåger misbrug.
 4. Hvis tælleren når 10 for en allowlistet afsender og nøgle, så denylistes nøglen i 7 dage, og en email sendes til vores abuse-team. Disse tal kan ændre sig, og opdateringer vil blive afspejlet her, efterhånden som vi overvåger misbrug.
-> **BEMÆRK:** I den nærmeste fremtid vil vi introducere rygtetilsyn. Rygtetilsyn vil i stedet beregne, hvornår en afsender skal på sortlisten baseret på en procentgrænse (i stedet for en simpel tæller som nævnt ovenfor).
+
+Afsendere føjes også til denylisten i 7 dage på baggrund af deres omdømme:
+
+* **Spamrapporter**: mindst 5 kunder med betalte abonnementer har rapporteret afsenderens mail som spam, og de udgør mindst 10 % af de modtagere, som mailen har nået siden den første rapport, som er mindst 2 dage gammel.
+* **Spamfælder**: afsenderen har inden for et døgn skrevet til 20 eller flere adresser, der ikke findes på ét domæne (adresser, som kun domænets catch-all ville videresende), på domæner tilhørende mindst 5 kunder med betalte abonnementer inden for 30 dage.
+
+Kun mail, der har bestået DMARC med en DKIM-signatur fra sit "From"-domæne, tælles med, så en forfalsket afsender kommer aldrig på denylisten. Afsenderen kommer på denylisten med sit "From"-domæne, eller kun med sin "From"-e-mailadresse, hvis domænet er på vores [allowlist](#do-you-have-an-allowlist). Vores team får en e-mail hver gang, så falske positiver kan fjernes.
 
 ### Har I ratebegrænsning {#do-you-have-rate-limiting}
 
@@ -5539,6 +5552,8 @@ MX-serverne begrænser også beskeder, der videresendes til en eller flere modta
 * `Senders`, der overskrider ratebegrænsningen, vil blive afvist med en 421-fejl.
 
 Vores IMAP- og SMTP-servere begrænser dine aliaser til ikke at have mere end `60` samtidige forbindelser på én gang.
+
+Vores IMAP- og POP3-servere begrænser også hver IP-adresse til `50` samtidige forbindelser, der endnu ikke er logget ind.
 
 Vores MX-servere begrænser [ikke-tilladte](#do-you-have-an-allowlist) afsendere fra at etablere mere end 10 samtidige forbindelser (med 3 minutters cache-udløb for tælleren, hvilket svarer til vores socket timeout på 3 minutter).
 

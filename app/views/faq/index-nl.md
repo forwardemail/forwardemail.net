@@ -1098,6 +1098,10 @@ Rapporteer het bericht niet als spam, maar stuur het in plaats daarvan door naar
 
 **Het e-mailadres om spam naartoe te sturen is:** <abuse@forwardemail.net>
 
+In onze [webmail](https://mail.forwardemail.net) en [apps](/download) kunt u **Spam melden** gebruiken, dat dit voor u doet. Meldingen trainen ons spamfilter en tellen tegen de afzender: een afzender die door meerdere van onze klanten wordt gemeld, komt een tijdje op de [denylist](#do-you-have-a-denylist).
+
+Als een e-mail die u wilde ontvangen in uw map Spam is beland, verplaats deze dan terug naar uw inbox. Als een afzender u laat weten dat zijn e-mail aan u als spam is uitgesteld, <a href="/help">neem dan contact met ons op</a>.
+
 ### Waarom worden mijn test-e-mails die ik naar mezelf stuur in Gmail als "verdacht" weergegeven {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Als je deze foutmelding in Gmail ziet wanneer je een test naar jezelf stuurt, of wanneer iemand met wie je e-mailt via je alias voor het eerst een e-mail van je ontvangt, maak je dan **geen zorgen** – dit is een ingebouwde veiligheidsfunctie van Gmail.
@@ -4126,6 +4130,8 @@ Forward Email implementeert uitgebreide meerlaagse bescherming:
 * **Misbruikpreventie**: Gebruikersspecifieke misbruikpreventiecontroles en op hashes gebaseerde blokkering voor kwaadaardige inhoud
 * **E-mailauthenticatie-handhaving**: Berichten van afzenders die niet op de allowlist staan, moeten ten minste SPF of DKIM doorstaan (vergelijkbaar met de vereisten van Gmail, Outlook en Yahoo sinds 2024). Berichten zonder enige geslaagde authenticatie worden afgewezen met foutcode 550. DMARC-beleid `p=reject` en `p=quarantine` worden gehandhaafd.
 * **HELO/EHLO Denylist-controle**: De hostnaam die wordt gepresenteerd tijdens de SMTP HELO/EHLO-begroeting wordt gecontroleerd tegen onze denylist, wat bescherming biedt zelfs wanneer IPv6-afzenders geen reverse DNS-records hebben
+* **Spam Scanner**: Inkomende en uitgaande e-mail wordt gescand met [Spam Scanner](https://spamscanner.net), ons open-source filter tegen spam, phishing en virussen. Inkomende e-mail die het als spam markeert, wordt afgeleverd in de map Spam van uw mailbox, of doorgestuurd met de headers `X-Spam-Flag` en `X-Spam-Status` zodat uw mailprovider deze kan sorteren. E-mail waarvan het het zekerst is dat het spam is, wordt uitgesteld met foutcode 421, zodat een legitieme afzender het opnieuw probeert en een vals positief kan worden gecorrigeerd
+* **Afzenderreputatie**: Een afzender die door meerdere van onze klanten als spam wordt gemeld, of die naar veel adressen schrijft die niet bestaan op de domeinen van onze klanten, komt 7 dagen op de [denylist](#do-you-have-a-denylist)
 
 Bronnen:
 
@@ -4502,6 +4508,7 @@ Deze sectie beschrijft ons proces met betrekking tot het SMTP-protocolcommando `
    * `X-Forward-Email-ID` - dit is alleen van toepassing op uitgaande SMTP en correleert met het e-mail-ID opgeslagen in Mijn Account → E-mails
    * `CFBL-Address` - met de waarde `abuse@forwardemail.net`. Het vertelt mailboxproviders waar spamklachten naartoe moeten ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). We voegen het toe aan uitgaande SMTP-mail en aan mail die we doorsturen als die zelf geen dergelijke header heeft. Uitgaande SMTP-berichten dragen ook een tweede DKIM-handtekening van `forwardemail.net`, die de RFC voor dit adres vereist.
    * `CFBL-Feedback-ID` - wordt samen met `CFBL-Address` toegevoegd. Het identificeert de e-mail in spamklachten die naar ons worden gestuurd.
+   * `X-Spam-Scanner-*` - de resultaten van het scannen van de e-mail met [Spam Scanner](https://spamscanner.net) (bijv. de score). E-mail die als spam is gemarkeerd, krijgt ook de headers `X-Spam-Flag` en `X-Spam-Status`.
    * `X-Report-Abuse` - met de waarde `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - met de waarde `abuse@forwardemail.net`.
    * `X-Complaints-To` - met de waarde `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Afzenders die worden gedetecteerd als het verzenden van spam of virusinhoud word
      * Voeg een sleutel toe voor het rootdomein van de client-resolved hostname (indien aanwezig en als dit verschilt van de client-resolved hostname).
 3. Als de teller 5 bereikt voor een niet-allowlisted afzender en sleutel, dan zetten we de sleutel 30 dagen op de denylist en wordt er een e-mail naar ons abuse-team gestuurd. Deze aantallen kunnen veranderen en updates worden hier weergegeven terwijl we het misbruik monitoren.
 4. Als de teller 10 bereikt voor een allowlisted afzender en sleutel, dan zetten we de sleutel 7 dagen op de denylist en wordt er een e-mail naar ons abuse-team gestuurd. Deze aantallen kunnen veranderen en updates worden hier weergegeven terwijl we het misbruik monitoren.
-> **OPMERKING:** In de nabije toekomst zullen we reputatiemonitoring introduceren. Reputatiemonitoring zal in plaats daarvan berekenen wanneer een afzender op de denylist moet worden geplaatst op basis van een percentage drempelwaarde (in plaats van een rudimentaire teller zoals hierboven vermeld).
+
+Afzenders worden ook op basis van hun reputatie 7 dagen aan de denylist toegevoegd:
+
+* **Spammeldingen**: minstens 5 klanten met een betaald abonnement hebben de e-mail van de afzender als spam gemeld, en zij vormen minstens 10% van de ontvangers die deze e-mail heeft bereikt sinds de eerste melding, die minstens 2 dagen oud is.
+* **Spamvallen**: de afzender heeft binnen een dag naar 20 of meer adressen geschreven die niet bestaan op één domein (adressen die alleen de catch-all van het domein zou doorsturen), op de domeinen van minstens 5 klanten met een betaald abonnement binnen 30 dagen.
+
+Alleen e-mail die DMARC heeft doorstaan met een DKIM-handtekening van het eigen "From"-domein wordt geteld, zodat een vervalste afzender nooit op de denylist komt. De afzender komt op de denylist met het "From"-domein, of alleen met het "From"-e-mailadres als dat domein op de [allowlist](#do-you-have-an-allowlist) staat. Ons team krijgt elke keer een e-mail, zodat valse positieven kunnen worden verwijderd.
 
 ### Heeft u rate limiting {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ De MX-servers beperken ook het aantal berichten dat wordt doorgestuurd naar een 
 * `Senders` die de rate limit overschrijden, worden geweigerd met een 421-fout.
 
 Onze IMAP- en SMTP-servers beperken uw aliassen tot niet meer dan `60` gelijktijdige verbindingen tegelijk.
+
+Onze IMAP- en POP3-servers beperken daarnaast elk IP-adres tot `50` gelijktijdige verbindingen die nog niet zijn ingelogd.
 
 Onze MX-servers beperken [niet-allowlisted](#do-you-have-an-allowlist) afzenders tot niet meer dan 10 gelijktijdige verbindingen (met een cache-verval van 3 minuten voor de teller, wat overeenkomt met onze socket timeout van 3 minuten).
 

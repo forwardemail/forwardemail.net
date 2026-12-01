@@ -45,18 +45,19 @@ const RATELIMIT_ALLOWLIST =
     ? env.RATELIMIT_ALLOWLIST
     : [];
 
+//
+// POST /v1/emails is limited by the sender's SMTP limits rather than this
+// (1000 requests a minute by default); listing emails, GET /v1/emails, is
+// limited as any other request
+//
 const rateLimit = {
   ...sharedAPIConfig.rateLimit,
-  ...config.rateLimit
+  ...config.rateLimit,
+  id(ctx) {
+    if (ctx.method === 'POST' && ctx.path === '/v1/emails') return false;
+    return config.rateLimit.id(ctx);
+  }
 };
-
-if (!Array.isArray(rateLimit.ignoredPathGlobs)) rateLimit.ignoredPathGlobs = [];
-
-//
-// add `/v1/emails` so users can
-// POST /v1/emails more than 1000 times (default limit)
-//
-rateLimit.ignoredPathGlobs.push('/v1/emails');
 
 module.exports = {
   ...sharedAPIConfig,

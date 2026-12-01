@@ -40,10 +40,12 @@
 //    every server (`helpers/spam-scanner-learned.js`), mail we forwarded too,
 //    but not its features that name a party, e.g. its From or link domains
 //    (see `PARTY_FEATURE` in the worker); whoever sent mail we forwarded is
-//    not blocked for everyone: a report names no one but the recipient who
-//    reported it, and a feedback loop hides even them, so one recipient
-//    could otherwise have any sender blocked; instead it is blocked for the
-//    destination that reported it alone (`helpers/arf-recipient-block.js`)
+//    not blocked for everyone by one report: a report names no one but the
+//    recipient who reported it, and a feedback loop hides even them, so one
+//    recipient could otherwise have any sender blocked; instead it is
+//    blocked for the destination that reported it alone
+//    (`helpers/arf-recipient-block.js`), and put on the denylist only once
+//    several accounts reported that sender (`helpers/arf-sender-block.js`)
 //
 // Mail our SMTP servers send asks for these reports (`addFeedbackFields`,
 // unless `config.arf.cfbl` is off): a CFBL-Address field (RFC 9477) names the
@@ -77,6 +79,7 @@ const env = require('#config/env');
 const logger = require('#helpers/logger');
 const parseRootDomain = require('#helpers/parse-root-domain');
 const recordSmtpReputationReport = require('#helpers/record-smtp-reputation-report');
+const arfSenderBlock = require('#helpers/arf-sender-block');
 const spamScanner = require('#helpers/spam-scanner');
 const { learnSpam } = require('#helpers/spam-scanner-learned');
 const {
@@ -670,7 +673,11 @@ async function handleArfReport(session, headers, raw) {
     if (outcome === 'recorded' || outcome === 'already_read') {
       party = bound.party || null;
       group = bound.group || null;
-    } else if (block && config.arf.learn && category === 'spam') {
+    } else if (
+      block &&
+      (config.arf.learn || config.arf.senderBlock) &&
+      category === 'spam'
+    ) {
       const parsed = parseHeader(block);
       const alias = isReportedCopy(parsed, reportedMessageId)
         ? await findAlias(this.resolver, parsed.recipient, parsed.destination)
@@ -678,6 +685,18 @@ async function handleArfReport(session, headers, raw) {
       if (alias) {
         party = `destination:${partyAddress(parsed.destination)}`;
         group = alias.user ? `user:${alias.user}` : `domain:${alias.domain}`;
+        // (and counted against its sender, who is put on the denylist once
+        //  several accounts reported them, see `helpers/arf-sender-block.js`)
+        try {
+          const names = await arfSenderBlock.recordReport(
+            this.client,
+            this.resolver,
+            { ...parsed, domain: alias.domain }
+          );
+          if (names.length > 0) blocked = true;
+        } catch (err) {
+          logger.fatal(err, meta);
+        }
       }
     }
 
@@ -779,7 +798,8 @@ async function getUserReporter(session, headers) {
     return null;
   return {
     address: canonical(`${alias.name}@${domain.name}`, true),
-    user: String(alias.user)
+    user: String(alias.user),
+    domain: String(domain._id)
   };
 }
 
@@ -868,6 +888,18 @@ async function handleUserReport(session, headers, raw) {
     }
 
     await this.client.eval(FINISH, 1, rawKey, token, 30 * ONE_DAY);
+    // (counted against its sender, when it passed DMARC, who is put on the
+    //  denylist once several accounts reported them, see
+    //  `helpers/arf-sender-block.js`)
+    try {
+      await arfSenderBlock.recordReport(this.client, this.resolver, {
+        ...parsed,
+        domain: reporter.domain
+      });
+    } catch (err) {
+      logger.fatal(err, meta);
+    }
+
     const learned = await learnSpam(this.client, {
       id: normalizeMessageId(messageId) || sha256(raw),
       party: `mailbox:${reporter.address}`,

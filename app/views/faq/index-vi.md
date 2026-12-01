@@ -1098,6 +1098,10 @@ Vui lòng không báo cáo tin nhắn là spam, thay vào đó hãy chuyển ti�
 
 **Địa chỉ email để chuyển tiếp spam là:** <abuse@forwardemail.net>
 
+Trong [webmail](https://mail.forwardemail.net) và [ứng dụng](/download) của chúng tôi, bạn có thể dùng **Báo cáo thư rác**, tính năng này sẽ làm việc đó thay bạn. Các báo cáo giúp huấn luyện bộ lọc thư rác của chúng tôi và được tính đối với người gửi: người gửi bị nhiều khách hàng của chúng tôi báo cáo sẽ bị đưa vào [denylist](#do-you-have-a-denylist) trong một thời gian.
+
+Nếu một email bạn muốn nhận bị xếp vào thư mục Spam, hãy chuyển nó trở lại hộp thư đến. Nếu người gửi cho biết email họ gửi cho bạn đã bị hoãn vì bị coi là thư rác, vui lòng <a href="/help">liên hệ với chúng tôi</a>.
+
 ### Tại sao các email thử nghiệm gửi cho chính tôi trong Gmail lại hiển thị là "đáng ngờ" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Nếu bạn thấy thông báo lỗi này trong Gmail khi gửi thử cho chính mình, hoặc khi người bạn gửi email với bí danh của bạn lần đầu tiên nhận được email từ bạn, thì **xin đừng lo lắng** – vì đây là tính năng bảo mật tích hợp của Gmail.
@@ -4125,6 +4129,8 @@ Forward Email triển khai bảo vệ đa lớp:
 * **Phòng chống Lạm dụng**: Kiểm tra phòng chống lạm dụng theo người dùng và chặn dựa trên băm cho nội dung độc hại
 * **Thực thi Xác thực Email**: Tin nhắn từ người gửi không nằm trong danh sách cho phép phải vượt qua ít nhất SPF hoặc DKIM (tương tự yêu cầu của Gmail, Outlook và Yahoo từ năm 2024). Tin nhắn không có bất kỳ xác thực thành công nào bị từ chối với mã lỗi 550. Các chính sách DMARC `p=reject` và `p=quarantine` được thực thi.
 * **Kiểm tra HELO/EHLO với Danh sách Từ chối**: Tên máy chủ được trình bày trong lời chào SMTP HELO/EHLO được kiểm tra với danh sách từ chối của chúng tôi, cung cấp bảo vệ ngay cả khi người gửi IPv6 không có bản ghi DNS ngược
+* **Spam Scanner**: Thư đến và thư đi được quét bằng [Spam Scanner](https://spamscanner.net), bộ lọc thư rác, lừa đảo và vi-rút mã nguồn mở của chúng tôi. Thư đến bị đánh dấu là thư rác sẽ được chuyển vào thư mục Spam trong hộp thư của bạn, hoặc được chuyển tiếp kèm tiêu đề `X-Spam-Flag` và `X-Spam-Status` để nhà cung cấp hộp thư của bạn có thể phân loại. Thư mà bộ lọc chắc chắn nhất là thư rác sẽ bị hoãn với mã lỗi 421, để người gửi hợp lệ thử lại và trường hợp nhận diện nhầm có thể được sửa
+* **Uy tín người gửi**: Người gửi bị nhiều khách hàng của chúng tôi báo cáo là thư rác, hoặc gửi đến nhiều địa chỉ không tồn tại tại tên miền của khách hàng chúng tôi, sẽ bị đưa vào [denylist](#do-you-have-a-denylist) trong 7 ngày
 
 Nguồn:
 
@@ -4501,6 +4507,7 @@ Phần này mô tả quy trình của chúng tôi liên quan đến lệnh giao 
    * `X-Forward-Email-ID` - chỉ áp dụng cho SMTP gửi đi và tương ứng với ID email được lưu trong Tài khoản của tôi → Emails
    * `CFBL-Address` - với giá trị `abuse@forwardemail.net`. Tiêu đề này cho các nhà cung cấp hộp thư biết nơi gửi khiếu nại về thư rác ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Chúng tôi thêm tiêu đề này vào thư SMTP gửi đi và vào thư chúng tôi chuyển tiếp khi thư chưa có tiêu đề như vậy. Các thư SMTP gửi đi cũng mang chữ ký DKIM thứ hai của `forwardemail.net`, mà RFC yêu cầu đối với địa chỉ này.
    * `CFBL-Feedback-ID` - được thêm cùng với `CFBL-Address`. Tiêu đề này xác định email trong các khiếu nại về thư rác được gửi cho chúng tôi.
+   * `X-Spam-Scanner-*` - kết quả quét email bằng [Spam Scanner](https://spamscanner.net) (ví dụ: điểm số). Email bị đánh dấu là thư rác cũng có thêm tiêu đề `X-Spam-Flag` và `X-Spam-Status`.
    * `X-Report-Abuse` - với giá trị `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - với giá trị `abuse@forwardemail.net`.
    * `X-Complaints-To` - với giá trị `abuse@forwardemail.net`.
@@ -5504,7 +5511,13 @@ Người gửi bị phát hiện gửi spam hoặc nội dung virus sẽ đượ
      * Thêm một khóa cho tên miền gốc của tên máy chủ được phân giải của client (nếu có, và nếu khác với tên máy chủ được phân giải của client).
 3. Nếu bộ đếm đạt 5 đối với người gửi và khóa không được cho phép, thì chúng tôi đưa khóa vào denylist trong 30 ngày và gửi email cho đội ngũ xử lý lạm dụng của chúng tôi. Các con số này có thể thay đổi và sẽ được cập nhật tại đây khi chúng tôi giám sát lạm dụng.
 4. Nếu bộ đếm đạt 10 đối với người gửi và khóa được cho phép, thì chúng tôi đưa khóa vào denylist trong 7 ngày và gửi email cho đội ngũ xử lý lạm dụng của chúng tôi. Các con số này có thể thay đổi và sẽ được cập nhật tại đây khi chúng tôi giám sát lạm dụng.
-> **LƯU Ý:** Trong tương lai gần, chúng tôi sẽ giới thiệu giám sát uy tín. Giám sát uy tín sẽ tính toán khi nào cần đưa người gửi vào danh sách đen dựa trên ngưỡng phần trăm (thay vì bộ đếm sơ khai như đã nêu ở trên).
+
+Người gửi cũng bị thêm vào denylist trong 7 ngày dựa trên uy tín của họ:
+
+* **Báo cáo thư rác**: ít nhất 5 khách hàng dùng gói trả phí đã báo cáo thư của người gửi là thư rác, và họ chiếm ít nhất 10% số người nhận mà thư đó đã đến kể từ báo cáo đầu tiên, vốn đã được ít nhất 2 ngày.
+* **Bẫy thư rác**: trong một ngày, người gửi đã gửi đến 20 địa chỉ trở lên không tồn tại tại một tên miền (những địa chỉ chỉ có catch-all của tên miền mới chuyển tiếp), tại tên miền của ít nhất 5 khách hàng dùng gói trả phí trong vòng 30 ngày.
+
+Chỉ thư vượt qua DMARC bằng chữ ký DKIM của chính tên miền "From" mới được tính, nên người gửi bị giả mạo không bao giờ bị đưa vào denylist. Người gửi bị đưa vào denylist theo tên miền "From", hoặc chỉ theo địa chỉ email "From" nếu tên miền đó nằm trong [danh sách cho phép](#do-you-have-an-allowlist). Nhóm của chúng tôi nhận được email mỗi lần như vậy để có thể gỡ bỏ các trường hợp nhận diện nhầm.
 
 ### Bạn có giới hạn tốc độ {#do-you-have-rate-limiting}
 
@@ -5537,6 +5550,8 @@ Máy chủ MX cũng giới hạn tin nhắn được chuyển tiếp đến mộ
 * `Senders` vượt quá giới hạn tốc độ sẽ bị từ chối với lỗi 421.
 
 Máy chủ IMAP và SMTP của chúng tôi giới hạn bí danh của bạn không được có hơn `60` kết nối đồng thời cùng lúc.
+
+Máy chủ IMAP và POP3 của chúng tôi cũng giới hạn mỗi địa chỉ IP ở mức `50` kết nối đồng thời chưa đăng nhập.
 
 Máy chủ MX của chúng tôi giới hạn các người gửi [không có trong danh sách trắng](#do-you-have-an-allowlist) không được thiết lập hơn 10 kết nối đồng thời (với thời gian lưu bộ đếm trong bộ nhớ cache là 3 phút, tương ứng với thời gian chờ socket của chúng tôi là 3 phút).
 

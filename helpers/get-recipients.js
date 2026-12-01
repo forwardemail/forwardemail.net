@@ -229,6 +229,7 @@ async function getRecipients(session) {
           aliasSmimeCertificate,
           aliasHasWkdDisabled,
           vacationResponder,
+          catchAllDomain,
           ignored,
           softRejected,
           hardRejected
@@ -287,6 +288,7 @@ async function getRecipients(session) {
           aliasSmimeCertificate,
           aliasHasWkdDisabled,
           vacationResponder,
+          catchAllDomain,
           aliasIds,
           webhookKey,
           hasTunnel,
@@ -685,7 +687,23 @@ async function getRecipients(session) {
     }
   }
 
-  return { bounces, normalized, imap };
+  //
+  // the addresses of these that no record names, which a catch-all sends on
+  // (see `countTraps` in `helpers/arf-sender-block.js`)
+  //
+  const catchAll = recipients
+    .filter(
+      (recipient) =>
+        recipient?.catchAllDomain &&
+        Array.isArray(recipient.addresses) &&
+        recipient.addresses.length > 0
+    )
+    .map((recipient) => ({
+      address: recipient.address,
+      domain: recipient.catchAllDomain
+    }));
+
+  return { bounces, normalized, imap, catchAll };
 }
 
 module.exports = getRecipients;

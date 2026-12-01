@@ -1098,6 +1098,10 @@ Harap jangan melaporkan pesan tersebut sebagai spam, melainkan teruskan ke siste
 
 **Alamat email untuk meneruskan spam adalah:** <abuse@forwardemail.net>
 
+Di [webmail](https://mail.forwardemail.net) dan [aplikasi](/download) kami, Anda dapat menggunakan **Laporkan spam**, yang melakukannya untuk Anda. Laporan melatih filter spam kami dan diperhitungkan terhadap pengirim: pengirim yang dilaporkan oleh beberapa pelanggan kami dimasukkan ke [denylist](#do-you-have-a-denylist) untuk sementara waktu.
+
+Jika email yang Anda inginkan masuk ke folder Spam, pindahkan kembali ke kotak masuk Anda. Jika pengirim memberi tahu Anda bahwa email mereka kepada Anda ditangguhkan sebagai spam, silakan <a href="/help">hubungi kami</a>.
+
 ### Mengapa email uji yang saya kirim ke diri sendiri di Gmail muncul sebagai "mencurigakan" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Jika Anda melihat pesan kesalahan ini di Gmail saat mengirim uji coba ke diri sendiri, atau ketika seseorang yang Anda kirimi email dengan alias Anda melihat email dari Anda untuk pertama kalinya, maka **harap jangan khawatir** – karena ini adalah fitur keamanan bawaan Gmail.
@@ -4126,6 +4130,8 @@ Forward Email menerapkan perlindungan multi-lapisan yang komprehensif:
 * **Pencegahan Penyalahgunaan**: Pemeriksaan pencegahan penyalahgunaan spesifik pengguna dan pemblokiran berbasis hash untuk konten berbahaya
 * **Penegakan Autentikasi Email**: Pesan dari pengirim yang tidak ada dalam daftar izin harus lulus setidaknya SPF atau DKIM (mirip dengan persyaratan Gmail, Outlook, dan Yahoo sejak 2024). Pesan tanpa autentikasi yang berhasil ditolak dengan kode error 550. Kebijakan DMARC `p=reject` dan `p=quarantine` ditegakkan.
 * **Pemeriksaan HELO/EHLO terhadap Daftar Blokir**: Nama host yang disajikan selama salam SMTP HELO/EHLO diperiksa terhadap daftar blokir kami, memberikan perlindungan bahkan ketika pengirim IPv6 tidak memiliki catatan DNS balik
+* **Spam Scanner**: Email masuk dan keluar dipindai dengan [Spam Scanner](https://spamscanner.net), filter spam, phishing, dan virus sumber terbuka kami. Email masuk yang ditandainya sebagai spam dikirim ke folder Spam di kotak surat Anda, atau diteruskan dengan header `X-Spam-Flag` dan `X-Spam-Status` agar penyedia email Anda dapat memilahnya. Email yang paling diyakininya sebagai spam ditangguhkan dengan kode kesalahan 421, sehingga pengirim yang sah mencoba lagi dan positif palsu dapat diperbaiki
+* **Reputasi Pengirim**: Pengirim yang dilaporkan sebagai spam oleh beberapa pelanggan kami, atau yang mengirim ke banyak alamat yang tidak ada di domain pelanggan kami, dimasukkan ke [denylist](#do-you-have-a-denylist) selama 7 hari
 
 Sumber:
 
@@ -4502,6 +4508,7 @@ Bagian ini menjelaskan proses kami terkait dengan perintah protokol SMTP `DATA` 
    * `X-Forward-Email-ID` - ini hanya berlaku untuk SMTP keluar dan berkorelasi dengan ID email yang disimpan di Akun Saya → Email
    * `CFBL-Address` - dengan nilai `abuse@forwardemail.net`. Header ini memberi tahu penyedia kotak surat ke mana keluhan spam harus dikirim ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Kami menambahkannya ke email SMTP keluar dan ke email yang kami teruskan jika email itu belum memiliki header seperti ini. Pesan SMTP keluar juga membawa tanda tangan DKIM kedua dari `forwardemail.net`, yang diwajibkan RFC untuk alamat ini.
    * `CFBL-Feedback-ID` - ditambahkan bersama `CFBL-Address`. Header ini mengidentifikasi email dalam keluhan spam yang dikirim kepada kami.
+   * `X-Spam-Scanner-*` - hasil pemindaian email dengan [Spam Scanner](https://spamscanner.net) (misalnya skornya). Email yang ditandai sebagai spam juga mendapatkan header `X-Spam-Flag` dan `X-Spam-Status`.
    * `X-Report-Abuse` - dengan nilai `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - dengan nilai `abuse@forwardemail.net`.
    * `X-Complaints-To` - dengan nilai `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Pengirim yang terdeteksi mengirim spam atau konten virus akan ditambahkan ke den
      * Tambahkan kunci untuk domain root dari hostname yang di-resolve klien (jika ada, dan jika berbeda dari hostname yang di-resolve klien).
 3. Jika penghitung mencapai 5 untuk pengirim dan kunci yang tidak ada dalam allowlist, maka kami memasukkan kunci tersebut ke denylist selama 30 hari dan email dikirim ke tim abuse kami. Angka ini dapat berubah dan pembaruan akan tercermin di sini saat kami memantau abuse.
 4. Jika penghitung mencapai 10 untuk pengirim dan kunci yang ada dalam allowlist, maka kami memasukkan kunci tersebut ke denylist selama 7 hari dan email dikirim ke tim abuse kami. Angka ini dapat berubah dan pembaruan akan tercermin di sini saat kami memantau abuse.
-> **CATATAN:** Dalam waktu dekat kami akan memperkenalkan pemantauan reputasi. Pemantauan reputasi akan menghitung kapan harus memasukkan pengirim ke daftar hitam berdasarkan ambang persentase (berbeda dengan penghitung sederhana seperti yang disebutkan di atas).
+
+Pengirim juga ditambahkan ke denylist selama 7 hari berdasarkan reputasinya:
+
+* **Laporan spam**: setidaknya 5 pelanggan dengan paket berbayar melaporkan email pengirim sebagai spam, dan mereka setidaknya 10% dari penerima yang dijangkau email tersebut sejak laporan pertama, yang berusia setidaknya 2 hari.
+* **Perangkap spam**: pengirim mengirim ke 20 alamat atau lebih yang tidak ada di satu domain dalam satu hari (alamat yang hanya akan diteruskan oleh catch-all domain tersebut), di domain milik setidaknya 5 pelanggan dengan paket berbayar dalam 30 hari.
+
+Hanya email yang lolos DMARC dengan tanda tangan DKIM dari domain "From"-nya yang dihitung, sehingga pengirim palsu tidak pernah dimasukkan ke denylist. Pengirim dimasukkan ke denylist berdasarkan domain "From"-nya, atau hanya berdasarkan alamat email "From"-nya jika domain tersebut ada di [allowlist](#do-you-have-an-allowlist). Tim kami menerima email setiap kali hal ini terjadi, sehingga positif palsu dapat dihapus.
 
 ### Apakah Anda memiliki pembatasan laju {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ Server MX juga membatasi pesan yang diteruskan ke satu atau lebih penerima melal
 * `Senders` yang melebihi batas laju akan ditolak dengan kesalahan 421.
 
 Server IMAP dan SMTP kami membatasi alias Anda agar tidak memiliki lebih dari `60` koneksi bersamaan sekaligus.
+
+Server IMAP dan POP3 kami juga membatasi setiap alamat IP hingga `50` koneksi bersamaan yang belum masuk.
 
 Server MX kami membatasi pengirim [yang tidak ada dalam daftar izinkan](#do-you-have-an-allowlist) agar tidak membuat lebih dari 10 koneksi bersamaan (dengan masa kedaluwarsa cache 3 menit untuk penghitung, yang mencerminkan waktu habis socket kami selama 3 menit).
 

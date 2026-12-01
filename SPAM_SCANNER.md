@@ -93,7 +93,10 @@ A report read:
 
 * counts against the outbound SMTP reputation of the user who sent the message, as a truth source's spam rejection does
 * blocks the sender of a message we forwarded, for the reporting alias's forwarding address alone, for 90 days (`ARF_RECIPIENT_BLOCK`). The sender's mail to that address then gets a temporary error (421). The block is listed on the alias's page, where its owner can lift it
+* counts against the sender for everyone (`ARF_SENDER_BLOCK`), when the sender passed DMARC with a DKIM signature of its From domain (or of a domain above it). The sender is counted and listed by one name: the domain of its From address, or the address alone when that domain is on the allowlist or a truth source. An address that is on the allowlist itself, and our own mail (at our domain or the domains our users share, or sent by our SMTP servers), are never listed. Once at least 5 account owners whose plans are paid for have reported a sender's mail (the aliases, members and domains of one account count once), those are at least a tenth of the recipients that mail reached since the sender's first report, and that first report is at least 2 days old, the sender is put on the denylist for 7 days. It is the same denylist as everywhere else: the sender's mail gets its temporary error (421) with the page to ask for removal on, and admins list and remove its entries. Our alerts address (`EMAIL_ALERTS_FROM_EMAIL`) is emailed about every sender listed, with a link to review or remove it. A report of mail that did not pass that way counts against no one, so a spoofed address cannot be listed
 * is learned by every server's classifier as spam (`ARF_LEARN`), within daily limits for each mailbox, account and the whole service. Only the message's features that name no party are learned
+
+A sender is put on that denylist with no report too, for mail to many addresses that no one has (`ARF_SENDER_TRAPS`). An address no alias names, at a domain whose catch-all forwards its mail to mailboxes elsewhere, may be one a sender made up. A sender that writes to 20 of them at one domain within a day, at the domains of 5 account owners whose plans are paid for within 30 days, is put on the denylist for 7 days, and our alerts address is emailed. Only a sender whose mail passed DMARC with a DKIM signature of its From domain, from a server SPF passes for under that domain too (so not a signed message someone else sends again), is counted, by that domain, and never one at a domain on the allowlist or a truth source. Mail a catch-all forwards to another mail server under the same addresses is not counted, nor mail to domains of the free plan, nor mail our own SMTP servers sent
 
 A report is read in any layout: `multipart/report` as RFC 5965 writes it, or another message holding its feedback report (`message/feedback-report`, or a file named `feedback-report.txt`) and the message reported or its header (`message/rfc822`, `text/rfc822-headers`, or a file named `original-headers.txt`), as Abusix sends one. A report with only the header of the message reported counts and blocks, but teaches the classifier nothing.
 
@@ -216,6 +219,8 @@ All are in `.env.defaults` and `.env.schema`. A duration under 100 ms (such as `
 | `ARF_REPORTERS`                         | Yahoo's, Microsoft's, Comcast's, SPFBL's and Abusix's | Feedback loop addresses, comma-separated (`@domain` for any address at that domain).                                                                             |
 | `ARF_LEARN`                             | `true`                                                | Learn messages reported as spam.                                                                                                                                 |
 | `ARF_RECIPIENT_BLOCK`                   | `true`                                                | Block the sender of mail we forwarded that its recipient reported, for that forwarding address alone.                                                            |
+| `ARF_SENDER_BLOCK`                      | `true`                                                | Denylist a sender once several account owners reported its mail.                                                                                                 |
+| `ARF_SENDER_TRAPS`                      | `true`                                                | Denylist a sender that writes to many addresses no one has, at several accounts' catch-all domains.                                                              |
 | `ARF_CFBL`                              | `true`                                                | Add `CFBL-Address` and `CFBL-Feedback-ID` to mail the SMTP servers send (with a second DKIM signature of `DKIM_DOMAIN_NAME`) and to mail the MX servers forward. |
 
 
@@ -252,15 +257,15 @@ Until Ollama has loaded the model, scans go on without it and never wait for it.
 
 Change the variable in `.env.production`, push it with `node ansible-playbook ansible/playbooks/env.yml --user deploy`, and reload the processes it applies to (for example `pm2 reload mx`).
 
-| To stop                                               | Set                                                               |
-| ----------------------------------------------------- | ----------------------------------------------------------------- |
-| Inbound scanning (any load on the MX servers)         | `SPAM_SCANNER_MX_PERCENT=0`                                       |
-| All scanning but outbound refusals                    | `SPAM_SCANNER_ENABLED=false`                                      |
-| Outbound refusals in monitor mode                     | `SPAM_SCANNER_OUTBOUND_BLOCK=false`                               |
-| The language model                                    | `SPAM_SCANNER_LLM_MODE=off`, and run the playbooks to stop Ollama |
-| Reading abuse reports (they are delivered as before)  | `ARF_ENABLED=false`                                               |
-| Blocking senders after reports, or learning from them | `ARF_RECIPIENT_BLOCK=false`, or `ARF_LEARN=false`                 |
-| Feedback loop headers and the second DKIM signature   | `ARF_CFBL=false` (reload `smtp-bree` and `mx`)                    |
+| To stop                                               | Set                                                                                                   |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Inbound scanning (any load on the MX servers)         | `SPAM_SCANNER_MX_PERCENT=0`                                                                           |
+| All scanning but outbound refusals                    | `SPAM_SCANNER_ENABLED=false`                                                                          |
+| Outbound refusals in monitor mode                     | `SPAM_SCANNER_OUTBOUND_BLOCK=false`                                                                   |
+| The language model                                    | `SPAM_SCANNER_LLM_MODE=off`, and run the playbooks to stop Ollama                                     |
+| Reading abuse reports (they are delivered as before)  | `ARF_ENABLED=false`                                                                                   |
+| Blocking senders after reports, or learning from them | `ARF_RECIPIENT_BLOCK=false`, `ARF_SENDER_BLOCK=false`, `ARF_SENDER_TRAPS=false`, or `ARF_LEARN=false` |
+| Feedback loop headers and the second DKIM signature   | `ARF_CFBL=false` (reload `smtp-bree` and `mx`)                                                        |
 
 ### Workers busy, or mail unchecked
 
@@ -285,8 +290,8 @@ An alias owner sees blocks on the alias's page in My Account and can lift them t
 ### Leaving monitor mode
 
 1. Set `SPAM_SCANNER_MX_PERCENT=100` and watch the `[SPAM_SCANNER]` lines and stats for false positives for a while.
-2. Turn on the code marked `TODO: once out of monitor mode` in `helpers/on-data-mx.js` (deferring spam that would be forwarded, filing spam in the Junk folder, each recipient domain's settings) and the `TODO` in `helpers/parse-payload.js` (Junk folder delivery).
-3. Set `SPAM_SCANNER_MONITOR_ONLY=false`. To also reject outbound spam as it is sent, set `SPAM_SCANNER_OUTBOUND_MONITOR_ONLY=false`.
+2. Set `SPAM_SCANNER_MONITOR_ONLY=false` and restart every process. Inbound spam is then filed in the spam folder of IMAP mailboxes, forwarded with the standard `X-Spam-*` headers, and deferred with a temporary error (421) at the reject threshold. Outbound mail that could not be checked gets a temporary error (`SPAM_SCANNER_OUTBOUND_FAIL_CLOSED`), and the MX server waits up to `SPAM_SCANNER_TIMEOUT` for a scan. Each recipient domain's own protection settings are not applied to inbound mail yet (the `TODO: once out of monitor mode` in `helpers/on-data-mx.js`).
+3. To also reject outbound spam as it is sent, set `SPAM_SCANNER_OUTBOUND_MONITOR_ONLY=false`.
 4. Before relying on what was learned from abuse reports, consider learning only reports about mail Spam Scanner itself scored as likely spam. Anyone with a paid domain and a Yahoo or Outlook mailbox can report mail they sent themselves, within the daily limits.
 
 

@@ -65,6 +65,7 @@ const getHeaders = require('#helpers/get-headers');
 const getRecipients = require('#helpers/get-recipients');
 const handleArfReport = require('#helpers/arf-report');
 const arfRecipientBlock = require('#helpers/arf-recipient-block');
+const arfSenderBlock = require('#helpers/arf-sender-block');
 const {
   grantSrsReverseOnce,
   hasSrsReverse,
@@ -896,6 +897,7 @@ async function imap(alias, headers, session, body, _spamScan) {
         recipient: alias.address,
         destination: alias.address,
         sender: arfRecipientBlock.getAuthenticatedSender(session),
+        dkim: arfRecipientBlock.hasAlignedDkim(session),
         messageId: headers.getFirst('message-id'),
         body,
         ours: session.resolvedRootClientHostname === env.WEB_HOST
@@ -2214,13 +2216,14 @@ async function forward(recipient, headers, session, body) {
     // `helpers/arf-report.js`)
     //
     const reportSender =
-      config.arf.recipientBlock || config.arf.learn
+      config.arf.recipientBlock || config.arf.learn || config.arf.senderBlock
         ? arfRecipientBlock.getAuthenticatedSender(session)
         : null;
     const report = {
       recipient: recipient.recipient,
       destination: recipient.to[0],
       sender: reportSender,
+      dkim: arfRecipientBlock.hasAlignedDkim(session),
       messageId: headers.getFirst('message-id')
     };
     // (a sender its recipient reported is refused below, before the copy is
@@ -2761,6 +2764,121 @@ function updateMXHeaders(headers, session) {
   */
 }
 
+//
+// The instances ("i=") of the newest ARC sets of a message whose seals name
+// our signing domain, with no set of another domain after them: ours, if the
+// chain passes (see `isOwnArcChain`).  None when a seal cannot be read in one
+// way only (no instance, two with the same, or more than one "d=" tag, of
+// which mailauth reads the last).
+//
+function getOwnArcInstances(headers) {
+  const ours = new Set();
+  const domain = config.signatureData.signingDomain?.toLowerCase();
+  const seals = headers.getDecoded('arc-seal').map((hdr) => ({
+    instance: Number(/^\s*i\s*=\s*(\d+)\s*;/i.exec(hdr.value)?.[1]),
+    domains: [...hdr.value.matchAll(/(?:^|;)\s*d\s*=\s*([^;\s]*)/gi)].map(
+      (match) => match[1].toLowerCase()
+    ),
+    // (anything quoted could hold what reads as a tag)
+    quoted: hdr.value.includes('"')
+  }));
+  if (
+    !domain ||
+    seals.length === 0 ||
+    seals.some(
+      (seal) => !seal.instance || seal.domains.length !== 1 || seal.quoted
+    ) ||
+    new Set(seals.map((seal) => seal.instance)).size !== seals.length
+  )
+    return ours;
+  for (const seal of seals.sort((a, b) => b.instance - a.instance)) {
+    if (seal.domains[0] !== domain) break;
+    ours.add(seal.instance);
+  }
+
+  return ours;
+}
+
+//
+// Whether the ARC chain mailauth verified passed, with the seals of
+// `instances` (see `getOwnArcInstances`) of our signing domain as mailauth
+// read them: every seal of a chain that passes was made with the key of the
+// domain it names, and the newest set's signature is of this message
+//
+function isOwnArcChain(arc, instances) {
+  if (arc?.status?.result !== 'pass' || !Array.isArray(arc.chain)) return false;
+  const domain = config.signatureData.signingDomain?.toLowerCase();
+  const found = new Set();
+  for (const link of arc.chain) {
+    const instance = Number(link?.i);
+    if (!instances.has(instance)) continue;
+    if (
+      String(link?.['arc-seal']?.parsed?.d?.value || '').toLowerCase() !==
+      domain
+    )
+      return false;
+    found.add(instance);
+  }
+
+  return found.size === instances.size;
+}
+
+//
+// Removes the Authentication-Results and ARC-Authentication-Results headers
+// that carry our own authserv-id (see `onDataMX`), but for the
+// ARC-Authentication-Results of the instances `keepArcInstances`
+//
+function stripOwnResults(headers, keepArcInstances) {
+  const dominated = `.${env.WEB_HOST}`; // e.g. ".forwardemail.net"
+  for (const name of ['authentication-results', 'arc-authentication-results']) {
+    const existing = headers.getDecoded(name);
+    if (existing.length === 0) continue;
+    // Collect values that do NOT belong to us (to re-add after removal)
+    const keep = [];
+    for (const hdr of existing) {
+      // ARC-Authentication-Results: "i=N; authserv-id; ..."
+      // Authentication-Results: "authserv-id; ..."
+      const value = hdr.value.trim();
+      // Extract the authserv-id token (after optional "i=N;" prefix)
+      const m = value.match(/^(?:i\s*=\s*(\d+)\s*;\s*)?([^;\s]+)/i);
+      if (!m) {
+        keep.push(hdr);
+        continue;
+      }
+
+      const authservId = m[2].toLowerCase();
+      // Match exact HOSTNAME, WEB_HOST itself, or any subdomain of WEB_HOST
+      // (clients such as the webmail trust "forwardemail.net" as ours, so a
+      // sender must not be able to write one either)
+      if (
+        (authservId === HOSTNAME.toLowerCase() ||
+          authservId === env.WEB_HOST.toLowerCase() ||
+          authservId.endsWith(dominated)) &&
+        !(
+          name === 'arc-authentication-results' &&
+          keepArcInstances.has(Number(m[1])) &&
+          // (with no second instance tag, of which mailauth reads the last:
+          //  "i=1; ...; i=0" is no part of the chain it verified)
+          value.split(';').filter((tag) => /^\s*i\s*=/i.test(tag)).length === 1
+        )
+      ) {
+        // Forged header — strip it
+        continue;
+      }
+
+      keep.push(hdr);
+    }
+
+    // Only mutate if we actually stripped something
+    if (keep.length < existing.length) {
+      headers.remove(name);
+      for (const hdr of keep) {
+        headers.add(hdr.key, hdr.value);
+      }
+    }
+  }
+}
+
 async function onDataMX(session, headers, body) {
   //
   // RFC 8601 Section 5: Strip forged Authentication-Results and
@@ -2769,52 +2887,15 @@ async function onDataMX(session, headers, body) {
   // that bears its own authserv-id before adding its own, to prevent
   // an unauthenticated sender from injecting a spoofed verdict.
   //
-  {
-    const dominated = `.${env.WEB_HOST}`; // e.g. ".forwardemail.net"
-    for (const name of [
-      'authentication-results',
-      'arc-authentication-results'
-    ]) {
-      const existing = headers.getDecoded(name);
-      if (existing.length === 0) continue;
-      // Collect values that do NOT belong to us (to re-add after removal)
-      const keep = [];
-      for (const hdr of existing) {
-        // ARC-Authentication-Results: "i=N; authserv-id; ..."
-        // Authentication-Results: "authserv-id; ..."
-        const value = hdr.value.trim();
-        // Extract the authserv-id token (after optional "i=N;" prefix)
-        const m = value.match(/^(?:i\s*=\s*\d+\s*;\s*)?([^;\s]+)/i);
-        if (!m) {
-          keep.push(hdr);
-          continue;
-        }
-
-        const authservId = m[1].toLowerCase();
-        // Match exact HOSTNAME, WEB_HOST itself, or any subdomain of WEB_HOST
-        // (clients such as the webmail trust "forwardemail.net" as ours, so a
-        // sender must not be able to write one either)
-        if (
-          authservId === HOSTNAME.toLowerCase() ||
-          authservId === env.WEB_HOST.toLowerCase() ||
-          authservId.endsWith(dominated)
-        ) {
-          // Forged header — strip it
-          continue;
-        }
-
-        keep.push(hdr);
-      }
-
-      // Only mutate if we actually stripped something
-      if (keep.length < existing.length) {
-        headers.remove(name);
-        for (const hdr of keep) {
-          headers.add(hdr.key, hdr.value);
-        }
-      }
-    }
-  }
+  // (but for the results of the newest ARC sets when their seals name our
+  //  signing domain: a message our servers sent on to an address of ours
+  //  has our own sets, and without their results the chain failed, was
+  //  sealed once more as "i=1; cv=fail" and counted against the message.
+  //  They are kept only once the chain has passed, see below: then our key
+  //  made those seals, and the newest set's signature is of this message)
+  //
+  const ownArcInstances = getOwnArcInstances(headers);
+  stripOwnResults(headers, ownArcInstances);
 
   //
   // RFC 8689 Section 5: Parse TLS-Required header
@@ -2844,6 +2925,16 @@ async function onDataMX(session, headers, body) {
         session,
         this.resolver
       );
+
+      // (results under our name in an ARC chain that did not pass are not
+      //  ours for sure: the chain has failed, with or without them; nor are
+      //  they unless the seals mailauth verified, as it read them, are the
+      //  ones found above)
+      if (
+        ownArcInstances.size > 0 &&
+        !isOwnArcChain(session.arc, ownArcInstances)
+      )
+        stripOwnResults(headers, new Set());
 
       isArbitrary(session, headers); // , body.toString());
 
@@ -2964,6 +3055,18 @@ async function onDataMX(session, headers, body) {
   // other mail to it, and a report that cannot be read, is delivered)
   //
   if (await handleArfReport.call(this, session, headers, raw)) return;
+
+  //
+  // the recipients of a sender one of our accounts reported are counted: a
+  // sender several accounts report, of those their mail reaches, is put on
+  // the denylist for a while (see `helpers/arf-sender-block.js`; not waited
+  // for when Redis is slow)
+  //
+  await withDeadline(
+    arfSenderBlock.countRecipients(this.client, session),
+    config.spamScanner.networkTimeout,
+    null
+  );
 
   //
   // A fully authenticated custom domain message that Microsoft's outbound
@@ -3275,6 +3378,22 @@ async function onDataMX(session, headers, body) {
     spamScanAbort.abort();
     return;
   }
+
+  //
+  // a sender that writes to many addresses no one has, which a catch-all
+  // sends on, is put on the denylist for a while (see `countTraps` in
+  // `helpers/arf-sender-block.js`; not waited for when Redis is slow)
+  //
+  await withDeadline(
+    arfSenderBlock.countTraps(
+      this.client,
+      this.resolver,
+      session,
+      data.catchAll
+    ),
+    config.spamScanner.networkTimeout,
+    null
+  );
 
   //
   // the Spam Scanner result goes into X-Spam-Scanner-* headers on every copy

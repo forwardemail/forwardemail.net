@@ -8,6 +8,7 @@
 // over a raw socket against a real IMAP server.
 //
 
+const net = require('node:net');
 const { Duplex } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const zlib = require('node:zlib');
@@ -25,8 +26,10 @@ const SQLite = require('../../sqlite-server');
 const IMAP = require('../../imap-server');
 
 const config = require('#config');
+const env = require('#config/env');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const { MAX_LINE_LENGTH } = require('#helpers/harden-imap-core');
+const { MAX_UNAUTHENTICATED } = require('#helpers/on-connect');
 
 let getPort;
 import('get-port').then((obj) => {
@@ -131,6 +134,61 @@ function connect(t, options = {}) {
     /^\* OK/m
   );
 }
+
+test('limits connections from one address that have not signed in', async (t) => {
+  const connections = [];
+  for (let i = 0; i < MAX_UNAUTHENTICATED; i++)
+    connections.push(await connect(t));
+  // (the greeting, or the refusal in its place)
+  const nextOutput = () =>
+    utils
+      .connectRaw(
+        t,
+        { port: t.context.port, host: IP_ADDRESS },
+        /^\* (?:OK|BYE)/m
+      )
+      .then((connection) => connection.output);
+  t.regex(await nextOutput(), /^\* BYE Too many connections/m);
+
+  // (one that signs in, or closes, makes room for another)
+  const { username, pass } = t.context;
+  connections[0].write(`a LOGIN ${username} ${pass}\r\n`);
+  await connections[0].until(/^a OK/m);
+  t.regex(await nextOutput(), /^\* OK/m);
+  t.regex(await nextOutput(), /^\* BYE Too many connections/m);
+  connections[1].socket.destroy();
+  await delay(500);
+  t.regex(await nextOutput(), /^\* OK/m);
+});
+
+test('refuses a connection past the limit that its client resets', async (t) => {
+  for (let i = 0; i < MAX_UNAUTHENTICATED; i++) await connect(t);
+  // (reset as the refusal is written: an error of a socket the core does
+  //  not listen to yet, which fails this test as an uncaught exception)
+  for (let i = 0; i < 20; i++) {
+    await new Promise((resolve) => {
+      const socket = net.connect(t.context.port, IP_ADDRESS, () => {
+        socket.write('x'.repeat(100_000));
+        socket.resetAndDestroy();
+        resolve();
+      });
+      socket.on('error', resolve);
+    });
+  }
+
+  await delay(2000);
+  t.pass();
+});
+
+test('does not limit connections from a trusted passthrough host', async (t) => {
+  const hosts = env.CLIENT_IP_PASSTHROUGH_HOSTS;
+  env.CLIENT_IP_PASSTHROUGH_HOSTS = [IP_ADDRESS];
+  t.teardown(() => {
+    env.CLIENT_IP_PASSTHROUGH_HOSTS = hosts;
+  });
+  for (let i = 0; i <= MAX_UNAUTHENTICATED; i++) await connect(t);
+  t.pass();
+});
 
 test('refuses literals before authentication, except for LOGIN', async (t) => {
   const connection = await connect(t);

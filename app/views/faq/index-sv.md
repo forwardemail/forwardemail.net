@@ -1098,6 +1098,10 @@ Vänligen rapportera inte meddelandet som skräppost, utan vidarebefordra det is
 
 **E-postadressen att vidarebefordra skräppost till är:** <abuse@forwardemail.net>
 
+I vår [webbmejl](https://mail.forwardemail.net) och våra [appar](/download) kan du använda **Rapportera skräppost**, som gör detta åt dig. Rapporter tränar vårt skräppostfilter och räknas mot avsändaren: en avsändare som flera av våra kunder rapporterar hamnar på vår [denylist](#do-you-have-a-denylist) under en tid.
+
+Om ett e-postmeddelande du ville ha hamnade i din Spam-mapp, flytta tillbaka det till inkorgen. Om en avsändare berättar att deras e-post till dig sköts upp som skräppost, <a href="/help">kontakta oss</a>.
+
 ### Varför visas mina testmail som jag skickar till mig själv i Gmail som "misstänkta" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Om du ser detta felmeddelande i Gmail när du skickar ett test till dig själv, eller när en person du mejlar med din alias ser ett e-postmeddelande från dig för första gången, så **var vänlig och oroa dig inte** – detta är en inbyggd säkerhetsfunktion i Gmail.
@@ -4126,6 +4130,8 @@ Forward Email implementerar omfattande flerskiktigt skydd:
 * **Missbruksprevention**: Användarspecifika kontroller för missbruk och hash-baserad blockering av skadligt innehåll
 * **Tillämpning av e-postautentisering**: Meddelanden från avsändare som inte finns på tillåtningslistan måste klara minst SPF eller DKIM (liknande kraven från Gmail, Outlook och Yahoo sedan 2024). Meddelanden utan någon godkänd autentisering avvisas med felkod 550. DMARC-policyer `p=reject` och `p=quarantine` tillämpas.
 * **HELO/EHLO blockeringslistekontroll**: Värdnamnet som presenteras under SMTP HELO/EHLO-hälsningen kontrolleras mot vår blockeringslista, vilket ger skydd även när IPv6-avsändare saknar omvända DNS-poster
+* **Spam Scanner**: Inkommande och utgående e-post skannas med [Spam Scanner](https://spamscanner.net), vårt filter med öppen källkod mot skräppost, nätfiske och virus. Inkommande e-post som den markerar som skräppost levereras till mappen Spam i din brevlåda, eller vidarebefordras med rubrikerna `X-Spam-Flag` och `X-Spam-Status` så att din e-postleverantör kan sortera den. E-post som den är säkrast på är skräppost skjuts upp med felkod 421, så att en legitim avsändare försöker igen och en falsk positiv kan rättas
+* **Avsändarens rykte**: En avsändare som flera av våra kunder rapporterar som skräppost, eller som skriver till många adresser som inte finns på våra kunders domäner, hamnar på vår [denylist](#do-you-have-a-denylist) i 7 dagar
 
 Källor:
 
@@ -4502,6 +4508,7 @@ Detta avsnitt beskriver vår process relaterad till SMTP-protokollkommandot `DAT
    * `X-Forward-Email-ID` - detta gäller endast för utgående SMTP och korrelerar till e-post-ID:t som lagras i Mitt Konto → E-post
    * `CFBL-Address` - med värdet `abuse@forwardemail.net`. Det talar om för postlådeleverantörer vart spamklagomål ska skickas ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Vi lägger till det i utgående SMTP-post och i post som vi vidarebefordrar när den inte har ett sådant huvud själv. Utgående SMTP-meddelanden har också en andra DKIM-signatur från `forwardemail.net`, som RFC:n kräver för den här adressen.
    * `CFBL-Feedback-ID` - läggs till tillsammans med `CFBL-Address`. Det identifierar e-postmeddelandet i spamklagomål som skickas till oss.
+   * `X-Spam-Scanner-*` - resultaten av skanningen av e-postmeddelandet med [Spam Scanner](https://spamscanner.net) (t.ex. dess poäng). E-post som markerats som skräppost får även rubrikerna `X-Spam-Flag` och `X-Spam-Status`.
    * `X-Report-Abuse` - med värdet `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - med värdet `abuse@forwardemail.net`.
    * `X-Complaints-To` - med värdet `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Avsändare som upptäcks skicka spam eller virusinnehåll kommer att läggas til
      * Lägg till en nyckel för root-domänen av klientens uppslagna värdnamn (om något, och om den skiljer sig från klientens uppslagna värdnamn).
 3. Om räknaren når 5 för en icke-allowlistad avsändare och nyckel, så denylistas nyckeln i 30 dagar och ett e-postmeddelande skickas till vårt abuse-team. Dessa siffror kan ändras och uppdateringar kommer att återspeglas här när vi övervakar missbruk.
 4. Om räknaren når 10 för en allowlistad avsändare och nyckel, så denylistas nyckeln i 7 dagar och ett e-postmeddelande skickas till vårt abuse-team. Dessa siffror kan ändras och uppdateringar kommer att återspeglas här när vi övervakar missbruk.
-> **OBS:** Inom en snar framtid kommer vi att införa rykteövervakning. Rykteövervakning kommer istället att beräkna när en avsändare ska nekas baserat på en procenttröskel (istället för en rudimentär räknare som nämnts ovan).
+
+Avsändare läggs också till på denylistan i 7 dagar utifrån sitt rykte:
+
+* **Skräppostrapporter**: minst 5 kunder med betalda abonnemang har rapporterat avsändarens e-post som skräppost, och de utgör minst 10 % av de mottagare som e-posten har nått sedan den första rapporten, som är minst 2 dagar gammal.
+* **Skräppostfällor**: avsändaren skrev under ett dygn till 20 eller fler adresser som inte finns på en domän (adresser som bara domänens catch-all skulle vidarebefordra), på domäner som tillhör minst 5 kunder med betalda abonnemang inom 30 dagar.
+
+Endast e-post som klarat DMARC med en DKIM-signatur från sin "From"-domän räknas, så en förfalskad avsändare hamnar aldrig på denylistan. Avsändaren hamnar på denylistan med sin "From"-domän, eller bara med sin "From"-e-postadress om domänen finns på vår [allowlist](#do-you-have-an-allowlist). Vårt team får ett e-postmeddelande varje gång, så att falska positiva kan tas bort.
 
 ### Har ni hastighetsbegränsning {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ MX-servrarna begränsar också meddelanden som vidarebefordras till en eller fle
 * `Senders` som överskrider hastighetsgränsen kommer att nekas med ett 421-fel.
 
 Våra IMAP- och SMTP-servrar begränsar dina alias från att ha mer än `60` samtidiga anslutningar samtidigt.
+
+Våra IMAP- och POP3-servrar begränsar också varje IP-adress till `50` samtidiga anslutningar som ännu inte har loggat in.
 
 Våra MX-servrar begränsar [icke-tillåtna](#do-you-have-an-allowlist) avsändare från att upprätta mer än 10 samtidiga anslutningar (med 3 minuters cacheutgång för räknaren, vilket speglar vår socket timeout på 3 minuter).
 

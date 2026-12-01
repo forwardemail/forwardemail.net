@@ -49,6 +49,26 @@ test('POST /domain-availability returns 400 when domainName is missing', async (
   t.truthy(res.body.message);
 });
 
+test('POST /domain-availability returns 400 when domainName is not a string', async (t) => {
+  const { web } = t.context;
+  for (const domainName of [['example.com'], { name: 'example.com' }, 42]) {
+    const res = await web
+      .post('/en/domain-availability')
+      .set('Accept', 'application/json')
+      .send({ domainName });
+    t.is(res.status, 400, `${JSON.stringify(domainName)}`);
+  }
+});
+
+test('POST /domain-availability has a limit of its own for its lookups', async (t) => {
+  const { web } = t.context;
+  const res = await web
+    .post('/en/domain-availability')
+    .set('Accept', 'application/json')
+    .send({});
+  t.is(res.headers['x-ratelimit-limit'], '300');
+});
+
 test('POST /domain-availability returns 400 for invalid domain', async (t) => {
   const { web } = t.context;
   const res = await web

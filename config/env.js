@@ -21,11 +21,23 @@ const test = process.env.NODE_ENV === 'test';
 
 // note that we had to specify absolute paths here bc
 // otherwise tests run from the root folder wont work
-const env = require('@ladjs/env')({
-  path: path.join(__dirname, '..', test ? '.env.test' : '.env'),
-  defaults: path.join(__dirname, '..', '.env.defaults'),
-  schema: path.join(__dirname, '..', '.env.schema')
-});
+let env;
+try {
+  env = require('@ladjs/env')({
+    path: path.join(__dirname, '..', test ? '.env.test' : '.env'),
+    defaults: path.join(__dirname, '..', '.env.defaults'),
+    schema: path.join(__dirname, '..', '.env.schema')
+  });
+} catch (err) {
+  // (a new clone has no .env yet: say how to make one)
+  // (no optional chaining here: this file is in the browser bundle too,
+  //  whose build reads older syntax only)
+  if (String(err && err.message).startsWith('MISSING CONFIG VALUES'))
+    err.message += ` (add them to ${
+      test ? '.env.test' : '.env'
+    }: see "Local settings" in README.md)`;
+  throw err;
+}
 
 //
 // `@ladjs/passport` reads APPLE_KEY_PATH whenever a web or API server starts
@@ -67,6 +79,20 @@ if (env.NODE_ENV === 'production') {
     );
   }
 }
+
+//
+// One value is read as a string and several as an array; on a string
+// `includes` matches any part of it, so a connection from a forward-confirmed
+// "email.net" would have been trusted with "webmail.example.net" set, and
+// could then give any client IP it liked (see `helpers/on-connect.js`)
+//
+env.CLIENT_IP_PASSTHROUGH_HOSTS = (
+  Array.isArray(env.CLIENT_IP_PASSTHROUGH_HOSTS)
+    ? env.CLIENT_IP_PASSTHROUGH_HOSTS
+    : String(env.CLIENT_IP_PASSTHROUGH_HOSTS || '').split(',')
+)
+  .map((host) => String(host).trim().toLowerCase())
+  .filter(Boolean);
 
 // always show full stack traces for debugging
 Error.stackTraceLimit = Number.POSITIVE_INFINITY;

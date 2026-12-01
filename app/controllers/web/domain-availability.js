@@ -5,6 +5,7 @@
 
 const Boom = require('@hapi/boom');
 const isFQDN = require('is-fqdn');
+const isSANB = require('is-string-and-not-blank');
 const ms = require('ms');
 const pTimeout = require('p-timeout');
 
@@ -77,7 +78,7 @@ function isEmptyWhoisResult(result) {
 module.exports = async (ctx) => {
   const { domainName } = ctx.request.body;
 
-  if (!domainName)
+  if (!isSANB(domainName))
     throw Boom.badRequest(ctx.translateError('DOMAIN_NAME_REQUIRED'));
 
   const name = domainName.trim().toLowerCase();

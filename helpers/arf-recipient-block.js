@@ -160,6 +160,25 @@ function getAuthenticatedSender(session) {
   return sender;
 }
 
+// (whether a DKIM signature of the From domain itself, or of a domain above
+//  it, passed for the whole body: not one of another name under the same
+//  registered domain, which relaxed alignment takes too, and which a
+//  provider's other customer may have)
+function hasAlignedDkim(session) {
+  const sender = getAuthenticatedSender(session);
+  if (!sender || !Array.isArray(session.alignedDKIMResults)) return false;
+  const domain = sender.slice(sender.lastIndexOf('@') + 1);
+  return session.alignedDKIMResults.some((result) => {
+    const signer = String(result?.signingDomain || '').toLowerCase();
+    return (
+      signer !== '' &&
+      result?.status?.result === 'pass' &&
+      !(result.status.underSized > 0) &&
+      (domain === signer || domain.endsWith(`.${signer}`))
+    );
+  });
+}
+
 //
 // The X-Forward-Email-Report field of a copy of mail to `recipient` (ours)
 // forwarded to `destination`, or stored in its mailbox (`destination` is
@@ -178,6 +197,7 @@ function createHeader({
   messageId,
   body,
   ours = false,
+  dkim = false,
   now = Date.now()
 }) {
   try {
@@ -190,6 +210,10 @@ function createHeader({
       m: hashMessageId(messageId),
       ...(body === undefined ? {} : { b: hashBody(body) }),
       ...(ours ? { o: 1 } : {}),
+      // (whether a DKIM signature of the sender's own domain passed, not SPF
+      //  alone, which a provider's shared servers may pass for another of
+      //  its customers, see `helpers/arf-sender-block.js`)
+      ...(dkim ? { k: 1 } : {}),
       t: now
     });
     const epoch = Math.floor(now / EPOCH);
@@ -251,9 +275,12 @@ function parseHeader(value, now = Date.now()) {
     recipient,
     destination,
     sender,
+    // (when the copy was received)
+    time: data.t,
     message: data.m,
     ...(data.b === undefined ? {} : { body: data.b }),
-    ...(data.o === 1 ? { ours: true } : {})
+    ...(data.o === 1 ? { ours: true } : {}),
+    ...(data.k === 1 ? { dkim: true } : {})
   };
 }
 
@@ -680,6 +707,7 @@ module.exports = {
   createHeader,
   findAlias,
   getAuthenticatedSender,
+  hasAlignedDkim,
   hashBody,
   hashMessageId,
   isBlocked,

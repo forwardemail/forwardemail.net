@@ -20,11 +20,13 @@ const {
 } = require('node:crypto');
 const { Buffer } = require('node:buffer');
 
+const { setTimeout: delay } = require('node:timers/promises');
 const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
 const ms = require('ms');
 const mxConnect = require('@forwardemail/mx-connect');
 const nodemailer = require('nodemailer');
+
 const MailComposer = require('nodemailer/lib/mail-composer');
 const { ImapFlow } = require('imapflow');
 const pWaitFor = require('p-wait-for');
@@ -34,6 +36,17 @@ const test = require('ava');
 const { SMTPServer } = require('smtp-server');
 const { dkimSign } = require('mailauth/lib/dkim/sign');
 const { dkimVerify } = require('mailauth/lib/dkim/verify');
+
+// (the emails sent are kept, and sent as before: set before anything below
+//  loads the helper)
+// eslint-disable-next-line import/order
+const sendEmail = require('#helpers/email');
+
+const emails = [];
+require.cache[require.resolve('#helpers/email')].exports = (options) => {
+  emails.push(options);
+  return sendEmail(options);
+};
 
 const utils = require('../utils');
 
@@ -53,9 +66,11 @@ const { VERSION_KEY, getDayKey } = require('#helpers/spam-scanner-learned');
 const {
   isBlocked,
   listBlocks,
-  unblock
+  unblock,
+  hasAlignedDkim
 } = require('#helpers/arf-recipient-block');
 const { isDestinationIssue } = require('#helpers/send-forwarding-issue-emails');
+const arfSenderBlock = require('#helpers/arf-sender-block');
 const {
   checkBounceForSpam,
   getDeliveryOutcome
@@ -105,7 +120,7 @@ test.beforeEach(async (t) => {
   //  as part of the pattern, and DEL adds it)
   const { keyPrefix } = t.context.client.options;
   const keys = [];
-  for (const pattern of ['spam_scanner_learned*', 'arf_report*'])
+  for (const pattern of ['spam_scanner_learned*', 'arf_report*', 'arf_sender*'])
     for (const key of await t.context.client.keys(`${keyPrefix}${pattern}`))
       keys.push(key.slice(keyPrefix.length));
   if (keys.length > 0) await t.context.client.del(...keys);
@@ -1036,6 +1051,634 @@ test.serial(
   }
 );
 
+// (a session of mail that passes DMARC as `sender`, to `recipients`)
+function passing(sender, recipients = []) {
+  return {
+    dmarc: {
+      status: {
+        result: 'pass',
+        header: { from: sender.slice(sender.indexOf('@') + 1) }
+      }
+    },
+    originalFromAddress: sender,
+    envelope: { rcptTo: recipients.map((address) => ({ address })) }
+  };
+}
+
+// (a domain of ours, of a paying owner of its own unless one is given)
+async function createOwnedDomain(t, user = null) {
+  const owner = user || (await createPaidUser(t));
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [{ user: owner._id, group: 'admin' }],
+      plan: owner.plan
+    })
+    .create();
+  return { owner, domain };
+}
+
+test.serial(
+  'a sender is denylisted only by several paying owners, of the recipients its mail reached, for mail its own domain signed',
+  async (t) => {
+    const { client } = t.context;
+    const resolver = {
+      async resolve() {
+        const err = new Error('not found');
+        err.code = 'ENOTFOUND';
+        throw err;
+      }
+    };
+    const { recordReport, countRecipients, getKeys } = arfSenderBlock;
+    const listed = (name) => client.get(`denylist:${name}`);
+    const unlist = (...names) =>
+      client.del(...names.map((name) => `denylist:${name}`));
+    const { senderBlockMinAge } = config.arf;
+    t.teardown(() => {
+      config.arf.senderBlockMinAge = senderBlockMinAge;
+    });
+    const owned = [];
+    for (let i = 0; i < 8; i++) owned.push(await createOwnedDomain(t));
+    const at = (i) => `reader${i}@readers.example.net`;
+    const count = (sender, i, extra = {}) =>
+      recordReport(client, resolver, {
+        sender,
+        recipient: at(i),
+        time: Date.now() + 1000,
+        dkim: true,
+        domain: owned[i].domain._id,
+        ...extra
+      });
+
+    // the first report starts the watch, and blocks no one; nor does a
+    // report of mail received before it, or more reports by one owner: of
+    // other addresses (whichever of a domain's members has them), or of
+    // another of their domains
+    const sender = 'promo@campaign.example.net';
+    // (counted, and listed, by its domain)
+    const name = 'campaign.example.net';
+    t.deepEqual(await count(sender, 0), []);
+    t.truthy(await client.get(getKeys(name)[0]));
+    t.deepEqual(await count(sender, 1, { time: Date.now() - 60_000 }), []);
+    t.is(await client.scard(getKeys(name)[1]), 0);
+    const second = await createOwnedDomain(t, owned[1].owner);
+    for (let i = 0; i < 5; i++) {
+      t.deepEqual(await count(sender, 1, { recipient: at(100 + i) }), []);
+      t.deepEqual(
+        await count(sender, 1, {
+          recipient: at(200 + i),
+          domain: second.domain._id
+        }),
+        []
+      );
+    }
+
+    t.is(await client.scard(getKeys(name)[1]), 1);
+    for (let i = 2; i <= 4; i++) t.deepEqual(await count(sender, i), []);
+    await countRecipients(client, passing(sender, [at(50)]));
+    t.is(await listed(name), null);
+
+    // (nor a report of mail SPF alone passed for, of a domain with no
+    //  paying owner, or of none)
+    t.deepEqual(await count(sender, 5, { dkim: false }), []);
+    t.deepEqual(await count(sender, 5, { dkim: undefined }), []);
+    const free = await t.context.userFactory.create();
+    const unpaid = await t.context.domainFactory
+      .withState({ members: [{ user: free._id, group: 'admin' }] })
+      .create();
+    t.deepEqual(await count(sender, 5, { domain: unpaid._id }), []);
+    t.deepEqual(await count(sender, 5, { domain: undefined }), []);
+    // (or of an owner whose plan has run out, or who is banned)
+    const lapsed = await createOwnedDomain(t);
+    await Users.updateOne(
+      { _id: lapsed.owner._id },
+      {
+        $set: {
+          [config.userFields.planExpiresAt]: new Date(Date.now() - ms('90d'))
+        }
+      }
+    );
+    t.deepEqual(await count(sender, 5, { domain: lapsed.domain._id }), []);
+    const banned = await createOwnedDomain(t);
+    await Users.updateOne(
+      { _id: banned.owner._id },
+      { $set: { [config.userFields.isBanned]: true } }
+    );
+    t.deepEqual(await count(sender, 5, { domain: banned.domain._id }), []);
+    t.is(await client.scard(getKeys(name)[1]), 4);
+
+    // nor does the fifth owner's report while the watch is young: the
+    // recipients the sender's mail reaches are still to be counted
+    t.deepEqual(await count(sender, 5), []);
+    t.is(await client.scard(getKeys(name)[1]), 5);
+    t.is(await listed(name), null);
+
+    // once it is old enough, the next report puts the sender's domain on
+    // the denylist (the one everything else uses), for a while
+    await client.set(
+      getKeys(name)[0],
+      Date.now() - config.arf.senderBlockMinAge - 1000,
+      'PX',
+      config.arf.senderBlockWindow
+    );
+    emails.length = 0;
+    t.deepEqual(await count(sender, 6), [name]);
+    t.is(await listed(name), 'true');
+    t.is(await listed(sender), null);
+    // (our alerts address is told, once, with where to remove it)
+    t.is(emails.length, 1);
+    t.is(emails[0].message.to, config.alertsEmail);
+    t.true(emails[0].message.subject.includes(name));
+    t.true(
+      emails[0].locals.message.includes(
+        `/admin/denylist?key=${encodeURIComponent(name)}`
+      )
+    );
+    const ttl = await client.pttl(`denylist:${name}`);
+    t.true(ttl > 0 && ttl <= config.arf.senderBlockDuration);
+    config.arf.senderBlockMinAge = 0;
+
+    // (a signature counts when it is of the From domain or one above it,
+    //  of the whole body: not of another name under the same domain)
+    const signed = (signingDomain, status = {}) => ({
+      ...passing('a@news.sender.example.net'),
+      alignedDKIMResults: [
+        { signingDomain, status: { result: 'pass', ...status } }
+      ]
+    });
+    t.true(hasAlignedDkim(signed('news.sender.example.net')));
+    t.true(hasAlignedDkim(signed('sender.example.net')));
+    t.false(hasAlignedDkim(signed('other.sender.example.net')));
+    t.false(hasAlignedDkim(signed('sender.example.net', { underSized: 9 })));
+    t.false(hasAlignedDkim(signed('sender.example.net', { result: 'fail' })));
+    t.false(hasAlignedDkim(passing('a@news.sender.example.net')));
+
+    // (not the registered domain above it, nor another name under it)
+    t.is(await listed('example.net'), null);
+    t.is(await listed('other.example.net'), null);
+    // (and the count starts again)
+    t.is(await client.scard(getKeys(name)[1]), 0);
+    await unlist(name);
+
+    // (recipients are counted only of mail that passes DMARC as the sender,
+    //  and with the setting on)
+    await countRecipients(client, passing(sender, [at(60)]));
+    t.is(await client.scard(getKeys(name)[2]), 1);
+    await countRecipients(client, {
+      ...passing(sender, [at(61)]),
+      dmarc: { status: { result: 'fail' } }
+    });
+    await countRecipients(client, {
+      ...passing(sender, [at(62)]),
+      dmarc: { status: { result: 'pass', header: { from: 'other.example' } } }
+    });
+    config.arf.senderBlock = false;
+    await countRecipients(client, passing(sender, [at(63)]));
+    config.arf.senderBlock = true;
+    t.is(await client.scard(getKeys(name)[2]), 1);
+
+    // a newsletter with many readers, of whom as many owners report it, is
+    // not, until a tenth of them have (7 of those 60 and their own 7)
+    const news = 'news@newsletter.example.net';
+    const newsName = 'newsletter.example.net';
+    await count(news, 0);
+    for (let i = 0; i < 6; i++)
+      await countRecipients(
+        client,
+        passing(
+          news,
+          Array.from({ length: 10 }, (_, j) => at(1000 + i * 10 + j))
+        )
+      );
+    t.is(await client.scard(getKeys(newsName)[2]), 60);
+    for (let i = 1; i <= 6; i++) t.deepEqual(await count(news, i), []);
+    t.is(await listed(newsName), null);
+    t.deepEqual(await count(news, 7), [newsName]);
+    t.is(await listed(newsName), 'true');
+    t.is(await listed(news), null);
+    await unlist(newsName);
+
+    // a sender at a domain many senders share (on the allowlist, or a truth
+    // source) is counted and listed by its address: never the domain
+    const shared = `spammer@${TRUTH_SOURCE}`;
+    await count(shared, 0);
+    for (let i = 1; i <= 4; i++) await count(shared, i);
+    t.deepEqual(await count(shared, 5), [shared]);
+    t.is(await listed(shared), 'true');
+    t.is(await listed(TRUTH_SOURCE), null);
+    t.is(await client.get(getKeys(TRUTH_SOURCE)[0]), null);
+    await unlist(shared);
+
+    // nor an address that is on the allowlist itself
+    const trusted = 'billing@trusted-sender.example.net';
+    await client.set(`allowlist:${trusted}`, 'true');
+    for (let i = 0; i <= 6; i++) t.deepEqual(await count(trusted, i), []);
+    t.is(await listed(trusted), null);
+    t.is(await client.get(getKeys(trusted)[0]), null);
+    await client.del(`allowlist:${trusted}`);
+
+    // and never our own mail, mail whose sender did not pass DMARC (its
+    // field names none), or a report with no time
+    for (const report of [
+      { sender: `support@${env.WEB_HOST}` },
+      { sender: '' },
+      { sender: 'promo@third.example.net', time: undefined }
+    ]) {
+      for (let i = 0; i <= 6; i++)
+        t.deepEqual(await count(report.sender, i, report), []);
+    }
+
+    t.is(await listed(`support@${env.WEB_HOST}`), null);
+    t.is(await listed(env.WEB_HOST), null);
+    t.is(await listed('promo@third.example.net'), null);
+    t.is(await listed('third.example.net'), null);
+    // (nor mail at a domain our users share, or that our SMTP servers sent)
+    const vanity = [config.vanityDomains].flat()[0];
+    for (let i = 0; i <= 6; i++) {
+      t.deepEqual(await count(`someone@${vanity}`, i), []);
+      t.deepEqual(
+        await count('news@customer.example.net', i, { ours: true }),
+        []
+      );
+    }
+
+    t.is(await listed(vanity), null);
+    t.is(await listed(`someone@${vanity}`), null);
+    t.is(await listed('customer.example.net'), null);
+  }
+);
+
+test.serial(
+  'mail from a sender several owners reported is denylisted for everyone, until it is removed from the denylist',
+  async (t) => {
+    const { domain, received, send } = await setup(t);
+    const { client } = t.context;
+    const { resolver } = t.context.mx;
+    const { getKeys } = arfSenderBlock;
+    // (a sender is counted, and listed, by its domain)
+    const name = 'sendertest.net';
+    // (so that bob's own block is not what stops it, and without the wait
+    //  for a watch to be old enough)
+    const { recipientBlock, senderBlockMinAge } = config.arf;
+    config.arf.recipientBlock = false;
+    config.arf.senderBlockMinAge = 0;
+    t.teardown(() => {
+      config.arf.recipientBlock = recipientBlock;
+      config.arf.senderBlockMinAge = senderBlockMinAge;
+    });
+    // (the sender's own domain signs its mail)
+    const sender = 'news@sendertest.net';
+    const keyName = `${DKIM_SELECTOR}._domainkey.sendertest.net`;
+    await resolver.options.cache.mset(
+      new Map([
+        [
+          `txt:${keyName}`,
+          resolver.spoofPacket(
+            keyName,
+            'TXT',
+            [
+              `v=DKIM1; k=rsa; p=${DKIM_KEY.publicKey
+                .export({ type: 'spki', format: 'der' })
+                .toString('base64')}`
+            ],
+            true
+          )
+        ]
+      ])
+    );
+    const message = async (to, signed = true) => {
+      const raw = [
+        `From: ${sender}`,
+        `To: ${to}`,
+        'Subject: Weekly deals',
+        `Message-ID: <${randomUUID()}@sendertest.net>`,
+        'Date: Mon, 19 Oct 2026 10:00:00 +0000',
+        '',
+        'Deals of the week.',
+        ''
+      ].join('\r\n');
+      if (!signed) return raw;
+      const { signatures } = await dkimSign(Buffer.from(raw), {
+        canonicalization: 'relaxed/relaxed',
+        signatureData: [
+          {
+            signingDomain: 'sendertest.net',
+            selector: DKIM_SELECTOR,
+            privateKey: DKIM_KEY.privateKey.export({
+              type: 'pkcs8',
+              format: 'pem'
+            })
+          }
+        ]
+      });
+      return Buffer.concat([Buffer.from(signatures), Buffer.from(raw)]);
+    };
+
+    const deliver = async (to, count, signed = true) => {
+      await send(await message(to, signed), { from: sender, to: [to] });
+      await pWaitFor(() => received.length === count, { timeout: ms('20s') });
+      return received[count - 1].raw;
+    };
+
+    const reportOf = (copy) =>
+      arf.create({
+        feedbackType: 'abuse',
+        userAgent: 'Feedback/1.0',
+        from: FBL_ADDRESS,
+        to: config.abuseEmail,
+        originalMessage: Buffer.from(copy)
+      });
+    const read = (copy) => send(reportOf(copy), { from: `fbl@${FBL_DOMAIN}` });
+
+    // a feedback loop's report of a copy that SPF alone passed for counts
+    // against no one
+    const unsigned = await deliver(`bob@${domain.name}`, 1, false);
+    await read(unsigned);
+    await delay(1000);
+    t.is(await client.get(getKeys(name)[0]), null);
+
+    // one of a copy its sender's domain signed starts the watch of that
+    // sender, and one of a copy forwarded since counts its owner
+    const first = await deliver(`bob@${domain.name}`, 2);
+    await read(first);
+    await pWaitFor(async () => Boolean(await client.get(getKeys(name)[0])), {
+      timeout: ms('20s')
+    });
+    t.is(await client.scard(getKeys(name)[1]), 0);
+    const second = await deliver(`bob@${domain.name}`, 3);
+    // (its recipient was counted as it was delivered)
+    t.is(await client.scard(getKeys(name)[2]), 1);
+    await read(second);
+    await pWaitFor(async () => (await client.scard(getKeys(name)[1])) === 1, {
+      timeout: ms('20s')
+    });
+    t.is(await client.get(`denylist:${name}`), null);
+
+    // (four more owners report it, as theirs are counted)
+    let blocked = [];
+    for (let i = 1; i <= 4; i++) {
+      const other = await createOwnedDomain(t);
+      blocked = await arfSenderBlock.recordReport(client, resolver, {
+        sender,
+        recipient: `reader${i}@readers.example.net`,
+        time: Date.now() + 1000,
+        dkim: true,
+        domain: other.domain._id
+      });
+    }
+
+    t.deepEqual(blocked, [name]);
+
+    // its mail now gets the denylist's temporary error, which names where
+    // to ask for removal, for a recipient who never reported it too
+    const err = await t.throwsAsync(
+      send(await message(`carol@${domain.name}`), {
+        from: sender,
+        to: [`carol@${domain.name}`]
+      })
+    );
+    t.is(err.responseCode, 421);
+    t.regex(err.response, /is denylisted by/);
+    t.regex(err.response, /\/denylist\?q=/);
+    t.is(received.length, 3);
+
+    // (and no longer once it is removed from the denylist)
+    t.is(await client.get(`denylist:${sender}`), null);
+    await client.del(`denylist:${name}`);
+    await send(await message(`carol@${domain.name}`), {
+      from: sender,
+      to: [`carol@${domain.name}`]
+    });
+    await pWaitFor(
+      () => received.some((copy) => copy.to[0].startsWith('carol@')),
+      { timeout: ms('20s') }
+    );
+  }
+);
+
+test.serial(
+  'a sender that writes to many addresses no one has, at the catch-all domains of several paying owners, is denylisted',
+  async (t) => {
+    const { domain, forwardDomain, send } = await setup(t);
+    const { client } = t.context;
+    const { resolver } = t.context.mx;
+    const { countTraps, getTrapKeys } = arfSenderBlock;
+    const name = 'sendertest.net';
+    const sender = `offers@${name}`;
+    const [traps, trapped] = getTrapKeys(name);
+    const id = String(domain._id);
+    const { senderBlockTraps } = config.arf;
+    t.teardown(() => {
+      config.arf.senderBlockTraps = senderBlockTraps;
+    });
+    const keyName = `${DKIM_SELECTOR}._domainkey.${name}`;
+    await resolver.options.cache.mset(
+      new Map([
+        [
+          `txt:${keyName}`,
+          resolver.spoofPacket(
+            keyName,
+            'TXT',
+            [
+              `v=DKIM1; k=rsa; p=${DKIM_KEY.publicKey
+                .export({ type: 'spki', format: 'der' })
+                .toString('base64')}`
+            ],
+            true
+          )
+        ]
+      ])
+    );
+    // (the domain's catch-all sends what no alias names to a mailbox
+    //  elsewhere)
+    const { user } = await Aliases.findOne({ domain: domain._id, name: 'bob' })
+      .select('user')
+      .lean()
+      .exec();
+    const catchAll = await t.context.aliasFactory
+      .withState({
+        name: '*',
+        user,
+        domain: domain._id,
+        recipients: [`everything@${forwardDomain}`]
+      })
+      .create();
+    const write = async (to, signed = true, from = sender) => {
+      const raw = Buffer.from(
+        [
+          `From: ${sender}`,
+          'To: undisclosed-recipients:;',
+          'Subject: Vantaflux offers',
+          `Message-ID: <${randomUUID()}@${name}>`,
+          'Date: Mon, 19 Oct 2026 10:00:00 +0000',
+          '',
+          'Vantaflux offers of the week.',
+          ''
+        ].join('\r\n')
+      );
+      if (!signed) return send(raw, { from, to });
+      const { signatures } = await dkimSign(raw, {
+        canonicalization: 'relaxed/relaxed',
+        signatureData: [
+          {
+            signingDomain: name,
+            selector: DKIM_SELECTOR,
+            privateKey: DKIM_KEY.privateKey.export({
+              type: 'pkcs8',
+              format: 'pem'
+            })
+          }
+        ]
+      });
+      return send(Buffer.concat([Buffer.from(signatures), raw]), {
+        from,
+        to
+      });
+    };
+
+    const guess = (i) => `guess${i}@${domain.name}`;
+    const guesses = (from, to) =>
+      Array.from({ length: to - from }, (_, i) => guess(from + i));
+
+    // mail to addresses no alias names is counted by the domain they are
+    // at, and mail to an alias is not
+    await write([...guesses(0, 19), `bob@${domain.name}`]);
+    t.is(await client.hget(traps, id), '19');
+    t.is(await client.hlen(traps), 20);
+    const ttl = await client.pttl(traps);
+    t.true(ttl > 0 && ttl <= config.arf.senderBlockTrapWindow);
+    // (nor mail SPF alone passed for, or the same addresses again, as they
+    //  are or with a filter added)
+    await write(guesses(19, 25), false);
+    await write([guess(0), guess(1), `guess2+offers@${domain.name}`]);
+    // (or mail its sender signed that someone else sends again: SPF passes
+    //  for them under their own name, not the sender's)
+    await write(guesses(30, 36), true, 'bounces@arf.otherprovider.net');
+    t.is(await client.hget(traps, id), '19');
+    t.is(await client.scard(trapped), 0);
+
+    // the twentieth within a day counts the domain's paying owner, and
+    // lists no one
+    await write([guess(19)]);
+    t.is(await client.hget(traps, id), '20');
+    t.deepEqual(await client.smembers(trapped), [String(user)]);
+    t.is(await client.get(`denylist:${name}`), null);
+    // (once: more of them count nothing more)
+    await write(guesses(25, 30));
+    t.is(await client.scard(trapped), 1);
+
+    // (as the MX servers count them: of a message that passed DMARC with a
+    //  signature of its sender's domain)
+    const session = (from = sender) => ({
+      ...passing(from),
+      dmarc: {
+        ...passing(from).dmarc,
+        alignment: { spf: { result: from.slice(from.indexOf('@') + 1) } }
+      },
+      alignedDKIMResults: [
+        {
+          signingDomain: from.slice(from.indexOf('@') + 1),
+          status: { result: 'pass' }
+        }
+      ]
+    });
+    const at = (owned, count = config.arf.senderBlockTrapAddresses) =>
+      Array.from({ length: count }, (_, i) => ({
+        address: `guess${i}@${owned.domain.name}`,
+        domain: String(owned.domain._id)
+      }));
+
+    // nor do an owner's other domains, a domain no one pays for, or fewer
+    // addresses than it takes
+    const second = await createOwnedDomain(t, await Users.findById(user));
+    await countTraps(client, resolver, session(), at(second));
+    const free = await t.context.userFactory.create();
+    const unpaid = await t.context.domainFactory
+      .withState({ members: [{ user: free._id, group: 'admin' }] })
+      .create();
+    await countTraps(client, resolver, session(), at({ domain: unpaid }));
+    const few = await createOwnedDomain(t);
+    await countTraps(client, resolver, session(), at(few, 19));
+    t.is(await client.scard(trapped), 1);
+
+    // nor mail that did not pass that way, with the setting off, from a
+    // sender at a domain many senders share or on the allowlist, or ours
+    const others = [];
+    for (let i = 0; i < 4; i++) others.push(await createOwnedDomain(t));
+    await countTraps(client, resolver, passing(sender), at(others[0]));
+    await countTraps(
+      client,
+      resolver,
+      { ...session(), dmarc: passing(sender).dmarc },
+      at(others[0])
+    );
+    await countTraps(
+      client,
+      resolver,
+      { ...session(), resolvedRootClientHostname: env.WEB_HOST },
+      at(others[0])
+    );
+    await countTraps(
+      client,
+      resolver,
+      { ...session(), dmarc: { status: { result: 'fail' } } },
+      at(others[0])
+    );
+    config.arf.senderBlockTraps = false;
+    await countTraps(client, resolver, session(), at(others[0]));
+    config.arf.senderBlockTraps = true;
+    t.is(await client.scard(trapped), 1);
+    const trusted = 'offers@trusted-sender.example.net';
+    await client.set('allowlist:trusted-sender.example.net', 'true');
+    for (const from of [
+      `offers@${TRUTH_SOURCE}`,
+      trusted,
+      `support@${env.WEB_HOST}`,
+      `someone@${[config.vanityDomains].flat()[0]}`
+    ]) {
+      for (const owned of others)
+        await countTraps(client, resolver, session(from), at(owned));
+      for (const value of [from, from.slice(from.indexOf('@') + 1)]) {
+        t.is(await client.exists(...getTrapKeys(value)), 0);
+        t.is(await client.get(`denylist:${value}`), null);
+      }
+    }
+
+    await client.del('allowlist:trusted-sender.example.net');
+
+    // the sender is put on the denylist, by its domain, once that is so at
+    // the domains of as many paying owners as it takes
+    for (const owned of others.slice(0, 3))
+      await countTraps(client, resolver, session(), at(owned));
+    t.is(await client.scard(trapped), 4);
+    t.is(await client.get(`denylist:${name}`), null);
+    emails.length = 0;
+    await countTraps(client, resolver, session(), at(others[3]));
+    t.is(await client.get(`denylist:${name}`), 'true');
+    // (our alerts address is told)
+    t.is(emails.length, 1);
+    t.is(emails[0].message.to, config.alertsEmail);
+    t.true(emails[0].message.subject.includes(name));
+    t.is(await client.get(`denylist:${sender}`), null);
+    const listed = await client.pttl(`denylist:${name}`);
+    t.true(listed > 0 && listed <= config.arf.senderBlockDuration);
+    // (and the count starts again)
+    t.is(await client.exists(trapped), 0);
+
+    // its mail now gets the denylist's temporary error
+    const err = await t.throwsAsync(write([`bob@${domain.name}`]));
+    t.is(err.responseCode, 421);
+    t.regex(err.response, /is denylisted by/);
+    await client.del(`denylist:${name}`, traps);
+
+    // mail a catch-all sends to another server, under the same addresses,
+    // is not counted: that server may know them
+    catchAll.recipients = [forwardDomain];
+    await catchAll.save();
+    await write(guesses(40, 45));
+    t.is(await client.exists(traps), 0);
+  }
+);
+
 test.serial(
   'mail that does not pass DMARC carries no X-Forward-Email-Report',
   async (t) => {
@@ -1395,6 +2038,56 @@ test.serial(
     const copy = await fetchCopy(1);
     t.regex(copy.toString(), /^X-Forward-Email-Report:\s/m);
 
+    // (and spam to dave from a sender whose own domain signed it)
+    const keyName = `${DKIM_SELECTOR}._domainkey.sendertest.net`;
+    await resolver.options.cache.mset(
+      new Map([
+        [
+          `txt:${keyName}`,
+          resolver.spoofPacket(
+            keyName,
+            'TXT',
+            [
+              `v=DKIM1; k=rsa; p=${DKIM_KEY.publicKey
+                .export({ type: 'spki', format: 'der' })
+                .toString('base64')}`
+            ],
+            true
+          )
+        ]
+      ])
+    );
+    const offer = Buffer.from(
+      [
+        `To: ${dave.address}`,
+        'From: deals@sendertest.net',
+        'Subject: Quimberly vantaflux deals',
+        `Message-ID: <${randomUUID()}@sendertest.net>`,
+        'Date: Mon, 19 Oct 2026 10:05:00 +0000',
+        '',
+        'Quimberly vantaflux deals: claim yours today.',
+        ''
+      ].join('\r\n')
+    );
+    const { signatures } = await dkimSign(offer, {
+      canonicalization: 'relaxed/relaxed',
+      signatureData: [
+        {
+          signingDomain: 'sendertest.net',
+          selector: DKIM_SELECTOR,
+          privateKey: DKIM_KEY.privateKey.export({
+            type: 'pkcs8',
+            format: 'pem'
+          })
+        }
+      ]
+    });
+    await send(Buffer.concat([Buffer.from(signatures), offer]), {
+      from: 'deals@sendertest.net',
+      to: [dave.address]
+    });
+    const signedCopy = await fetchCopy(2);
+
     // (a report, as our SMTP servers send it, of a message sent as `from`)
     async function userReport(from, original) {
       const messageId = `${randomUUID()}@${domain.name}`;
@@ -1488,7 +2181,7 @@ test.serial(
       ].join('\r\n'),
       { from: 'news@test.com', to: [dave.address] }
     );
-    const ours = await fetchCopy(2);
+    const ours = await fetchCopy(3);
     // (it was received too, as the first was)
     await pWaitFor(() => received.length === base + 4, { timeout: ms('20s') });
     const edited = Buffer.from(
@@ -1512,5 +2205,13 @@ test.serial(
     await send(await userReport(dave, copy), { from: dave.address });
     await delivered(base + 6);
     t.is(await t.context.client.get(VERSION_KEY), '1');
+
+    // a report of the message its sender's domain signed counts against
+    // that sender (it starts their watch), and lists no one
+    const watch = arfSenderBlock.getKeys('sendertest.net')[0];
+    t.is(await t.context.client.get(watch), null);
+    await send(await userReport(dave, signedCopy), { from: dave.address });
+    t.truthy(await t.context.client.get(watch));
+    t.is(await t.context.client.get('denylist:sendertest.net'), null);
   }
 );

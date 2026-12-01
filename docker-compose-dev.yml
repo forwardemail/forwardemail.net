@@ -7,8 +7,10 @@ services:
       - "127.0.0.1:27017:27017"
     volumes:
       - mongodb-data:/data/db
+    # (optional: a new clone has no .env yet)
     env_file:
-      - .env
+      - path: .env
+        required: false
 
   redis:
     image: redis:7-alpine
@@ -18,7 +20,8 @@ services:
     volumes:
     - redis-data:/data
     env_file:
-      - .env
+      - path: .env
+        required: false
 
 volumes:
   mongodb-data:

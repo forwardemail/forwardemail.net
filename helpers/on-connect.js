@@ -169,6 +169,155 @@ function isTrustedPassthroughHost(
   return false;
 }
 
+//
+// IMAP and POP3: connections from one address (or /64, see
+// `helpers/get-ip-bucket.js`) that have not signed in yet, on one server.
+// `onAuth` limits clients that try to sign in, but one that never does
+// still holds a socket and its TLS state until `socketTimeout`, which NOOP
+// keeps putting off.  A client signs in within a second or so of
+// connecting, so even many clients behind one address have few such
+// connections at once; trusted passthrough hosts (e.g. webmail) are not
+// limited.
+//
+const MAX_UNAUTHENTICATED = 50;
+// how often sessions of closed connections are dropped from the count, as
+// a POP3 QUIT closes its connection without its session (and a signed-in
+// one is counted no more, but kept until then)
+const SWEEP_INTERVAL = 60_000;
+// how often the addresses of passthrough hosts given by name are looked up
+const PASSTHROUGH_TTL = 300_000;
+const unauthenticated = new WeakMap();
+
+// (POP3 sets `user` at USER, before PASS, and `state` once signed in)
+function isSignedIn(session) {
+  return session.state
+    ? session.state !== 'AUTHORIZATION'
+    : Boolean(session.user);
+}
+
+// (`this.server.connections` holds the connections still open)
+function sweep(state) {
+  const open = new Set();
+  for (const connection of this.server?.connections || [])
+    if (connection?.session) open.add(connection.session);
+  for (const [bucket, sessions] of state.buckets) {
+    for (const session of sessions)
+      if (!open.has(session) || isSignedIn(session)) sessions.delete(session);
+    if (sessions.size === 0) state.buckets.delete(bucket);
+  }
+
+  state.swept = Date.now();
+}
+
+//
+// Whether an address is a trusted passthrough host's: one given as an
+// address, or an address of one given by name, as last looked up (in the
+// background, so that a connection is never kept waiting on DNS: the
+// servers start reading a connection only once it is accepted)
+//
+function isPassthroughAddress(state, address) {
+  if (address && isTrustedPassthroughHost(address)) return true;
+  const names = env.CLIENT_IP_PASSTHROUGH_HOSTS.filter((host) => !isIP(host));
+  if (names.length === 0) return false;
+  if (Date.now() - state.resolved > PASSTHROUGH_TTL) {
+    state.resolved = Date.now();
+    Promise.all(
+      names.flatMap((name) =>
+        ['resolve4', 'resolve6'].map((method) =>
+          this.resolver[method](name).catch(() => [])
+        )
+      )
+    )
+      .then((lists) => {
+        state.passthrough = new Set(lists.flat());
+      })
+      .catch(() => {});
+  }
+
+  return Boolean(address) && state.passthrough.has(address);
+}
+
+function refuseUnauthenticated(session, fn) {
+  if (!session.remoteAddress) return fn();
+  if (!unauthenticated.has(this))
+    unauthenticated.set(this, {
+      buckets: new Map(),
+      swept: 0,
+      passthrough: new Set(),
+      resolved: 0
+    });
+  const state = unauthenticated.get(this);
+  // (looked up from the first connection on, so that the addresses are
+  //  known by the time a host has many)
+  if (Date.now() - state.resolved > PASSTHROUGH_TTL)
+    isPassthroughAddress.call(this, state);
+  if (Date.now() - state.swept > SWEEP_INTERVAL) sweep.call(this, state);
+  const bucket = getIpBucket(session.remoteAddress);
+  let sessions = state.buckets.get(bucket);
+  if (sessions) {
+    for (const other of sessions) if (isSignedIn(other)) sessions.delete(other);
+    // (at the limit, closed ones are dropped first: ten times a second at
+    //  most, as it reads every connection)
+    if (
+      sessions.size >= MAX_UNAUTHENTICATED &&
+      Date.now() - state.swept > 100
+    ) {
+      sweep.call(this, state);
+      sessions = state.buckets.get(bucket);
+    }
+
+    if (
+      sessions?.size >= MAX_UNAUTHENTICATED &&
+      // (an IPv4 address as its bucket has it: POP3 gives "::ffff:192.0.2.1")
+      !isPassthroughAddress.call(
+        this,
+        state,
+        isIP(bucket) ? bucket : session.remoteAddress
+      )
+    )
+      return fn(
+        new Error(
+          'Too many connections from your address that have not signed in, please try again later'
+        )
+      );
+  }
+
+  if (!state.buckets.has(bucket)) state.buckets.set(bucket, new Set());
+  state.buckets.get(bucket).add(session);
+  fn();
+}
+
+// (a POP3 QUIT passes no session: `sweep` drops it)
+function forgetUnauthenticated(session, fn) {
+  const state = unauthenticated.get(this);
+  const bucket = session ? getIpBucket(session.remoteAddress) : null;
+  const sessions = bucket ? state?.buckets.get(bucket) : null;
+  if (sessions) {
+    sessions.delete(session);
+    if (sessions.size === 0) state.buckets.delete(bucket);
+  }
+
+  fn();
+}
+
+//
+// Sets the limit up on an IMAP or POP3 server (`this`: its instance here,
+// with `server` and `resolver`).  The core listens for a socket's errors
+// only once `onConnect` has accepted its connection, so one that is refused
+// and reset by its client as the refusal is written (ECONNRESET) would be an
+// uncaught exception: every socket gets a listener before the core has it.
+//
+function limitUnauthenticated(server) {
+  const { connect } = server;
+  server.connect = (socket, ...args) => {
+    socket.on('error', () => {});
+    return connect.call(server, socket, ...args);
+  };
+
+  server.onConnect = refuseUnauthenticated.bind(this);
+  server.onClose = forgetUnauthenticated.bind(this);
+}
+
 async function onConnect(session, fn) {
   this.logger.debug('CONNECT', { session });
   if (this.isClosing) return fn(new ServerShutdownError());
@@ -576,3 +725,5 @@ async function onConnect(session, fn) {
 }
 
 module.exports = onConnect;
+module.exports.MAX_UNAUTHENTICATED = MAX_UNAUTHENTICATED;
+module.exports.limitUnauthenticated = limitUnauthenticated;

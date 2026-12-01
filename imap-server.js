@@ -89,6 +89,7 @@ idleCommand.handler = function (command, callback, next) {
 const isRetryableError = require('#helpers/is-retryable-error');
 const logger = require('#helpers/logger');
 const onAuth = require('#helpers/on-auth');
+const onConnect = require('#helpers/on-connect');
 const refreshSession = require('#helpers/refresh-session');
 
 //
@@ -227,6 +228,7 @@ class IMAP {
     server.logger = this.logger;
     server.loggelf = () => {}; // (...args) => this.logger.debug(...args);
 
+    onConnect.limitUnauthenticated.call(this, server);
     server.onAuth = onAuth.bind(this);
     server.onAppend = imap.onAppend.bind(this);
     server.onCopy = imap.onCopy.bind(this);

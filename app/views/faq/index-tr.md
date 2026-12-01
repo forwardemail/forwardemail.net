@@ -1098,6 +1098,10 @@ Lütfen mesajı spam olarak bildirmeyin, bunun yerine manuel olarak seçilmiş v
 
 **Spam iletileri ileteceğiniz e-posta adresi:** <abuse@forwardemail.net>
 
+[Web postamızda](https://mail.forwardemail.net) ve [uygulamalarımızda](/download) bunu sizin yerinize yapan **Spam bildir** seçeneğini kullanabilirsiniz. Bildirimler spam filtremizi eğitir ve gönderenin aleyhine sayılır: birkaç müşterimizin bildirdiği bir gönderen bir süreliğine [engelleme listesine](#do-you-have-a-denylist) alınır.
+
+Beklediğiniz bir e-posta Spam klasörünüze düştüyse, onu gelen kutunuza geri taşıyın. Bir gönderen size gönderdiği e-postanın spam olarak ertelendiğini söylerse lütfen <a href="/help">bizimle iletişime geçin</a>.
+
 ### Gmail'de kendime gönderdiğim test e-postaları neden "şüpheli" olarak görünüyor {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Kendinize test gönderdiğinizde veya takma adınızla e-posta gönderdiğiniz bir kişi sizden ilk kez bir e-posta aldığında Gmail'de bu hata mesajını görüyorsanız, **lütfen endişelenmeyin** – çünkü bu Gmail'in yerleşik bir güvenlik özelliğidir.
@@ -4126,6 +4130,8 @@ Forward Email kapsamlı çok katmanlı koruma uygular:
 * **Kötüye Kullanım Önleme**: Kullanıcıya özel kötüye kullanım önleme kontrolleri ve kötü amaçlı içerik için hash tabanlı engelleme
 * **E-posta Kimlik Doğrulama Uygulaması**: İzin listesinde olmayan göndericilerden gelen mesajlar en az SPF veya DKIM'den birini geçmelidir (2024'ten bu yana Gmail, Outlook ve Yahoo gereksinimleriyle benzer). Herhangi bir başarılı kimlik doğrulaması olmayan mesajlar 550 hata koduyla reddedilir. DMARC politikaları `p=reject` ve `p=quarantine` uygulanır.
 * **HELO/EHLO Engelleme Listesi Kontrolü**: SMTP HELO/EHLO selamlaması sırasında sunulan ana bilgisayar adı engelleme listemize karşı kontrol edilir, bu da IPv6 göndericilerin ters DNS kayıtları olmasa bile koruma sağlar
+* **Spam Scanner**: Gelen ve giden postalar, açık kaynaklı spam, kimlik avı ve virüs filtremiz olan [Spam Scanner](https://spamscanner.net) ile taranır. Spam olarak işaretlediği gelen postalar posta kutunuzun Spam klasörüne teslim edilir veya posta sağlayıcınızın sınıflandırabilmesi için `X-Spam-Flag` ve `X-Spam-Status` başlıklarıyla iletilir. Spam olduğundan en çok emin olduğu postalar 421 hata koduyla ertelenir; böylece meşru bir gönderen yeniden dener ve yanlış pozitif düzeltilebilir
+* **Gönderen İtibarı**: Birkaç müşterimizin spam olarak bildirdiği veya müşterilerimizin alan adlarında var olmayan çok sayıda adrese yazan bir gönderen 7 gün boyunca [engelleme listesine](#do-you-have-a-denylist) alınır
 
 Kaynaklar:
 
@@ -4502,6 +4508,7 @@ Bu bölüm, yukarıdaki [E-posta iletme sisteminiz nasıl çalışıyor](#how-do
    * `X-Forward-Email-ID` - yalnızca giden SMTP için geçerlidir ve Hesabım → E-postalar bölümünde saklanan e-posta kimliği ile ilişkilidir.
    * `CFBL-Address` - değeri `abuse@forwardemail.net` olur. Posta kutusu sağlayıcılarına spam şikayetlerinin nereye gönderileceğini bildirir ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Bunu giden SMTP postasına ve kendi böyle bir başlığı olmayan, yönlendirdiğimiz postaya ekleriz. Giden SMTP iletileri ayrıca `forwardemail.net` alan adının ikinci bir DKIM imzasını taşır; RFC bu adres için bunu şart koşar.
    * `CFBL-Feedback-ID` - `CFBL-Address` ile birlikte eklenir. Bize gönderilen spam şikayetlerinde e-postayı tanımlar.
+   * `X-Spam-Scanner-*` - e-postanın [Spam Scanner](https://spamscanner.net) ile taranmasının sonuçları (ör. puanı). Spam olarak işaretlenen e-postalar ayrıca `X-Spam-Flag` ve `X-Spam-Status` başlıklarını alır.
    * `X-Report-Abuse` - değeri `abuse@forwardemail.net` olan başlık.
    * `X-Report-Abuse-To` - değeri `abuse@forwardemail.net` olan başlık.
    * `X-Complaints-To` - değeri `abuse@forwardemail.net` olan başlık.
@@ -5505,7 +5512,13 @@ Spam veya virüs içeriği gönderen göndericiler aşağıdaki yaklaşımla eng
      * İstemci ana bilgisayar adının kök alan adı için bir anahtar eklenir (varsa ve istemci ana bilgisayar adından farklıysa).
 3. İzin verilmeyen gönderici ve anahtar için sayaç 5'e ulaşırsa, anahtar 30 gün boyunca engelleme listesine alınır ve bir e-posta kötüye kullanım ekibimize gönderilir. Bu sayılar değişebilir ve izledikçe burada güncellenecektir.
 4. İzin verilen gönderici ve anahtar için sayaç 10'a ulaşırsa, anahtar 7 gün boyunca engelleme listesine alınır ve bir e-posta kötüye kullanım ekibimize gönderilir. Bu sayılar değişebilir ve izledikçe burada güncellenecektir.
-> **NOT:** Yakın gelecekte itibar izleme özelliğini tanıtacağız. İtibar izleme, yukarıda belirtilen basit bir sayacın aksine, bir göndereni kara listeye alma zamanını bir yüzde eşiğine göre hesaplayacaktır.
+
+Gönderenler itibarlarına göre de 7 gün boyunca engelleme listesine eklenir:
+
+* **Spam bildirimleri**: ücretli planlardaki en az 5 müşteri gönderenin postasını spam olarak bildirmiştir ve bu müşteriler, en az 2 günlük olan ilk bildirimden bu yana o postanın ulaştığı alıcıların en az %10'unu oluşturur.
+* **Spam tuzakları**: gönderen bir gün içinde tek bir alan adında var olmayan 20 veya daha fazla adrese (yalnızca alan adının catch-all adresinin ileteceği adreslere) yazmıştır ve bunu 30 gün içinde ücretli planlardaki en az 5 müşterinin alan adlarında yapmıştır.
+
+Yalnızca kendi "From" alan adının DKIM imzasıyla DMARC'ı geçen postalar sayılır; bu nedenle sahte bir gönderen asla engelleme listesine alınmaz. Gönderen "From" alan adıyla, bu alan adı [izin verilenler listemizde](#do-you-have-an-allowlist) ise yalnızca "From" e-posta adresiyle engelleme listesine alınır. Yanlış pozitiflerin kaldırılabilmesi için ekibimize her seferinde bir e-posta gönderilir.
 
 ### Oran sınırlamanız var mı {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ MX sunucuları ayrıca, bir veya daha fazla alıcıya iletilen mesajları oran s
 * Oran sınırını aşan `Gönderen`ler 421 hatası ile reddedilecektir.
 
 IMAP ve SMTP sunucularımız, takma adlarınızın aynı anda `60`'tan fazla eşzamanlı bağlantıya sahip olmasını sınırlar.
+
+IMAP ve POP3 sunucularımız ayrıca her IP adresini henüz oturum açmamış `50` eşzamanlı bağlantıyla sınırlar.
 
 MX sunucularımız, [izin verilmeyen](#do-you-have-an-allowlist) gönderenlerin 10'dan fazla eşzamanlı bağlantı kurmasını engeller (sayaç için 3 dakikalık önbellek süresi vardır, bu da 3 dakikalık soket zaman aşımımızla aynıdır).
 

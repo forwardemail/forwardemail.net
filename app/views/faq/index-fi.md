@@ -1098,6 +1098,10 @@ Sinun tulisi peruuttaa tilaus sähköpostilistalta (jos mahdollista) ja estää 
 
 **Sähköpostiosoite, johon roskapostia voi lähettää, on:** <abuse@forwardemail.net>
 
+[Webmailissamme](https://mail.forwardemail.net) ja [sovelluksissamme](/download) voit käyttää **Ilmoita roskapostiksi** -toimintoa, joka tekee tämän puolestasi. Ilmoitukset opettavat roskapostisuodatintamme ja lasketaan lähettäjää vastaan: lähettäjä, josta useat asiakkaamme ilmoittavat, lisätään joksikin aikaa [estolistalle](#do-you-have-a-denylist).
+
+Jos haluamasi sähköposti päätyi Spam-kansioosi, siirrä se takaisin saapuneisiin. Jos lähettäjä kertoo, että hänen sinulle lähettämänsä sähköposti lykättiin roskapostina, <a href="/help">ota meihin yhteyttä</a>.
+
 ### Miksi testisähköpostini, jotka lähetän itselleni Gmailissa, näkyvät "epäilyttävinä" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Jos näet tämän virheilmoituksen Gmailissa, kun lähetät testin itsellesi, tai kun henkilö, jolle lähetät sähköpostia aliaksellasi, näkee sinulta tulevan sähköpostin ensimmäistä kertaa, **älä huoli** – tämä on Gmailin sisäänrakennettu turvallisuusominaisuus.
@@ -4125,6 +4129,8 @@ Forward Email toteuttaa kattavan monikerroksisen suojauksen:
 * **Väärinkäytösten ehkäisy**: Käyttäjäkohtaiset väärinkäytön estotarkastukset ja hash-pohjainen estäminen haitalliselle sisällölle
 * **Sähköpostin todennuksen valvonta**: Viestien lähettäjiltä, jotka eivät ole sallittujen listalla, on läpäistävä vähintään SPF tai DKIM (vastaavasti kuin Gmailin, Outlookin ja Yahoon vaatimukset vuodesta 2024). Viestit ilman mitään läpäistyä todennusta hylätään virhekoodilla 550. DMARC-käytännöt `p=reject` ja `p=quarantine` valvotaan.
 * **HELO/EHLO-estoluettelotarkistus**: SMTP HELO/EHLO-tervehdyksessä esitetty isäntänimi tarkistetaan estoluettelostamme, mikä tarjoaa suojaa myös silloin, kun IPv6-lähettäjillä ei ole käänteisiä DNS-tietueita
+* **Spam Scanner**: Saapuva ja lähtevä posti tarkistetaan [Spam Scannerilla](https://spamscanner.net), avoimen lähdekoodin roskaposti-, tietojenkalastelu- ja virussuodattimellamme. Saapuva posti, jonka se merkitsee roskapostiksi, toimitetaan postilaatikkosi Spam-kansioon tai välitetään `X-Spam-Flag`- ja `X-Spam-Status`-otsakkeilla, jotta sähköpostipalvelusi voi lajitella sen. Posti, jonka se on varmimmin todennut roskapostiksi, lykätään virhekoodilla 421, jotta laillinen lähettäjä yrittää uudelleen ja väärä positiivinen voidaan korjata
+* **Lähettäjän maine**: Lähettäjä, josta useat asiakkaamme ilmoittavat roskapostina tai joka kirjoittaa moniin osoitteisiin, joita ei ole asiakkaidemme verkkotunnuksissa, lisätään [estolistalle](#do-you-have-a-denylist) 7 päiväksi
 
 Lähteet:
 
@@ -4501,6 +4507,7 @@ Tässä osiossa kuvataan prosessimme liittyen SMTP-protokollan komentoon `DATA` 
    * `X-Forward-Email-ID` – soveltuu vain lähtevään SMTP:hen ja vastaa sähköpostin tunnusta, joka on tallennettu Oma tili → Sähköpostit -osiossa.
    * `CFBL-Address` – arvona `abuse@forwardemail.net`. Se kertoo postilaatikkopalveluille, minne roskapostivalitukset lähetetään ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Lisäämme sen lähtevään SMTP-postiin ja edelleenlähettämäämme postiin, jos viestissä ei ole omaa vastaavaa otsaketta. Lähtevissä SMTP-viesteissä on myös toinen DKIM-allekirjoitus verkkotunnukselta `forwardemail.net`, jota RFC edellyttää tälle osoitteelle.
    * `CFBL-Feedback-ID` – lisätään yhdessä otsakkeen `CFBL-Address` kanssa. Se yksilöi sähköpostin meille lähetetyissä roskapostivalituksissa.
+   * `X-Spam-Scanner-*` – sähköpostin [Spam Scanner](https://spamscanner.net) -tarkistuksen tulokset (esim. sen pisteet). Roskapostiksi merkitty sähköposti saa myös `X-Spam-Flag`- ja `X-Spam-Status`-otsakkeet.
    * `X-Report-Abuse` – arvolla `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` – arvolla `abuse@forwardemail.net`.
    * `X-Complaints-To` – arvolla `abuse@forwardemail.net`.
@@ -5504,7 +5511,13 @@ Lähettäjät, joiden havaitaan lähettävän roskapostia tai virusmateriaalia, 
      * Lisää avain lähettäjän isäntänimen juuriverkkotunnukselle (jos on ja jos se eroaa isäntänimestä).
 3. Jos laskuri saavuttaa arvon 5 ei-sallitetulle lähettäjälle ja avaimelle, estolistalle lisätään avain 30 päiväksi ja sähköposti lähetetään väärinkäytöstiimillemme. Nämä luvut voivat muuttua ja päivitykset näkyvät täällä valvontamme mukaan.
 4. Jos laskuri saavuttaa arvon 10 sallittujen lähettäjälle ja avaimelle, estolistalle lisätään avain 7 päiväksi ja sähköposti lähetetään väärinkäytöstiimillemme. Nämä luvut voivat muuttua ja päivitykset näkyvät täällä valvontamme mukaan.
-> **HUOM:** Lähitulevaisuudessa otamme käyttöön maineen seurannan. Maineen seuranta laskee sen sijaan, milloin lähettäjä tulee kieltolistalle prosenttiosuuden perusteella (toisin kuin yllä mainittu yksinkertainen laskuri).
+
+Lähettäjiä lisätään estolistalle 7 päiväksi myös heidän maineensa perusteella:
+
+* **Roskaposti-ilmoitukset**: vähintään 5 maksullisen tilauksen asiakasta on ilmoittanut lähettäjän postin roskapostiksi, ja he ovat vähintään 10 % vastaanottajista, jotka posti on tavoittanut ensimmäisen ilmoituksen jälkeen, joka on vähintään 2 päivää vanha.
+* **Roskapostiansat**: lähettäjä kirjoitti yhden päivän aikana vähintään 20 osoitteeseen, joita ei ole yhdessä verkkotunnuksessa (osoitteita, jotka vain verkkotunnuksen catch-all välittäisi), vähintään 5 maksullisen tilauksen asiakkaan verkkotunnuksissa 30 päivän aikana.
+
+Vain posti, joka läpäisi DMARC-tarkistuksen "From"-verkkotunnuksensa DKIM-allekirjoituksella, lasketaan, joten väärennettyä lähettäjää ei koskaan lisätä estolistalle. Lähettäjä lisätään estolistalle "From"-verkkotunnuksellaan tai pelkällä "From"-sähköpostiosoitteellaan, jos verkkotunnus on [sallittujen listalla](#do-you-have-an-allowlist). Tiimimme saa joka kerta sähköpostin, jotta väärät positiiviset voidaan poistaa.
 
 ### Onko teillä nopeusrajoituksia {#do-you-have-rate-limiting}
 
@@ -5537,6 +5550,8 @@ MX-palvelimet rajoittavat myös viestien edelleenlähetystä yhdelle tai useamma
 * `Senders`, jotka ylittävät nopeusrajoituksen, hylätään 421-virheellä.
 
 IMAP- ja SMTP-palvelimemme rajoittavat aliaksiasi enintään `60` samanaikaiseen yhteyteen kerrallaan.
+
+IMAP- ja POP3-palvelimemme rajoittavat myös jokaisen IP-osoitteen `50` samanaikaiseen yhteyteen, jotka eivät ole vielä kirjautuneet sisään.
 
 MX-palvelimemme rajoittavat [ei-sallittuja](#do-you-have-an-allowlist) lähettäjiä muodostamasta yli 10 samanaikaista yhteyttä (laskurin välimuistin vanhenemisaika on 3 minuuttia, mikä vastaa socket-yhteyden aikakatkaisua 3 minuuttia).
 

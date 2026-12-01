@@ -159,8 +159,12 @@ router
 
   .post('/encrypt', rateLimit(50, 'encrypt'), web.encryptTxt)
 
-  // domain availability (protected by global rate limit)
-  .post('/domain-availability', web.domainAvailability)
+  // (each check makes an outbound whois/RDAP lookup)
+  .post(
+    '/domain-availability',
+    rateLimit(300, 'domain availability', ms('1h')),
+    web.domainAvailability
+  )
   // (each bulk check makes up to 50 outbound whois/RDAP lookups)
   .post(
     '/domain-availability/bulk',
@@ -298,8 +302,12 @@ localeRouter
   // encrypt domain txt record
   .get('/encrypt', render('encrypt'))
   .post('/encrypt', rateLimit(50, 'encrypt'), web.encryptTxt)
-  // domain availability (protected by global rate limit)
-  .post('/domain-availability', web.domainAvailability)
+  // (each check makes an outbound whois/RDAP lookup)
+  .post(
+    '/domain-availability',
+    rateLimit(300, 'domain availability', ms('1h')),
+    web.domainAvailability
+  )
   // (each bulk check makes up to 50 outbound whois/RDAP lookups)
   .post(
     '/domain-availability/bulk',

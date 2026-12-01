@@ -1255,10 +1255,14 @@ test.serial(
     // (it names neither the alias, the forwarding address nor the sender)
     for (const value of [domain.name, 'forward.example.org', 'sender.example'])
       t.false(header.toLowerCase().includes(value));
-    t.deepEqual(parseHeader(header), {
+    const parsed = parseHeader(header);
+    // (when the copy was received, see `helpers/arf-sender-block.js`)
+    t.true(Math.abs(Date.now() - parsed.time) < 60_000);
+    t.deepEqual(parsed, {
       recipient,
       destination,
       sender: 'news@sender.example.net',
+      time: parsed.time,
       message: hashMessageId(COPY)
     });
 

@@ -16,6 +16,7 @@ const process = require('node:process');
 process.env.SMTP_MESSAGE_MAX_SIZE = '1MB';
 
 const crypto = require('node:crypto');
+const os = require('node:os');
 const http = require('node:http');
 const net = require('node:net');
 const util = require('node:util');
@@ -230,7 +231,13 @@ async function setupForwarding(t) {
     });
   }
 
-  return { domain, received, send, port: smtp.server.address().port };
+  return {
+    domain,
+    received,
+    send,
+    resolver,
+    port: smtp.server.address().port
+  };
 }
 
 // a signature with a body length of its own (so a body hash of its own),
@@ -679,6 +686,24 @@ function sendAsWritten(port, envelope, data) {
   });
 }
 
+// (the ARC-Authentication-Results fields of a message that carry our name)
+function ownArcResults(raw) {
+  return raw
+    .split('\r\n\r\n')[0]
+    .split(/\r\n(?![ \t])/)
+    .filter((field) =>
+      field
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .startsWith(`arc-authentication-results: i=`)
+    )
+    .filter((field) =>
+      new RegExp(`^[^;]*;\\s*${os.hostname().toLowerCase()}\\s*;`).test(
+        field.toLowerCase()
+      )
+    );
+}
+
 // (the results of our DKIM signature and ARC seal on a message we sent)
 async function checkOurSignatures(raw) {
   const publicKey = crypto
@@ -731,6 +756,195 @@ test('a dot after a bare CR is forwarded with the bytes that were signed', async
     dkim: 'pass',
     arc: 'pass'
   });
+});
+
+test('a message we forwarded and receive again has a seal we take as passing', async (t) => {
+  const { domain, received, port, resolver } = await setupForwarding(t);
+  const publicKey = crypto
+    .createPublicKey(config.signatureData.privateKey)
+    .export({ type: 'spki', format: 'der' })
+    .toString('base64');
+  const name = `${config.signatureData.selector}._domainkey.${config.signatureData.signingDomain}`;
+  await resolver.options.cache.mset(
+    new Map([
+      [
+        `txt:${name}`,
+        resolver.spoofPacket(
+          name,
+          'TXT',
+          [`v=DKIM1; k=rsa; p=${publicKey}`],
+          true
+        )
+      ]
+    ])
+  );
+  const raw = [
+    `To: test@${domain.name}`,
+    'From: sender@acme-mail.net',
+    'Subject: Minutes',
+    'Message-ID: <minutes@acme-mail.net>',
+    'Content-Type: text/plain; charset=us-ascii',
+    '',
+    'The minutes of the meeting are below.'
+  ].join('\r\n');
+  const envelope = { from: 'sender@acme-mail.net', to: `test@${domain.name}` };
+  t.regex(await sendAsWritten(port, envelope, raw), /^2/);
+  await pWaitFor(() => received.length === 1, { timeout: ms('10s') });
+
+  // (the same message once more, as our own server would send it on to an
+  //  address of ours: not taken as one delivered already)
+  const { keyPrefix } = t.context.client.options;
+  const keys = await t.context.client.keys(`${keyPrefix}f:*`);
+  await t.context.client.del(...keys.map((key) => key.slice(keyPrefix.length)));
+  t.regex(await sendAsWritten(port, envelope, received[0]), /^2/);
+  await pWaitFor(() => received.length === 2, { timeout: ms('10s') });
+  const seals = received[1].match(/^arc-seal:[^\n]*(?:\n[ \t][^\n]*)*/gim);
+  t.is(seals.length, 2);
+  t.regex(seals[0], /\bi=2;/);
+  t.regex(seals[0], /\bcv=pass;/);
+  // (with the results of both sets, ours of the first hop among them)
+  t.is(ownArcResults(received[1]).length, 2);
+
+  // (and once more: both of our sets are kept, and a third follows)
+  const twice = await t.context.client.keys(`${keyPrefix}f:*`);
+  await t.context.client.del(
+    ...twice.map((key) => key.slice(keyPrefix.length))
+  );
+  t.regex(await sendAsWritten(port, envelope, received[1]), /^2/);
+  await pWaitFor(() => received.length === 3, { timeout: ms('10s') });
+  const third = received[2].match(/^arc-seal:[^\n]*(?:\n[ \t][^\n]*)*/gim);
+  t.is(third.length, 3);
+  t.regex(third[0], /\bi=3;/);
+  t.regex(third[0], /\bcv=pass;/);
+  t.is(ownArcResults(received[2]).length, 3);
+
+  // (not once another server has sealed it after us: its set is the newest,
+  //  and what it says of ours is its word)
+  const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const otherName = 'sel._domainkey.other.example';
+  await resolver.options.cache.mset(
+    new Map([
+      [
+        `txt:${otherName}`,
+        resolver.spoofPacket(
+          otherName,
+          'TXT',
+          [
+            `v=DKIM1; k=rsa; p=${other.publicKey
+              .export({ type: 'spki', format: 'der' })
+              .toString('base64')}`
+          ],
+          true
+        )
+      ]
+    ])
+  );
+  const first = Buffer.from(received[0]);
+  const checked = await mailauth.authenticate(first, {
+    ip: IP_ADDRESS,
+    helo: 'mx.example.com',
+    sender: 'sender@acme-mail.net',
+    resolver: (name, type) => resolver.resolve(name, type)
+  });
+  t.is(checked.arc.status.result, 'pass');
+  const sealed = Buffer.concat([
+    await mailauth.sealMessage(first, {
+      signingDomain: 'other.example',
+      selector: 'sel',
+      privateKey: other.privateKey.export({ type: 'pkcs1', format: 'pem' }),
+      authResults: checked.arc.authResults,
+      cv: checked.arc.status.result,
+      signTime: new Date()
+    }),
+    first
+  ]);
+  const again = await t.context.client.keys(`${keyPrefix}f:*`);
+  await t.context.client.del(
+    ...again.map((key) => key.slice(keyPrefix.length))
+  );
+  t.regex(await sendAsWritten(port, envelope, sealed.toString()), /^2/);
+  await pWaitFor(() => received.length === 4, { timeout: ms('10s') });
+  // (only the results we wrote now)
+  t.is(ownArcResults(received[3]).length, 1);
+});
+
+test('results under our name in a set we did not seal are removed', async (t) => {
+  const { domain, received, port, resolver } = await setupForwarding(t);
+  const { signingDomain, selector } = config.signatureData;
+  // (our key is published, so a chain of our own seals passes)
+  const keyName = `${selector}._domainkey.${signingDomain}`;
+  await resolver.options.cache.mset(
+    new Map([
+      [
+        `txt:${keyName}`,
+        resolver.spoofPacket(
+          keyName,
+          'TXT',
+          [
+            `v=DKIM1; k=rsa; p=${crypto
+              .createPublicKey(config.signatureData.privateKey)
+              .export({ type: 'spki', format: 'der' })
+              .toString('base64')}`
+          ],
+          true
+        )
+      ]
+    ])
+  );
+  const envelope = { from: 'sender@acme-mail.net', to: `test@${domain.name}` };
+  // (a seal that names our domain but is not of our key, and one of another
+  //  domain: the chain does not pass, or the set is not ours)
+  for (const [i, d] of [
+    signingDomain,
+    'other.example',
+    // (two tags, of which one reader takes the first and another the last)
+    `${signingDomain}; d=other.example`,
+    `other.example; d=${signingDomain}`
+  ].entries()) {
+    const raw = [
+      `ARC-Seal: i=1; a=rsa-sha256; t=1796000000; cv=none; d=${d}; s=${selector}; b=AAAA`,
+      `ARC-Message-Signature: i=1; a=rsa-sha256; c=relaxed/relaxed; d=${d}; s=${selector}; h=from:to:subject; bh=AAAA; b=AAAA`,
+      `ARC-Authentication-Results: i=1; ${os.hostname()}; dmarc=pass header.from=bank.example`,
+      `To: test@${domain.name}`,
+      'From: sender@acme-mail.net',
+      `Subject: Statement ${i}`,
+      `Message-ID: <statement-${i}@acme-mail.net>`,
+      'Content-Type: text/plain; charset=us-ascii',
+      '',
+      'Your statement is ready.'
+    ].join('\r\n');
+    t.regex(await sendAsWritten(port, envelope, raw), /^2/, `${d}`);
+    await pWaitFor(() => received.length === i + 1, { timeout: ms('10s') });
+    t.false(received[i].includes('header.from=bank.example'), `${d}`);
+    t.is(ownArcResults(received[i]).length, 1, `${d}`);
+  }
+
+  // nor results written over a set we did seal, under an instance tag of
+  // its own and a second one that takes them out of the chain
+  const count = received.length;
+  const raw = [
+    `To: test@${domain.name}`,
+    'From: sender@acme-mail.net',
+    'Subject: Statement',
+    'Message-ID: <statement-sealed@acme-mail.net>',
+    'Content-Type: text/plain; charset=us-ascii',
+    '',
+    'Your statement is ready.'
+  ].join('\r\n');
+  t.regex(await sendAsWritten(port, envelope, raw), /^2/);
+  await pWaitFor(() => received.length === count + 1, { timeout: ms('10s') });
+  const { keyPrefix } = t.context.client.options;
+  const keys = await t.context.client.keys(`${keyPrefix}f:*`);
+  await t.context.client.del(...keys.map((key) => key.slice(keyPrefix.length)));
+  const forged = `ARC-Authentication-Results: i=1; ${os.hostname()}; dmarc=pass header.from=bank.example; i=0\r\n${
+    received[count]
+  }`;
+  t.regex(await sendAsWritten(port, envelope, forged), /^2/);
+  await pWaitFor(() => received.length === count + 2, { timeout: ms('10s') });
+  t.false(received[count + 1].includes('header.from=bank.example'));
+  // (the chain itself passed, and our own results of the first hop stay)
+  t.regex(received[count + 1], /^arc-seal: i=2;[^\n]*cv=pass;/im);
+  t.is(ownArcResults(received[count + 1]).length, 2);
 });
 
 test('a message sealed as the second changes has a seal that verifies', async (t) => {

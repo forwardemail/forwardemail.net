@@ -319,9 +319,35 @@ See [all of our repositories](https://github.com/forwardemail).
 
 10. Install Redis by following the guide at <https://www.digitalocean.com/community/tutorials/how-to-install-and-secure-redis-on-ubuntu-20-04>.
 
+#### MongoDB and Redis with Docker
+
+Instead of installing MongoDB and Redis yourself (on macOS or Ubuntu), you can run both in Docker (Compose 2.24 or later), listening on `localhost` only:
+
+```sh
+docker compose -f docker-compose-dev.yml up -d
+```
+
+#### Local settings
+
+The servers and the tests read their settings from `.env` and `.env.test` (both ignored by git), on top of `.env.defaults`. A few settings have no default, so nothing starts until you set them. This creates both files (in bash or zsh), with each of those settings empty and with random local secrets for the ones that need a value:
+
+```sh
+if [ -e .env ]; then echo "You already have a .env, which is left as it is"; else
+grep -oE '^[A-Z0-9_]+=' .env.schema | grep -vxFf <(grep -oE '^[A-Z0-9_]+=' .env.defaults) > .env
+cat >> .env <<EOF
+SRS_SECRET=$(openssl rand -hex 16)
+HELPER_ENCRYPTION_KEY=$(openssl rand -hex 16)
+TXT_ENCRYPTION_KEY=$(openssl rand -hex 16)
+EOF
+fi
+[ -e .env.test ] || cp .env .env.test
+```
+
+Payments (PayPal and Stripe) stay off until you add your own test keys to `.env`. If a server stops with `MISSING CONFIG VALUES`, add the settings it names to `.env` (empty is fine).
+
 ### Run it locally
 
-Once you have the [requirements](#requirements) installed, start the website:
+Once you have the [requirements](#requirements) installed and your [local settings](#local-settings) created, start the website:
 
 ```sh
 npm start webAndWatch

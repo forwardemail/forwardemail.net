@@ -1098,6 +1098,10 @@ Por favor, não reporte a mensagem como spam, mas encaminhe-a para nosso sistema
 
 **O endereço de e-mail para encaminhar spam é:** <abuse@forwardemail.net>
 
+No nosso [webmail](https://mail.forwardemail.net) e nos nossos [aplicativos](/download), você pode usar **Denunciar spam**, que faz isso por você. As denúncias treinam nosso filtro de spam e contam contra o remetente: um remetente denunciado por vários de nossos clientes é colocado na [denylist](#do-you-have-a-denylist) por um tempo.
+
+Se um e-mail que você queria receber foi para a pasta Spam, mova-o de volta para a caixa de entrada. Se um remetente informar que o e-mail dele para você foi adiado como spam, <a href="/help">entre em contato conosco</a>.
+
 ### Por que meus e-mails de teste enviados para mim mesmo no Gmail aparecem como "suspeitos" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Se você vir essa mensagem de erro no Gmail ao enviar um teste para si mesmo, ou quando uma pessoa com quem você está enviando e-mails com seu alias vê um e-mail seu pela primeira vez, então **por favor, não se preocupe** – pois isso é um recurso de segurança embutido do Gmail.
@@ -4126,6 +4130,8 @@ Forward Email implementa uma proteção abrangente em múltiplas camadas:
 * **Prevenção de Abuso**: Verificações específicas para prevenção de abuso por usuário e bloqueio baseado em hash para conteúdo malicioso
 * **Aplicação de Autenticação de Email**: Mensagens de remetentes não incluídos na lista de permissões devem passar pelo menos SPF ou DKIM (semelhante aos requisitos do Gmail, Outlook e Yahoo desde 2024). Mensagens sem nenhuma autenticação bem-sucedida são rejeitadas com código de erro 550. As políticas DMARC `p=reject` e `p=quarantine` são aplicadas.
 * **Verificação HELO/EHLO contra Lista de Bloqueio**: O nome do host apresentado durante a saudação SMTP HELO/EHLO é verificado contra nossa lista de bloqueio, fornecendo proteção mesmo quando remetentes IPv6 não possuem registros DNS reversos
+* **Spam Scanner**: Os e-mails recebidos e enviados são verificados com o [Spam Scanner](https://spamscanner.net), nosso filtro de código aberto contra spam, phishing e vírus. O e-mail recebido que ele marca como spam é entregue na pasta Spam da sua caixa de correio, ou encaminhado com os cabeçalhos `X-Spam-Flag` e `X-Spam-Status` para que seu provedor de e-mail possa classificá-lo. O e-mail que ele tem mais certeza de ser spam é adiado com um código de erro 421, de modo que um remetente legítimo tente novamente e um falso positivo possa ser corrigido
+* **Reputação do remetente**: Um remetente que vários de nossos clientes denunciam como spam, ou que escreve para muitos endereços que não existem nos domínios de nossos clientes, é colocado na [denylist](#do-you-have-a-denylist) por 7 dias
 
 Fontes:
 
@@ -4502,6 +4508,7 @@ Esta seção descreve nosso processo relacionado ao comando do protocolo SMTP `D
    * `X-Forward-Email-ID` - aplicável apenas para SMTP de saída e correlaciona-se ao ID do email armazenado em Minha Conta → Emails
    * `CFBL-Address` - com o valor `abuse@forwardemail.net`. Indica aos provedores de caixas de correio para onde enviar as reclamações de spam ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Adicionamos este cabeçalho ao correio SMTP de saída e ao correio que encaminhamos quando ele não traz um cabeçalho assim. As mensagens SMTP de saída também levam uma segunda assinatura DKIM de `forwardemail.net`, que a RFC exige para este endereço.
    * `CFBL-Feedback-ID` - adicionado junto com `CFBL-Address`. Identifica o email nas reclamações de spam enviadas para nós.
+   * `X-Spam-Scanner-*` - os resultados da verificação do e-mail com o [Spam Scanner](https://spamscanner.net) (por exemplo, sua pontuação). O e-mail marcado como spam também recebe os cabeçalhos `X-Spam-Flag` e `X-Spam-Status`.
    * `X-Report-Abuse` - com o valor `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - com o valor `abuse@forwardemail.net`.
    * `X-Complaints-To` - com o valor `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Remetentes detectados enviando spam ou conteúdo de vírus serão adicionados à
      * Adicionamos uma chave para o domínio raiz do hostname resolvido do cliente (se houver, e se for diferente do hostname resolvido do cliente).
 3. Se o contador atingir 5 para um remetente e chave não na allowlist, então adicionamos a chave à denylist por 30 dias e um email é enviado para nossa equipe de abuso. Esses números podem mudar e atualizações serão refletidas aqui conforme monitoramos abusos.
 4. Se o contador atingir 10 para um remetente e chave na allowlist, então adicionamos a chave à denylist por 7 dias e um email é enviado para nossa equipe de abuso. Esses números podem mudar e atualizações serão refletidas aqui conforme monitoramos abusos.
-> **NOTA:** Em um futuro próximo, introduziremos monitoramento de reputação. O monitoramento de reputação calculará quando negar a lista de um remetente com base em um limite percentual (em vez de um contador rudimentar como mencionado acima).
+
+Os remetentes também são adicionados à denylist por 7 dias com base em sua reputação:
+
+* **Denúncias de spam**: pelo menos 5 clientes com planos pagos denunciaram o e-mail do remetente como spam, e eles representam pelo menos 10% dos destinatários que esse e-mail alcançou desde a primeira denúncia, que tem pelo menos 2 dias.
+* **Armadilhas de spam**: o remetente escreveu em um dia para 20 ou mais endereços que não existem em um domínio (endereços que apenas o catch-all do domínio encaminharia), nos domínios de pelo menos 5 clientes com planos pagos em um período de 30 dias.
+
+Somente o e-mail que passou no DMARC com uma assinatura DKIM do seu domínio "From" é contado, de modo que um remetente falsificado nunca é colocado na denylist. O remetente é colocado na denylist pelo seu domínio "From", ou apenas pelo seu endereço de e-mail "From" se esse domínio estiver na [allowlist](#do-you-have-an-allowlist). Nossa equipe recebe um e-mail a cada vez, para que falsos positivos possam ser removidos.
 
 ### Você tem limitação de taxa {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ Os servidores MX também limitam mensagens encaminhadas para um ou mais destinat
 * `Senders` que excederem o limite de taxa serão rejeitados com um erro 421.
 
 Nossos servidores IMAP e SMTP limitam seus aliases a não terem mais de `60` conexões simultâneas ao mesmo tempo.
+
+Nossos servidores IMAP e POP3 também limitam cada endereço IP a `50` conexões simultâneas que ainda não fizeram login.
 
 Nossos servidores MX limitam remetentes [não na lista de permissão](#do-you-have-an-allowlist) a estabelecerem mais de 10 conexões simultâneas (com expiração de cache de 3 minutos para o contador, que espelha nosso tempo limite de socket de 3 minutos).
 

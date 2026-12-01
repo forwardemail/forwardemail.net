@@ -1098,6 +1098,10 @@ Veuillez ne pas signaler le message comme spam, mais plutôt le transférer à n
 
 **L'adresse e-mail à laquelle transférer les spams est :** <abuse@forwardemail.net>
 
+Dans notre [webmail](https://mail.forwardemail.net) et nos [applications](/download), vous pouvez utiliser **Signaler comme spam**, qui le fait pour vous. Les signalements entraînent notre filtre antispam et comptent contre l'expéditeur : un expéditeur signalé par plusieurs de nos clients est placé sur la [liste noire](#do-you-have-a-denylist) pendant un certain temps.
+
+Si un e-mail que vous attendiez a été classé dans votre dossier Spam, replacez-le dans votre boîte de réception. Si un expéditeur vous indique que son e-mail vous étant destiné a été différé comme spam, veuillez <a href="/help">nous contacter</a>.
+
 ### Pourquoi mes e-mails de test envoyés à moi-même dans Gmail apparaissent-ils comme "suspects" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Si vous voyez ce message d'erreur dans Gmail lorsque vous vous envoyez un test, ou lorsqu'une personne à qui vous envoyez un e-mail avec votre alias voit un e-mail de votre part pour la première fois, alors **ne vous inquiétez pas** – c'est une fonctionnalité de sécurité intégrée de Gmail.
@@ -4127,6 +4131,8 @@ Forward Email met en œuvre une protection multi-couches complète :
 * **Prévention des abus** : Contrôles spécifiques aux utilisateurs pour la prévention des abus et blocage basé sur des hachages pour le contenu malveillant
 * **Application de l'authentification des e-mails**: Les messages provenant d'expéditeurs non inscrits sur la liste autorisée doivent passer au moins SPF ou DKIM (similaire aux exigences de Gmail, Outlook et Yahoo depuis 2024). Les messages sans aucune authentification réussie sont rejetés avec le code d'erreur 550. Les politiques DMARC `p=reject` et `p=quarantine` sont appliquées.
 * **Vérification HELO/EHLO contre la liste de blocage**: Le nom d'hôte présenté lors de la salutation SMTP HELO/EHLO est vérifié contre notre liste de blocage, offrant une protection même lorsque les expéditeurs IPv6 n'ont pas d'enregistrements DNS inversés
+* **Spam Scanner** : Le courrier entrant et sortant est analysé avec [Spam Scanner](https://spamscanner.net), notre filtre open source contre le spam, le phishing et les virus. Le courrier entrant qu'il marque comme spam est livré dans le dossier Spam de votre boîte aux lettres, ou transféré avec les en-têtes `X-Spam-Flag` et `X-Spam-Status` afin que votre fournisseur de messagerie puisse le classer. Le courrier dont il est le plus certain qu'il s'agit de spam est différé avec un code d'erreur 421, de sorte qu'un expéditeur légitime réessaie et qu'un faux positif puisse être corrigé
+* **Réputation de l'expéditeur** : Un expéditeur que plusieurs de nos clients signalent comme spam, ou qui écrit à de nombreuses adresses qui n'existent pas sur les domaines de nos clients, est placé sur la [liste noire](#do-you-have-a-denylist) pendant 7 jours
 
 Sources :
 
@@ -4503,6 +4509,7 @@ Cette section décrit notre processus lié à la commande du protocole SMTP `DAT
    * `X-Forward-Email-ID` - ceci est applicable uniquement pour le SMTP sortant et correspond à l'ID de l'email stocké dans Mon Compte → Emails
    * `CFBL-Address` - avec la valeur `abuse@forwardemail.net`. Il indique aux fournisseurs de messagerie où envoyer les plaintes pour spam ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Nous l'ajoutons au courrier SMTP sortant et au courrier que nous transférons lorsqu'il ne porte pas déjà un tel en-tête. Les messages SMTP sortants portent aussi une seconde signature DKIM de `forwardemail.net`, que la RFC exige pour cette adresse.
    * `CFBL-Feedback-ID` - ajouté avec `CFBL-Address`. Il identifie l'email dans les plaintes pour spam qui nous sont envoyées.
+   * `X-Spam-Scanner-*` - les résultats de l'analyse de l'e-mail par [Spam Scanner](https://spamscanner.net) (par exemple son score). Un e-mail marqué comme spam reçoit également les en-têtes `X-Spam-Flag` et `X-Spam-Status`.
    * `X-Report-Abuse` - avec la valeur `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - avec la valeur `abuse@forwardemail.net`.
    * `X-Complaints-To` - avec la valeur `abuse@forwardemail.net`.
@@ -5506,7 +5513,13 @@ Les expéditeurs détectés comme envoyant du spam ou du contenu viral seront aj
      * Ajouter une clé pour le domaine racine du nom d'hôte résolu du client (le cas échéant, et s'il diffère du nom d'hôte résolu du client).
 3. Si le compteur atteint 5 pour un expéditeur et une clé non sur liste blanche, alors nous mettons la clé sur liste noire pendant 30 jours et un email est envoyé à notre équipe d'abus. Ces chiffres peuvent changer et les mises à jour seront reflétées ici au fur et à mesure que nous surveillons les abus.
 4. Si le compteur atteint 10 pour un expéditeur et une clé sur liste blanche, alors nous mettons la clé sur liste noire pendant 7 jours et un email est envoyé à notre équipe d'abus. Ces chiffres peuvent changer et les mises à jour seront reflétées ici au fur et à mesure que nous surveillons les abus.
-> **NOTE :** Dans un avenir proche, nous introduirons la surveillance de la réputation. La surveillance de la réputation calculera plutôt quand mettre un expéditeur sur liste noire en fonction d'un seuil en pourcentage (par opposition à un compteur rudimentaire comme indiqué ci-dessus).
+
+Les expéditeurs sont également ajoutés à la liste noire pendant 7 jours en fonction de leur réputation :
+
+* **Signalements de spam** : au moins 5 clients ayant un forfait payant ont signalé le courrier de l'expéditeur comme spam, et ils représentent au moins 10 % des destinataires que ce courrier a atteints depuis le premier signalement, qui date d'au moins 2 jours.
+* **Pièges à spam** : l'expéditeur a écrit en une journée à 20 adresses ou plus qui n'existent pas sur un domaine (des adresses que seul le catch-all du domaine transférerait), sur les domaines d'au moins 5 clients ayant un forfait payant en 30 jours.
+
+Seul le courrier ayant passé DMARC avec une signature DKIM de son domaine « From » est compté, de sorte qu'un expéditeur usurpé n'est jamais placé sur la liste noire. L'expéditeur y est placé par son domaine « From », ou seulement par son adresse e-mail « From » si ce domaine est sur la [liste blanche](#do-you-have-an-allowlist). Notre équipe reçoit un e-mail à chaque fois, afin que les faux positifs puissent être retirés.
 
 ### Avez-vous une limitation de débit {#do-you-have-rate-limiting}
 
@@ -5539,6 +5552,8 @@ Les serveurs MX limitent également les messages transférés à un ou plusieurs
 * Les `Expéditeurs` qui dépassent la limite de débit seront rejetés avec une erreur 421.
 
 Nos serveurs IMAP et SMTP limitent vos alias à ne pas avoir plus de `60` connexions simultanées à la fois.
+
+Nos serveurs IMAP et POP3 limitent également chaque adresse IP à `50` connexions simultanées qui ne se sont pas encore authentifiées.
 
 Nos serveurs MX limitent les expéditeurs [non sur liste blanche](#do-you-have-an-allowlist) à ne pas établir plus de 10 connexions simultanées (avec une expiration du cache de 3 minutes pour le compteur, ce qui reflète notre délai d'attente de socket de 3 minutes).
 

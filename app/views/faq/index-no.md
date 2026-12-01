@@ -1098,6 +1098,10 @@ Vennligst ikke rapporter meldingen som spam, men videresend den til vårt manuel
 
 **E-postadressen for å videresende spam til er:** <abuse@forwardemail.net>
 
+I vår [webmail](https://mail.forwardemail.net) og våre [apper](/download) kan du bruke **Rapporter søppelpost**, som gjør dette for deg. Rapporter trener søppelpostfilteret vårt og teller mot avsenderen: en avsender som flere av kundene våre rapporterer, settes på [nektelisten](#do-you-have-a-denylist) en stund.
+
+Hvis en e-post du ønsket, havnet i Spam-mappen din, flytt den tilbake til innboksen. Hvis en avsender forteller deg at e-posten deres til deg ble utsatt som søppelpost, <a href="/help">kontakt oss</a>.
+
 ### Hvorfor vises mine test-e-poster sendt til meg selv i Gmail som "mistenkelige" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Hvis du ser denne feilmeldingen i Gmail når du sender en test til deg selv, eller når en person du sender e-post til med aliaset ditt ser en e-post fra deg for første gang, så **vær så snill å ikke bekymre deg** – dette er en innebygd sikkerhetsfunksjon i Gmail.
@@ -4127,6 +4131,8 @@ Forward Email implementerer omfattende flerlagssikring:
 * **Misbrukforebygging**: Brukerspesifikke misbrukssjekker og hash-basert blokkering for ondsinnet innhold
 * **Håndhevelse av e-postautentisering**: Meldinger fra avsendere som ikke er på tillattlisten, må bestå minst én av SPF eller DKIM (tilsvarende krav fra Gmail, Outlook og Yahoo siden 2024). Meldinger uten noen bestått autentisering avvises med feilkode 550. DMARC-policyer `p=reject` og `p=quarantine` håndheves.
 * **HELO/EHLO blokkeringslistekontroll**: Vertsnavnet presentert under SMTP HELO/EHLO-hilsenen sjekkes mot vår blokkeringsliste, noe som gir beskyttelse selv når IPv6-avsendere mangler omvendte DNS-poster
+* **Spam Scanner**: Innkommende og utgående e-post skannes med [Spam Scanner](https://spamscanner.net), vårt åpen kildekode-filter mot søppelpost, phishing og virus. Innkommende e-post som den merker som søppelpost, leveres til Spam-mappen i postkassen din, eller videresendes med hodene `X-Spam-Flag` og `X-Spam-Status` slik at e-postleverandøren din kan sortere den. E-post som den er sikrest på er søppelpost, utsettes med feilkode 421, slik at en legitim avsender prøver igjen og en falsk positiv kan rettes
+* **Avsenderens omdømme**: En avsender som flere av kundene våre rapporterer som søppelpost, eller som skriver til mange adresser som ikke finnes på kundenes domener, settes på [nektelisten](#do-you-have-a-denylist) i 7 dager
 
 Kilder:
 
@@ -4503,6 +4509,7 @@ Denne seksjonen beskriver vår prosess knyttet til SMTP-protokollkommandoen `DAT
    * `X-Forward-Email-ID` - dette gjelder kun for utgående SMTP og korrelerer til e-post-ID lagret i Min Konto → E-poster
    * `CFBL-Address` - med verdien `abuse@forwardemail.net`. Det forteller postkasseleverandører hvor søppelpostklager skal sendes ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Vi legger det til i utgående SMTP-post og i post vi videresender når den ikke har en slik header selv. Utgående SMTP-meldinger har også en ekstra DKIM-signatur fra `forwardemail.net`, som RFC-en krever for denne adressen.
    * `CFBL-Feedback-ID` - legges til sammen med `CFBL-Address`. Det identifiserer e-posten i søppelpostklager som sendes til oss.
+   * `X-Spam-Scanner-*` - resultatene av skanningen av e-posten med [Spam Scanner](https://spamscanner.net) (f.eks. poengsummen). E-post merket som søppelpost får også hodene `X-Spam-Flag` og `X-Spam-Status`.
    * `X-Report-Abuse` - med verdien `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - med verdien `abuse@forwardemail.net`.
    * `X-Complaints-To` - med verdien `abuse@forwardemail.net`.
@@ -5506,7 +5513,13 @@ Avsendere som oppdages å sende spam eller virusinnhold vil bli lagt til nekteli
      * Legg til en nøkkel for rotdomenet til klientens oppslåtte vertsnavn (hvis noen, og hvis det er forskjellig fra klientens oppslåtte vertsnavn).
 3. Hvis telleren når 5 for en ikke-tillatelseslistet avsender og nøkkel, blir nøkkelen nektet i 30 dager og en e-post sendes til vårt abuse-team. Disse tallene kan endres og oppdateringer vil bli reflektert her etter hvert som vi overvåker misbruk.
 4. Hvis telleren når 10 for en tillatelseslistet avsender og nøkkel, blir nøkkelen nektet i 7 dager og en e-post sendes til vårt abuse-team. Disse tallene kan endres og oppdateringer vil bli reflektert her etter hvert som vi overvåker misbruk.
-> **MERK:** I nær fremtid vil vi introdusere omdømmeovervåking. Omdømmeovervåking vil i stedet beregne når en avsender skal nektes basert på en prosentgrense (i motsetning til en enkel teller som nevnt ovenfor).
+
+Avsendere legges også til nektelisten i 7 dager basert på omdømmet sitt:
+
+* **Søppelpostrapporter**: minst 5 kunder med betalte abonnementer har rapportert avsenderens e-post som søppelpost, og de utgjør minst 10 % av mottakerne som e-posten har nådd siden den første rapporten, som er minst 2 dager gammel.
+* **Søppelpostfeller**: avsenderen skrev i løpet av én dag til 20 eller flere adresser som ikke finnes på ett domene (adresser som bare domenets catch-all ville videresendt), på domenene til minst 5 kunder med betalte abonnementer i løpet av 30 dager.
+
+Bare e-post som besto DMARC med en DKIM-signatur fra sitt eget "From"-domene telles, så en forfalsket avsender havner aldri på nektelisten. Avsenderen settes på nektelisten med "From"-domenet sitt, eller bare med "From"-e-postadressen hvis domenet står på vår [tillatelsesliste](#do-you-have-an-allowlist). Teamet vårt får en e-post hver gang, slik at falske positiver kan fjernes.
 
 ### Har dere hastighetsbegrensning {#do-you-have-rate-limiting}
 
@@ -5539,6 +5552,8 @@ MX-serverne begrenser også meldinger som videresendes til en eller flere mottak
 * `Senders` som overskrider hastighetsbegrensningen vil bli avvist med en 421-feil.
 
 Våre IMAP- og SMTP-servere begrenser aliasene dine til ikke å ha mer enn `60` samtidige tilkoblinger samtidig.
+
+IMAP- og POP3-serverne våre begrenser også hver IP-adresse til `50` samtidige tilkoblinger som ennå ikke har logget inn.
 
 Våre MX-servere begrenser [ikke-tillatelseslistede](#do-you-have-an-allowlist) sendere fra å etablere mer enn 10 samtidige tilkoblinger (med 3 minutters cache-utløp for telleren, som speiler vår socket timeout på 3 minutter).
 

@@ -1531,6 +1531,29 @@ const config = {
     // day (see `helpers/arf-recipient-block.js`; only an explicit false
     // turns this off)
     recipientBlock: unlessFalse(env.ARF_RECIPIENT_BLOCK),
+    // a sender several accounts reported is put on the denylist this
+    // long: once at least this many paying owners
+    // reported mail they received in the window since the sender's first
+    // report, and
+    // those are at least this share of the recipients that mail reached (of
+    // which at most this many are counted; see
+    // `helpers/arf-sender-block.js`; only an explicit false turns this off)
+    senderBlock: unlessFalse(env.ARF_SENDER_BLOCK),
+    senderBlockReporters: 5,
+    senderBlockRatio: 0.1,
+    senderBlockWindow: ms('30d'),
+    // (not before the sender has been watched this long, so that the
+    //  recipients their mail reaches meanwhile are counted)
+    senderBlockMinAge: ms('2d'),
+    senderBlockDuration: ms('7d'),
+    senderBlockMaxRecipients: 5000,
+    // a sender is put on it too, with no report, for mail to this many
+    // addresses that no record names at one domain, whose catch-all sends
+    // them on, within this long, at the domains of as many paying owners as
+    // it takes reporters (only an explicit false turns this off)
+    senderBlockTraps: unlessFalse(env.ARF_SENDER_TRAPS),
+    senderBlockTrapAddresses: 20,
+    senderBlockTrapWindow: ms('1d'),
     // mail our SMTP servers send asks for these reports: it names the abuse
     // address in a CFBL-Address field (RFC 9477) and carries our own DKIM
     // signature too, by which the DKIM-FBL record in our DNS is found; a

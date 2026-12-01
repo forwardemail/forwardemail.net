@@ -385,6 +385,10 @@ async function getForwardingConfiguration({
     vacation_responder: false,
     mapping: []
   };
+  // (the domain these are the records of, for `getForwardingAddresses`: see
+  //  `countTraps` in `helpers/arf-sender-block.js`; not a part of the
+  //  response of the lookup API)
+  Object.defineProperty(body, 'domain_id', { value: domain.id });
 
   function pushToBody(alias) {
     // alias.name = "*" (wildcard catchall) otherwise an alias

@@ -1098,6 +1098,10 @@ Prosím, neoznamujte zprávu jako spam, ale přepošlete ji našemu ručně spra
 
 **E-mailová adresa, na kterou přeposílat spam, je:** <abuse@forwardemail.net>
 
+V našem [webmailu](https://mail.forwardemail.net) a [aplikacích](/download) můžete použít **Nahlásit spam**, které to udělá za vás. Hlášení učí náš spamový filtr a počítají se proti odesílateli: odesílatel, kterého nahlásí několik našich zákazníků, je na čas zařazen na [černý seznam](#do-you-have-a-denylist).
+
+Pokud byl e-mail, o který jste stáli, zařazen do složky Spam, přesuňte jej zpět do doručené pošty. Pokud vám odesílatel sdělí, že jeho e-mail pro vás byl odložen jako spam, <a href="/help">kontaktujte nás</a>.
+
 ### Proč se mé testovací e-maily zaslané sobě v Gmailu zobrazují jako „podezřelé“ {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Pokud vidíte tuto chybovou zprávu v Gmailu, když si pošlete test sami sobě, nebo když osoba, které posíláte e-mail s vaším aliasem, vidí od vás e-mail poprvé, **prosím, nebojte se** – jedná se o vestavěnou bezpečnostní funkci Gmailu.
@@ -4126,6 +4130,8 @@ Forward Email implementuje komplexní vícevrstvou ochranu:
 * **Prevence zneužití**: Kontroly prevence zneužití specifické pro uživatele a blokování na základě hashů pro škodlivý obsah
 * **Vynucování autentizace e-mailů**: Zprávy od odesílatelů, kteří nejsou na seznamu povolených, musí projít alespoň jedním z SPF nebo DKIM (podobně jako požadavky Gmail, Outlook a Yahoo od roku 2024). Zprávy bez jakéhokoli úspěšného ověření jsou odmítnuty s chybovým kódem 550. Jsou vynucovány politiky DMARC `p=reject` a `p=quarantine`.
 * **Kontrola HELO/EHLO proti seznamu blokovaných**: Název hostitele prezentovaný během SMTP HELO/EHLO pozdravu je kontrolován oproti našemu seznamu blokovaných, což poskytuje ochranu i když odesílatelé IPv6 nemají reverzní DNS záznamy
+* **Spam Scanner**: Příchozí i odchozí pošta je kontrolována pomocí [Spam Scanner](https://spamscanner.net), našeho open-source filtru spamu, phishingu a virů. Příchozí pošta, kterou označí jako spam, je doručena do složky Spam vaší schránky, nebo přeposlána s hlavičkami `X-Spam-Flag` a `X-Spam-Status`, aby ji váš poskytovatel schránky mohl zařadit. Pošta, u které si je spamem nejvíce jistý, je odložena s chybovým kódem 421, takže legitimní odesílatel to zkusí znovu a falešně pozitivní případ lze napravit
+* **Reputace odesílatele**: Odesílatel, kterého několik našich zákazníků nahlásí jako spam nebo který píše na mnoho adres, jež na doménách našich zákazníků neexistují, je na 7 dní zařazen na [černý seznam](#do-you-have-a-denylist)
 
 Zdroje:
 
@@ -4502,6 +4508,7 @@ Tato sekce popisuje náš proces související s příkazem protokolu SMTP `DATA
    * `X-Forward-Email-ID` – platí pouze pro odchozí SMTP a koreluje s ID e-mailu uloženým v Můj účet → E-maily
    * `CFBL-Address` – s hodnotou `abuse@forwardemail.net`. Sděluje poskytovatelům e-mailových schránek, kam posílat stížnosti na spam ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Přidáváme ji k odchozí poště SMTP a k poště, kterou přeposíláme, pokud takovou hlavičku sama nemá. Odchozí zprávy SMTP nesou také druhý podpis DKIM domény `forwardemail.net`, který RFC pro tuto adresu vyžaduje.
    * `CFBL-Feedback-ID` – přidává se spolu s `CFBL-Address`. Identifikuje e-mail ve stížnostech na spam, které nám přijdou.
+   * `X-Spam-Scanner-*` – výsledky kontroly e-mailu pomocí [Spam Scanner](https://spamscanner.net) (např. jeho skóre). E-mail označený jako spam dostane také hlavičky `X-Spam-Flag` a `X-Spam-Status`.
    * `X-Report-Abuse` – s hodnotou `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` – s hodnotou `abuse@forwardemail.net`.
    * `X-Complaints-To` – s hodnotou `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Odesílatelé, u kterých je detekováno odesílání spamu nebo virů, budou p�
      * Přidáme klíč pro kořenovou doménu klientského vyřešeného hostname (pokud existuje a liší se od klientského vyřešeného hostname).
 3. Pokud čítač dosáhne hodnoty 5 pro odesílatele mimo povolený seznam a klíč, pak klíč zařadíme do černého seznamu na 30 dní a e-mail je odeslán našemu týmu pro zneužití. Tyto hodnoty se mohou měnit a aktualizace budou zde reflektovány, jak budeme sledovat zneužití.
 4. Pokud čítač dosáhne hodnoty 10 pro odesílatele na povoleném seznamu a klíč, pak klíč zařadíme do černého seznamu na 7 dní a e-mail je odeslán našemu týmu pro zneužití. Tyto hodnoty se mohou měnit a aktualizace budou zde reflektovány, jak budeme sledovat zneužití.
-> **POZNÁMKA:** V blízké budoucnosti zavedeme monitorování reputace. Monitorování reputace bude místo jednoduchého čítače, jak je uvedeno výše, počítat, kdy odesílatele zařadit na seznam blokovaných na základě procentuálního prahu.
+
+Odesílatelé jsou na černý seznam zařazováni na 7 dní také na základě své reputace:
+
+* **Hlášení spamu**: poštu odesílatele nahlásilo jako spam alespoň 5 zákazníků s placeným tarifem a ti tvoří alespoň 10 % příjemců, ke kterým se tato pošta dostala od prvního hlášení, které je staré alespoň 2 dny.
+* **Spamové pasti**: odesílatel během jednoho dne napsal na 20 nebo více adres, které na jedné doméně neexistují (adresy, které by přeposlal pouze catch-all dané domény), a to na doménách alespoň 5 zákazníků s placeným tarifem během 30 dní.
+
+Počítá se pouze pošta, která prošla DMARC s podpisem DKIM své domény „From“, takže podvržený odesílatel se na černý seznam nikdy nedostane. Odesílatel je na černý seznam zařazen podle své domény „From“, nebo jen podle e-mailové adresy „From“, pokud je tato doména na [povoleném seznamu](#do-you-have-an-allowlist). Náš tým pokaždé dostane e-mail, aby bylo možné odstranit falešně pozitivní případy.
 
 ### Máte omezení rychlosti {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ MX servery také omezují zprávy přeposílané jednomu nebo více příjemcům
 * `Senders`, kteří překročí limit rychlosti, budou odmítnuti s chybou 421.
 
 Naše IMAP a SMTP servery omezují vaše aliasy na maximálně `60` současných připojení najednou.
+
+Naše servery IMAP a POP3 také omezují každou IP adresu na `50` souběžných připojení, která se dosud nepřihlásila.
 
 Naše MX servery omezují [nepovolené](#do-you-have-an-allowlist) odesílatele na maximálně 10 současných připojení (s vypršením cache čítače po 3 minutách, což odpovídá našemu timeoutu socketu 3 minuty).
 

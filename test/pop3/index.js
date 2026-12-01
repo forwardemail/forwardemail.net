@@ -35,6 +35,7 @@ const Messages = require('#models/messages');
 const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const { DAILY_LIMIT } = require('#helpers/bandwidth-limiter');
+const { MAX_UNAUTHENTICATED } = require('#helpers/on-connect');
 const getPathToDatabase = require('#helpers/get-path-to-database');
 const onAppend = require('#helpers/imap/on-append');
 const { encrypt } = require('#helpers/encrypt-decrypt');
@@ -234,6 +235,50 @@ test.afterEach(async (t) => {
 // C:  <close connection>
 // S:  <wait for next connection>
 //
+test('limits connections from one address that have not signed in', async (t) => {
+  const connect = () =>
+    utils.connectRaw(
+      t,
+      { port: t.context.port, host: IP_ADDRESS },
+      /^[+-](?:OK|ERR)/m
+    );
+  // (the greeting, or the refusal in its place)
+  const connectOutput = () => connect().then((connection) => connection.output);
+  const connections = [];
+  for (let i = 0; i < MAX_UNAUTHENTICATED; i++)
+    connections.push(await connect());
+  t.regex(await connectOutput(), /^-ERR Too many connections/m);
+
+  // (USER alone is not signing in, PASS is)
+  const { username } = t.context.session.user;
+  connections[0].write(`USER ${username}\r\n`);
+  await connections[0].until(/(?:^\+OK[\s\S]*){2}/m);
+  t.regex(await connectOutput(), /^-ERR Too many connections/m);
+  connections[0].write(`PASS ${t.context.pass}\r\n`);
+  await connections[0].until(/(?:^\+OK[\s\S]*){3}/m);
+  t.regex(await connectOutput(), /^\+OK/m);
+});
+
+test('does not count connections that quit before signing in', async (t) => {
+  const connect = () =>
+    utils.connectRaw(
+      t,
+      { port: t.context.port, host: IP_ADDRESS },
+      /^[+-](?:OK|ERR)/m
+    );
+  // (QUIT closes a connection without its session, see `sweep`)
+  for (let i = 0; i < MAX_UNAUTHENTICATED; i++) {
+    const connection = await connect();
+    t.regex(connection.output, /^\+OK/m, `connection ${i}`);
+    connection.write('QUIT\r\n');
+    await connection.closed;
+  }
+
+  await delay(150);
+  const next = await connect();
+  t.regex(next.output, /^\+OK/m);
+});
+
 test('example pop3 session', async (t) => {
   // STAT
   {

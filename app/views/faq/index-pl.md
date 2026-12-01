@@ -1098,6 +1098,10 @@ Prosimy nie zgłaszać wiadomości jako spam, lecz przekazać ją do naszego rę
 
 **Adres e-mail, na który należy przesyłać spam, to:** <abuse@forwardemail.net>
 
+W naszej [poczcie internetowej](https://mail.forwardemail.net) i [aplikacjach](/download) możesz użyć opcji **Zgłoś spam**, która robi to za Ciebie. Zgłoszenia uczą nasz filtr antyspamowy i liczą się na niekorzyść nadawcy: nadawca zgłoszony przez kilku naszych klientów trafia na pewien czas na [czarną listę](#do-you-have-a-denylist).
+
+Jeśli wiadomość, na którą czekałeś, trafiła do folderu Spam, przenieś ją z powrotem do skrzynki odbiorczej. Jeśli nadawca poinformuje Cię, że jego wiadomość do Ciebie została odroczona jako spam, <a href="/help">skontaktuj się z nami</a>.
+
 ### Dlaczego moje testowe e-maile wysłane do mnie w Gmailu są oznaczane jako "podejrzane" {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Jeśli widzisz ten komunikat o błędzie w Gmailu, gdy wysyłasz test do siebie lub gdy osoba, z którą korespondujesz za pomocą aliasu, widzi od Ciebie e-mail po raz pierwszy, to **proszę się nie martwić** – jest to wbudowana funkcja bezpieczeństwa Gmaila.
@@ -4125,6 +4129,8 @@ Forward Email wdraża kompleksową wielowarstwową ochronę:
 * **Zapobieganie nadużyciom**: Sprawdzanie nadużyć specyficzne dla użytkownika oraz blokowanie oparte na hashach dla złośliwych treści
 * **Egzekwowanie uwierzytelniania e-maili**: Wiadomości od nadawców spoza listy dozwolonych muszą przejść co najmniej SPF lub DKIM (podobnie do wymagań Gmail, Outlook i Yahoo od 2024 roku). Wiadomości bez żadnego pomyślnego uwierzytelnienia są odrzucane z kodem błędu 550. Polityki DMARC `p=reject` i `p=quarantine` są egzekwowane.
 * **Sprawdzanie HELO/EHLO na liście blokowanych**: Nazwa hosta prezentowana podczas powitania SMTP HELO/EHLO jest sprawdzana na naszej liście blokowanych, zapewniając ochronę nawet gdy nadawcy IPv6 nie mają odwrotnych rekordów DNS
+* **Spam Scanner**: Poczta przychodząca i wychodząca jest skanowana za pomocą [Spam Scanner](https://spamscanner.net), naszego otwartoźródłowego filtra spamu, phishingu i wirusów. Poczta przychodząca, którą oznaczy jako spam, jest dostarczana do folderu Spam w Twojej skrzynce lub przekazywana z nagłówkami `X-Spam-Flag` i `X-Spam-Status`, aby Twój dostawca poczty mógł ją posortować. Poczta, co do której ma największą pewność, że jest spamem, jest odraczana z kodem błędu 421, dzięki czemu prawidłowy nadawca ponowi próbę, a fałszywy alarm można skorygować
+* **Reputacja nadawcy**: Nadawca, którego kilku naszych klientów zgłasza jako spam lub który pisze na wiele adresów nieistniejących w domenach naszych klientów, trafia na [czarną listę](#do-you-have-a-denylist) na 7 dni
 
 Źródła:
 
@@ -4501,6 +4507,7 @@ Ta sekcja opisuje nasz proces związany z poleceniem protokołu SMTP `DATA` w se
    * `X-Forward-Email-ID` – dotyczy tylko wychodzącego SMTP i koreluje z ID e-maila przechowywanym w Moje Konto → E-maile
    * `CFBL-Address` – z wartością `abuse@forwardemail.net`. Informuje dostawców skrzynek pocztowych, dokąd wysyłać skargi na spam ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Dodajemy go do wychodzącej poczty SMTP oraz do poczty, którą przekazujemy, jeśli nie ma ona własnego takiego nagłówka. Wychodzące wiadomości SMTP mają także drugi podpis DKIM domeny `forwardemail.net`, którego RFC wymaga dla tego adresu.
    * `CFBL-Feedback-ID` – dodawany razem z `CFBL-Address`. Identyfikuje e-mail w skargach na spam wysyłanych do nas.
+   * `X-Spam-Scanner-*` – wyniki skanowania wiadomości za pomocą [Spam Scanner](https://spamscanner.net) (np. jej wynik punktowy). Wiadomość oznaczona jako spam otrzymuje także nagłówki `X-Spam-Flag` i `X-Spam-Status`.
    * `X-Report-Abuse` – z wartością `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` – z wartością `abuse@forwardemail.net`.
    * `X-Complaints-To` – z wartością `abuse@forwardemail.net`.
@@ -5504,7 +5511,13 @@ Nadawcy wykryci jako wysyłający spam lub zawartość wirusową będą dodawani
      * Dodajemy klucz dla domeny głównej nazwy hosta klienta (jeśli istnieje i różni się od nazwy hosta klienta).
 3. Jeśli licznik osiągnie 5 dla nadawcy i klucza niebędącego na liście dozwolonych, to blokujemy ten klucz na 30 dni i wysyłamy e-mail do naszego zespołu ds. nadużyć. Te wartości mogą się zmieniać, a aktualizacje będą tutaj odzwierciedlane podczas monitorowania nadużyć.
 4. Jeśli licznik osiągnie 10 dla nadawcy i klucza z listy dozwolonych, to blokujemy ten klucz na 7 dni i wysyłamy e-mail do naszego zespołu ds. nadużyć. Te wartości mogą się zmieniać, a aktualizacje będą tutaj odzwierciedlane podczas monitorowania nadużyć.
-> **UWAGA:** W niedalekiej przyszłości wprowadzimy monitorowanie reputacji. Monitorowanie reputacji będzie obliczać, kiedy zablokować nadawcę na podstawie progu procentowego (zamiast prostego licznika, jak opisano powyżej).
+
+Nadawcy są także dodawani do czarnej listy na 7 dni na podstawie swojej reputacji:
+
+* **Zgłoszenia spamu**: co najmniej 5 klientów z płatnymi planami zgłosiło pocztę nadawcy jako spam i stanowią oni co najmniej 10% odbiorców, do których ta poczta dotarła od pierwszego zgłoszenia, które ma co najmniej 2 dni.
+* **Pułapki spamowe**: nadawca w ciągu jednego dnia napisał na 20 lub więcej adresów, które nie istnieją w jednej domenie (adresy, które przekazałby tylko catch-all tej domeny), w domenach co najmniej 5 klientów z płatnymi planami w ciągu 30 dni.
+
+Liczona jest tylko poczta, która przeszła DMARC z podpisem DKIM swojej domeny „From”, więc podszyty nadawca nigdy nie trafia na czarną listę. Nadawca trafia na czarną listę według swojej domeny „From” albo tylko według adresu e-mail „From”, jeśli ta domena należy do [listy dozwolonych](#do-you-have-an-allowlist). Nasz zespół za każdym razem otrzymuje e-mail, aby można było usunąć fałszywe alarmy.
 
 ### Czy masz ograniczenia szybkości {#do-you-have-rate-limiting}
 
@@ -5537,6 +5550,8 @@ Serwery MX ograniczają także wiadomości przekazywane do jednego lub więcej o
 * `Nadawcy`, którzy przekroczą limit szybkości, zostaną odrzuceni z błędem 421.
 
 Nasze serwery IMAP i SMTP ograniczają Twoje aliasy do maksymalnie `60` jednoczesnych połączeń.
+
+Nasze serwery IMAP i POP3 ograniczają też każdy adres IP do `50` jednoczesnych połączeń, które jeszcze się nie zalogowały.
 
 Nasze serwery MX ograniczają [nie-dozwolonych](#do-you-have-an-allowlist) nadawców do nawiązywania nie więcej niż 10 jednoczesnych połączeń (z 3-minutowym wygaśnięciem pamięci podręcznej licznika, co odpowiada naszemu limitowi czasu socketu 3 minuty).
 

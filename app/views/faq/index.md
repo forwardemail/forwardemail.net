@@ -1115,6 +1115,10 @@ Please do not report the message as spam, but instead forward it to our manually
 
 **The email address to forward spam to is:** <abuse@forwardemail.net>
 
+In our [webmail](https://mail.forwardemail.net) and [apps](/download) you can use **Report spam**, which does this for you. Reports train our spam filter and count against the sender: a sender that several of our customers report is [denylisted](#do-you-have-a-denylist) for a while.
+
+If an email you wanted was filed in your Spam folder, move it back to your inbox. If a sender tells you that their email to you was deferred as spam, please <a href="/help">contact us</a>.
+
 ### Why are my test emails sent to myself in Gmail showing as "suspicious"
 
 If you see this error message in Gmail when you send a test to yourself, or when a person you're emailing with your alias sees an email from you for the first time, then **please do not worry** – as this is a built-in safety feature of Gmail.
@@ -4191,6 +4195,8 @@ Forward Email implements multi-layer protection:
 * **Abuse Prevention**: User-specific abuse prevention checks and hash-based blocking for malicious content
 * **Email Authentication Enforcement**: Messages from non-allowlisted senders must pass at least one of SPF or DKIM (similar to Gmail, Outlook, and Yahoo requirements since 2024).  Messages with zero passing authentication are rejected with a 550 error code.  DMARC policies of `p=reject` and `p=quarantine` are enforced.
 * **HELO/EHLO Denylist Checking**: The hostname presented during the SMTP HELO/EHLO greeting is checked against our denylist, providing protection even when IPv6 senders lack reverse DNS records
+* **Spam Scanner**: Inbound and outbound mail is scanned with [Spam Scanner](https://spamscanner.net), our open-source spam, phishing, and virus filter. Inbound mail it marks as spam is delivered to the Spam folder of your mailbox, or forwarded with `X-Spam-Flag` and `X-Spam-Status` headers so that your mailbox provider can file it. Mail it is most certain is spam is deferred with a 421 error code, so that a legitimate sender retries and a false positive can be corrected
+* **Sender Reputation**: A sender that several of our customers report as spam, or that writes to many addresses that do not exist at our customers' domains, is [denylisted](#do-you-have-a-denylist) for 7 days
 
 Sources:
 
@@ -4570,6 +4576,7 @@ This section describes our process related to the SMTP protocol command `DATA` i
    * `X-Forward-Email-ID` - this is only applicable for outbound SMTP and correlates to the email ID stored in My Account → Emails
    * `CFBL-Address` - with a value of `abuse@forwardemail.net`. It tells mailbox providers where to send spam complaints ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). We add it to outbound SMTP mail, and to mail we forward that has no such header of its own. Outbound SMTP messages also carry a second DKIM signature of `forwardemail.net`, which the RFC requires for this address.
    * `CFBL-Feedback-ID` - added together with `CFBL-Address`. It identifies the email in spam complaints sent to us.
+   * `X-Spam-Scanner-*` - the results of scanning the email with [Spam Scanner](https://spamscanner.net) (e.g. its score). Email marked as spam also gets `X-Spam-Flag` and `X-Spam-Status` headers.
    * `X-Report-Abuse` - with a value of `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` - with a value of `abuse@forwardemail.net`.
    * `X-Complaints-To` - with a value of `abuse@forwardemail.net`.
@@ -5580,7 +5587,12 @@ Senders that are detected to be sending spam or virus content will be added to t
 3. If the counter reaches 5 for a non-allowlisted sender and key, then we denylist the key for 30 days and an email is sent to our abuse team.  These numbers may change and updates will be reflected here as we monitor abuse.
 4. If the counter reaches 10 for an allowlisted sender and key, then we denylist the key for 7 days and an email is sent to our abuse team.  These numbers may change and updates will be reflected here as we monitor abuse.
 
-> **NOTE:** In the near future we will introduce reputation monitoring. Reputation monitoring will instead calculate when to denylist a sender based off a percentage threshold (as opposed to a rudimentary counter as noted above).
+Senders are also added to the denylist for 7 days based on their reputation:
+
+* **Spam reports**: at least 5 customers on paid plans reported the sender's mail as spam, and they are at least 10% of the recipients that mail reached since the first report, which is at least 2 days old.
+* **Spam traps**: the sender wrote to 20 or more addresses that do not exist at one domain within a day (addresses that only the domain's catch-all would forward), at the domains of at least 5 customers on paid plans within 30 days.
+
+Only mail that passed DMARC with a DKIM signature of its "From" domain is counted, so a spoofed sender is never denylisted. The sender is denylisted by its "From" domain, or by its "From" email address alone if that domain is [allowlisted](#do-you-have-an-allowlist). Our team is emailed each time, so that false positives can be removed.
 
 ### Do you have rate limiting
 
@@ -5613,6 +5625,8 @@ The MX servers also limit messages being forwarded to one or more recipients thr
 * `Senders` that exceed the rate limit will be rejected with a 421 error.
 
 Our IMAP and SMTP servers limit your aliases from having more than `60` concurrent connections at once.
+
+Our IMAP and POP3 servers also limit each IP address to `50` concurrent connections that have not signed in yet.
 
 Our MX servers limit [non-allowlisted](#do-you-have-an-allowlist) senders from establishing more than 10 concurrent connections (with 3 minute cache expiry for the counter, which mirrors our socket timeout of 3 minutes).
 

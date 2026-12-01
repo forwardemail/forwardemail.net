@@ -1098,6 +1098,10 @@ Bitte melden Sie die Nachricht nicht als Spam, sondern leiten Sie sie stattdesse
 
 **Die E-Mail-Adresse, an die Spam weitergeleitet werden soll, lautet:** <abuse@forwardemail.net>
 
+In unserem [Webmail](https://mail.forwardemail.net) und unseren [Apps](/download) können Sie **Spam melden** verwenden, das dies für Sie erledigt. Meldungen trainieren unseren Spamfilter und zählen gegen den Absender: Ein Absender, den mehrere unserer Kunden melden, wird für eine Weile auf die [Denylist](#do-you-have-a-denylist) gesetzt.
+
+Wenn eine erwünschte E-Mail in Ihrem Spam-Ordner abgelegt wurde, verschieben Sie sie zurück in Ihren Posteingang. Wenn Ihnen ein Absender mitteilt, dass seine E-Mail an Sie als Spam zurückgestellt wurde, <a href="/help">kontaktieren Sie uns</a> bitte.
+
 ### Warum werden meine Test-E-Mails, die ich mir selbst in Gmail sende, als „verdächtig“ angezeigt {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Wenn Sie diese Fehlermeldung in Gmail sehen, wenn Sie sich selbst einen Test senden, oder wenn eine Person, mit der Sie über Ihr Alias E-Mails austauschen, zum ersten Mal eine E-Mail von Ihnen sieht, dann **machen Sie sich bitte keine Sorgen** – dies ist eine integrierte Sicherheitsfunktion von Gmail.
@@ -4126,6 +4130,8 @@ Forward Email implementiert umfassenden mehrschichtigen Schutz:
 * **Missbrauchsprävention**: Benutzerspezifische Missbrauchsprüfungen und hash-basierte Blockierung für bösartige Inhalte
 * **E-Mail-Authentifizierungs-Durchsetzung**: Nachrichten von nicht auf der Allowlist stehenden Absendern müssen mindestens SPF oder DKIM bestehen (ähnlich den Anforderungen von Gmail, Outlook und Yahoo seit 2024). Nachrichten ohne jegliche bestandene Authentifizierung werden mit Fehlercode 550 abgelehnt. DMARC-Richtlinien `p=reject` und `p=quarantine` werden durchgesetzt.
 * **HELO/EHLO-Denylist-Prüfung**: Der während der SMTP HELO/EHLO-Begrüßung präsentierte Hostname wird gegen unsere Denylist geprüft, was Schutz bietet, auch wenn IPv6-Absender keine Reverse-DNS-Einträge haben
+* **Spam Scanner**: Eingehende und ausgehende E-Mails werden mit [Spam Scanner](https://spamscanner.net) geprüft, unserem Open-Source-Filter gegen Spam, Phishing und Viren. Eingehende E-Mails, die er als Spam markiert, werden in den Spam-Ordner Ihres Postfachs zugestellt oder mit den Headern `X-Spam-Flag` und `X-Spam-Status` weitergeleitet, damit Ihr Postfachanbieter sie einsortieren kann. E-Mails, bei denen er sich am sichersten ist, dass sie Spam sind, werden mit dem Fehlercode 421 zurückgestellt, sodass ein legitimer Absender es erneut versucht und ein Fehlalarm korrigiert werden kann
+* **Absender-Reputation**: Ein Absender, den mehrere unserer Kunden als Spam melden oder der an viele Adressen schreibt, die es auf den Domains unserer Kunden nicht gibt, wird für 7 Tage auf die [Denylist](#do-you-have-a-denylist) gesetzt
 
 Quellen:
 
@@ -4502,6 +4508,7 @@ Dieser Abschnitt beschreibt unseren Prozess im Zusammenhang mit dem SMTP-Protoko
    * `X-Forward-Email-ID` – dies gilt nur für ausgehendes SMTP und korreliert mit der E-Mail-ID, die in Mein Konto → E-Mails gespeichert ist.
    * `CFBL-Address` – mit dem Wert `abuse@forwardemail.net`. Es teilt Postfachanbietern mit, wohin Spam-Beschwerden gesendet werden sollen ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Wir fügen es ausgehenden SMTP-Nachrichten hinzu und weitergeleiteten Nachrichten, die keinen solchen Header haben. Ausgehende SMTP-Nachrichten tragen zusätzlich eine zweite DKIM-Signatur von `forwardemail.net`, die der RFC für diese Adresse verlangt.
    * `CFBL-Feedback-ID` – wird zusammen mit `CFBL-Address` hinzugefügt. Es identifiziert die E-Mail in Spam-Beschwerden, die an uns gesendet werden.
+   * `X-Spam-Scanner-*` – die Ergebnisse der Prüfung der E-Mail mit [Spam Scanner](https://spamscanner.net) (z. B. ihr Score). Als Spam markierte E-Mails erhalten außerdem die Header `X-Spam-Flag` und `X-Spam-Status`.
    * `X-Report-Abuse` – mit dem Wert `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` – mit dem Wert `abuse@forwardemail.net`.
    * `X-Complaints-To` – mit dem Wert `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Absender, die beim Versand von Spam- oder Vireninhalten erkannt werden, werden n
      * Fügen Sie einen Schlüssel für die Root-Domain des Client-Hostnamens hinzu (falls vorhanden und falls sie sich vom Client-Hostnamen unterscheidet).
 3. Wenn der Zähler für einen nicht allowlisteten Absender und Schlüssel 5 erreicht, dann setzen wir den Schlüssel für 30 Tage auf die Denylist und senden eine E-Mail an unser Abuse-Team. Diese Zahlen können sich ändern und Aktualisierungen werden hier reflektiert, während wir den Missbrauch überwachen.
 4. Wenn der Zähler für einen allowlisteten Absender und Schlüssel 10 erreicht, dann setzen wir den Schlüssel für 7 Tage auf die Denylist und senden eine E-Mail an unser Abuse-Team. Diese Zahlen können sich ändern und Aktualisierungen werden hier reflektiert, während wir den Missbrauch überwachen.
-> **HINWEIS:** In naher Zukunft werden wir eine Reputationsüberwachung einführen. Die Reputationsüberwachung wird stattdessen berechnen, wann ein Absender basierend auf einem prozentualen Schwellenwert auf die Sperrliste gesetzt wird (anstatt eines rudimentären Zählers wie oben beschrieben).
+
+Absender werden außerdem aufgrund ihrer Reputation für 7 Tage auf die Denylist gesetzt:
+
+* **Spam-Meldungen**: Mindestens 5 Kunden mit kostenpflichtigen Tarifen haben die E-Mails des Absenders als Spam gemeldet, und sie machen mindestens 10 % der Empfänger aus, die diese E-Mails seit der ersten Meldung erreicht haben, die mindestens 2 Tage alt ist.
+* **Spam-Fallen**: Der Absender hat innerhalb eines Tages an 20 oder mehr Adressen geschrieben, die es auf einer Domain nicht gibt (Adressen, die nur das Catch-all der Domain weiterleiten würde), und zwar auf den Domains von mindestens 5 Kunden mit kostenpflichtigen Tarifen innerhalb von 30 Tagen.
+
+Gezählt werden nur E-Mails, die DMARC mit einer DKIM-Signatur ihrer „From“-Domain bestanden haben, sodass ein gefälschter Absender nie auf die Denylist kommt. Der Absender wird mit seiner „From“-Domain auf die Denylist gesetzt, oder nur mit seiner „From“-E-Mail-Adresse, wenn diese Domain auf der [Allowlist](#do-you-have-an-allowlist) steht. Unser Team erhält jedes Mal eine E-Mail, damit Fehlalarme entfernt werden können.
 
 ### Haben Sie eine Ratenbegrenzung {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ Die MX-Server begrenzen auch Nachrichten, die an einen oder mehrere Empfänger w
 * `Senders`, die das Ratenlimit überschreiten, werden mit einem 421-Fehler abgelehnt.
 
 Unsere IMAP- und SMTP-Server begrenzen Ihre Aliase darauf, nicht mehr als `60` gleichzeitige Verbindungen gleichzeitig zu haben.
+
+Unsere IMAP- und POP3-Server begrenzen außerdem jede IP-Adresse auf `50` gleichzeitige Verbindungen, die sich noch nicht angemeldet haben.
 
 Unsere MX-Server begrenzen [nicht erlaubnisgelistete](#do-you-have-an-allowlist) Sender darauf, nicht mehr als 10 gleichzeitige Verbindungen herzustellen (mit einem 3-minütigen Cache-Ablauf für den Zähler, der unserem Socket-Timeout von 3 Minuten entspricht).
 

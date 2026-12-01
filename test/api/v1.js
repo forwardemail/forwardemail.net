@@ -189,6 +189,16 @@ test('rate limits account signups', async (t) => {
   t.is(res.status, 429);
 });
 
+test('rate limits listing emails but not sending them', async (t) => {
+  const { api } = t.context;
+  let res = await api.get('/v1/emails');
+  t.is(res.status, 401);
+  t.truthy(res.headers['x-ratelimit-limit']);
+  res = await api.post('/v1/emails');
+  t.is(res.status, 401);
+  t.is(res.headers['x-ratelimit-limit'], undefined);
+});
+
 test('does not accept logs from clients', async (t) => {
   const { api } = t.context;
   const log = {

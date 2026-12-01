@@ -1098,6 +1098,10 @@ Kérjük, ne jelentsen be üzenetet spamként, hanem továbbítsa azt a kézzel 
 
 **A spam továbbítására szolgáló e-mail cím:** <abuse@forwardemail.net>
 
+[Webmailünkben](https://mail.forwardemail.net) és [alkalmazásainkban](/download) használhatja a **Spam jelentése** funkciót, amely ezt elvégzi Ön helyett. A jelentések tanítják a spamszűrőnket, és a feladó ellen számítanak: azt a feladót, akit több ügyfelünk is jelent, egy időre [tiltólistára](#do-you-have-a-denylist) tesszük.
+
+Ha egy várt e-mail a Spam mappájába került, helyezze vissza a beérkező levelek közé. Ha egy feladó azt jelzi, hogy az Önnek küldött e-mailjét spamként elhalasztottuk, kérjük, <a href="/help">lépjen kapcsolatba velünk</a>.
+
 ### Miért jelennek meg a saját magamnak küldött teszt e-mailek a Gmailben „gyanúsként”? {#why-are-my-test-emails-sent-to-myself-in-gmail-showing-as-suspicious}
 
 Ha ezt a hibaüzenetet látja a Gmailben, amikor magának küld tesztet, vagy amikor az aliasával e-mailt váltó személy először látja az Ön e-mailjét, akkor **kérjük, ne aggódjon** – ez a Gmail beépített biztonsági funkciója.
@@ -4126,6 +4130,8 @@ A Forward Email átfogó, többrétegű védelmet valósít meg:
 * **Visszaélés megelőzés**: Felhasználóspecifikus visszaélés-megelőző ellenőrzések és hash-alapú blokkolás rosszindulatú tartalom esetén
 * **E-mail hitelesítés érvényesítése**: A nem engedélyezett listán szereplő feladóktól érkező üzeneteknek legalább az SPF vagy DKIM egyikét teljesíteniük kell (hasonlóan a Gmail, Outlook és Yahoo 2024 óta érvényes követelményeihez). A semmilyen sikeres hitelesítéssel nem rendelkező üzenetek 550-es hibakóddal elutasításra kerülnek. A DMARC `p=reject` és `p=quarantine` házirendek érvényesítve vannak.
 * **HELO/EHLO tiltólista ellenőrzés**: Az SMTP HELO/EHLO üdvözlés során megadott hosztnevet ellenőrizzük a tiltólistánkkal szemben, ami védelmet nyújt még akkor is, ha az IPv6 feladóknak nincs fordított DNS bejegyzésük
+* **Spam Scanner**: A bejövő és kimenő leveleket a [Spam Scanner](https://spamscanner.net) vizsgálja, a mi nyílt forráskódú spam-, adathalász- és vírusszűrőnk. A spamként megjelölt bejövő leveleket a postafiókja Spam mappájába kézbesítjük, vagy `X-Spam-Flag` és `X-Spam-Status` fejlécekkel továbbítjuk, hogy a levelezőszolgáltatója besorolhassa őket. Azokat a leveleket, amelyekről a legbiztosabb, hogy spamek, 421-es hibakóddal elhalasztjuk, így a jogos feladó újrapróbálkozik, és a téves találat kijavítható
+* **Feladói hírnév**: Azt a feladót, akit több ügyfelünk spamként jelent, vagy aki sok olyan címre ír, amely nem létezik ügyfeleink domainjein, 7 napra [tiltólistára](#do-you-have-a-denylist) tesszük
 
 Források:
 
@@ -4502,6 +4508,7 @@ Ez a szakasz leírja az SMTP protokoll `DATA` parancsához kapcsolódó folyamat
    * `X-Forward-Email-ID` – ez csak a kimenő SMTP-re vonatkozik, és megfelel a My Account → Emails alatt tárolt e-mail azonosítónak.
    * `CFBL-Address` – értéke `abuse@forwardemail.net`. Megmondja a postafiók-szolgáltatóknak, hová küldjék a spampanaszokat ([RFC 9477](https://www.rfc-editor.org/rfc/rfc9477.html)). Hozzáadjuk a kimenő SMTP-levelekhez és az általunk továbbított levelekhez, ha azokban nincs saját ilyen fejléc. A kimenő SMTP-üzenetek egy második, `forwardemail.net` nevében készült DKIM-aláírást is hordoznak, amelyet az RFC ehhez a címhez megkövetel.
    * `CFBL-Feedback-ID` – a `CFBL-Address` fejléccel együtt kerül az üzenetbe. Azonosítja az e-mailt a hozzánk küldött spampanaszokban.
+   * `X-Spam-Scanner-*` – az e-mail [Spam Scanner](https://spamscanner.net) általi vizsgálatának eredményei (pl. a pontszáma). A spamként megjelölt e-mail `X-Spam-Flag` és `X-Spam-Status` fejlécet is kap.
    * `X-Report-Abuse` – értéke `abuse@forwardemail.net`.
    * `X-Report-Abuse-To` – értéke `abuse@forwardemail.net`.
    * `X-Complaints-To` – értéke `abuse@forwardemail.net`.
@@ -5505,7 +5512,13 @@ Azokat a feladókat, akik spameket vagy vírusos tartalmat küldenek, a követke
      * Hozzáadunk egy kulcsot a kliens feloldott hosztnevének gyökér domainjéhez (ha van, és eltér a kliens feloldott hosztnevétől).
 3. Ha a számláló eléri az 5-öt egy nem engedélyezett feladó és kulcs esetén, akkor 30 napra tiltólistára tesszük a kulcsot, és e-mailt küldünk a visszaélés kezelő csapatunknak. Ezek a számok változhatnak, és a frissítések itt lesznek tükrözve, miközben figyeljük a visszaéléseket.
 4. Ha a számláló eléri a 10-et egy engedélyezett feladó és kulcs esetén, akkor 7 napra tiltólistára tesszük a kulcsot, és e-mailt küldünk a visszaélés kezelő csapatunknak. Ezek a számok változhatnak, és a frissítések itt lesznek tükrözve, miközben figyeljük a visszaéléseket.
-> **MEGJEGYZÉS:** A közeljövőben bevezetjük a hírnévfigyelést. A hírnévfigyelés a küldő tiltólistára vételét egy százalékos küszöbérték alapján fogja kiszámítani (a fent említett egyszerű számláló helyett).
+
+A feladók a hírnevük alapján is 7 napra tiltólistára kerülnek:
+
+* **Spamjelentések**: legalább 5 fizetős csomaggal rendelkező ügyfél jelentette spamként a feladó leveleit, és ők az első jelentés óta e levelekkel elért címzettek legalább 10%-át teszik ki, az első jelentés pedig legalább 2 napos.
+* **Spamcsapdák**: a feladó egy napon belül 20 vagy több olyan címre írt, amely egy domainen nem létezik (olyan címekre, amelyeket csak a domain catch-all címe továbbítana), legalább 5 fizetős csomaggal rendelkező ügyfél domainjein 30 napon belül.
+
+Csak az a levél számít, amely a „From” domainjének DKIM-aláírásával átment a DMARC-ellenőrzésen, így hamisított feladó soha nem kerül tiltólistára. A feladó a „From” domainjével kerül tiltólistára, vagy csak a „From” e-mail-címével, ha a domain szerepel az [engedélyező listánkon](#do-you-have-an-allowlist). Csapatunk minden alkalommal e-mailt kap, hogy a téves találatokat el lehessen távolítani.
 
 ### Van korlátozás a küldési sebességre {#do-you-have-rate-limiting}
 
@@ -5538,6 +5551,8 @@ Az MX szerverek a továbbított üzeneteket is korlátozzák sebességkorlátoz�
 * Azok a `Sender`-ek, amelyek túllépik a sebességkorlátot, 421-es hibával lesznek elutasítva.
 
 IMAP és SMTP szervereink korlátozzák, hogy aliasaid egyszerre ne legyenek több mint `60` egyidejű kapcsolattal.
+
+IMAP- és POP3-szervereink emellett minden IP-címet `50` egyidejű, még be nem jelentkezett kapcsolatra korlátoznak.
 
 MX szervereink korlátozzák a [nem engedélyezett](#do-you-have-an-allowlist) küldőket, hogy ne létesíthessenek 10-nél több egyidejű kapcsolatot (a számláló 3 perces gyorsítótár lejárattal, amely tükrözi a 3 perces socket időtúllépést).
 

@@ -40,6 +40,7 @@ if (env.POP3_TLS_MIN_VERSION === 'TLSv1') {
 
 const logger = require('#helpers/logger');
 const onAuth = require('#helpers/on-auth');
+const onConnect = require('#helpers/on-connect');
 const refreshSession = require('#helpers/refresh-session');
 
 //
@@ -140,6 +141,7 @@ class POP3 {
     server.logger = this.logger;
     server.loggelf = (...args) => this.logger.debug(...args);
 
+    onConnect.limitUnauthenticated.call(this, server);
     server.onAuth = onAuth.bind(this);
     server.onListMessages = pop3.onListMessages.bind(this);
     server.onFetchMessage = pop3.onFetchMessage.bind(this);
