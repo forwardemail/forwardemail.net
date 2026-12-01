@@ -293,7 +293,8 @@ test('compat: is a superset of strict ciphers', (t) => {
 
 test('compat profile is selected via getTLSOptions({ profile: "compat" })', (t) => {
   const opts = getTLSOptions({ profile: 'compat' });
-  t.is(opts.ciphers, getTLSOptions.COMPAT_CIPHERS);
+  // (at security level 0, which TLS 1.0 and 1.1 need with OpenSSL 3)
+  t.is(opts.ciphers, `${getTLSOptions.COMPAT_CIPHERS}:@SECLEVEL=0`);
 });
 
 test('strict profile is the default', (t) => {
@@ -730,4 +731,72 @@ test('TLS 1.3 connections still work with compat config', async (t) => {
   });
 
   cleanupCert(certInfo);
+});
+
+//
+// The legacy ports (SMTP 2455 and 2555, IMAP 2143, POP3 2110) run the compat
+// profile with a minimum of TLS 1.0, for old printers, scanners and clients:
+// with OpenSSL 3 a TLS 1.0 or 1.1 handshake needs security level 0, and the
+// compat cipher list replaced the process default that set it.
+//
+async function handshake(serverOptions, version) {
+  const { key, cert, ...certInfo } = createTempCert();
+  const server = tls.createServer({ ...serverOptions, key, cert });
+  await new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    return await new Promise((resolve) => {
+      const client = tls.connect(
+        {
+          host: '127.0.0.1',
+          port: server.address().port,
+          rejectUnauthorized: false,
+          minVersion: version,
+          maxVersion: version,
+          // (a TLS 1.0 client needs security level 0 with OpenSSL 3 too)
+          ciphers: 'DEFAULT:@SECLEVEL=0'
+        },
+        () => {
+          const result = {
+            protocol: client.getProtocol(),
+            cipher: client.getCipher().name
+          };
+          client.end();
+          resolve(result);
+        }
+      );
+      client.on('error', (err) => {
+        resolve({ error: err.code || err.message });
+      });
+    });
+  } finally {
+    server.close();
+    cleanupCert(certInfo);
+  }
+}
+
+for (const version of ['TLSv1', 'TLSv1.1']) {
+  test(`compat server with a minimum of TLS 1.0 accepts a ${version} client`, async (t) => {
+    const result = await handshake(
+      getTLSOptions({ profile: 'compat', minVersion: 'TLSv1' }),
+      version
+    );
+    t.is(result.protocol, version, `result ${JSON.stringify(result)}`);
+    // (a CBC suite with forward secrecy, from the compat list)
+    t.regex(result.cipher, /^(?:ECDHE|DHE)-.*-SHA$/);
+  });
+
+  test(`strict server refuses a ${version} client`, async (t) => {
+    const result = await handshake(getTLSOptions(), version);
+    t.truthy(result.error, `result ${JSON.stringify(result)}`);
+  });
+}
+
+test('compat server with a minimum of TLS 1.0 still negotiates TLS 1.3', async (t) => {
+  const result = await handshake(
+    getTLSOptions({ profile: 'compat', minVersion: 'TLSv1' }),
+    'TLSv1.3'
+  );
+  t.is(result.protocol, 'TLSv1.3');
 });

@@ -193,7 +193,15 @@ function getTLSOptions(overrides = {}) {
     // - DSS authentication - deprecated
     // - 3DES - weak (Sweet32 attack)
     //
-    ciphers: isCompat ? COMPAT_CIPHERS : CIPHERS,
+    //
+    // (compat: TLS 1.0 and 1.1 sign the handshake with MD5+SHA-1, which
+    // OpenSSL 3 allows only at security level 0, and a cipher list replaces
+    // the process default `--tls-cipher-list=DEFAULT@SECLEVEL=0` the legacy
+    // ports start with, so without it every TLS 1.0 and 1.1 client was refused
+    // with "no suitable signature algorithm"; TLS 1.2 and 1.3 still use the
+    // suites and SHA-256+ signature algorithms here)
+    //
+    ciphers: isCompat ? `${COMPAT_CIPHERS}:@SECLEVEL=0` : CIPHERS,
 
     //
     // Restrict signature algorithms to exclude SHA-1 and SHA-224.
