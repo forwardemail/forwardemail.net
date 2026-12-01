@@ -32,6 +32,24 @@ function makeDelimitedString(arr) {
   return arr.map((a) => csvEscape((a || '').toString().trim())).join(',');
 }
 
+//
+// The viewer's domain a recipient of a log is on: one of the log's domains
+// (linked by the verification record in the name's DNS, see `parseLog`), as
+// in `list-logs`. A domain of the same name the viewer added to their account
+// without verifying it is not, e.g. one named after another customer's domain
+// that received the same message.
+//
+function findLogDomain(userDomains, log, name) {
+  if (typeof name !== 'string' || !Array.isArray(log?.domains)) return;
+  name = name.toLowerCase();
+  return userDomains.find(
+    (d) =>
+      typeof d.name === 'string' &&
+      d.name.toLowerCase() === name &&
+      log.domains.some((id) => id.toString() === d.id)
+  );
+}
+
 // eslint-disable-next-line max-params
 async function getLogsCsv(
   now = new Date(),
@@ -155,6 +173,7 @@ async function getLogsCsv(
           filterLogForViewer.createIsVisible({
             domains: userDomains,
             nonAdminDomainsToAliases,
+            logDomains: log.domains,
             log
           })
         )
@@ -184,9 +203,7 @@ async function getLogsCsv(
             const domain = rcpt.address.split('@')[1];
 
             let isAdminOfDomain = false;
-            const matchingDomain = userDomains.find(
-              (d) => d.name === domain.toLowerCase()
-            );
+            const matchingDomain = findLogDomain(userDomains, log, domain);
 
             if (!matchingDomain)
               return filterLogForViewer.isInheritedRecipient(
@@ -247,9 +264,7 @@ async function getLogsCsv(
           if (!username || !domain) return false;
 
           let isAdminOfDomain = false;
-          const matchingDomain = userDomains.find(
-            (d) => d.name.toLowerCase() === domain
-          );
+          const matchingDomain = findLogDomain(userDomains, log, domain);
 
           if (!matchingDomain)
             return filterLogForViewer.isInheritedRecipient(

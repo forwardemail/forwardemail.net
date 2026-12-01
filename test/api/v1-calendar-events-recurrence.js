@@ -12,6 +12,7 @@
 //
 
 const { Buffer } = require('node:buffer');
+const { performance } = require('node:perf_hooks');
 
 const dayjs = require('dayjs-with-plugins');
 const ms = require('ms');
@@ -254,3 +255,39 @@ test('recurrences are matched exactly, within a time budget', (t) => {
     null
   );
 });
+
+test.serial(
+  'a rule that timed out spent its time, whatever the clock measured',
+  (t) => {
+    const range = {
+      start: new Date('2026-03-01T00:00:00Z'),
+      end: new Date('2026-03-08T00:00:00Z')
+    };
+    // (a timer can fire a little before its time has passed by the clock)
+    Object.defineProperty(performance, 'now', {
+      value: () => 0,
+      configurable: true
+    });
+    t.teardown(() => {
+      delete performance.now;
+    });
+
+    const budget = createRecurrenceBudget({
+      maxEventMs: 50,
+      maxRequestMs: 120
+    });
+    const never =
+      'DTSTART:19700101T000000Z\nRRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30';
+    t.is(budget.matches(never, range), null);
+    t.is(budget.matches(never, range), null);
+    t.is(budget.matches(never, range), null);
+    t.is(budget.spent, 120);
+    t.is(
+      budget.matches(
+        'DTSTART:20250106T090000Z\nRRULE:FREQ=WEEKLY;BYDAY=MO',
+        range
+      ),
+      null
+    );
+  }
+);

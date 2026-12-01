@@ -338,11 +338,16 @@ function isExternalExpression(variable, own, key = 'roots') {
 async function getOwnRecipients({ Domains, user, domainIds = [] }) {
   const domains = await Domains.find({
     // (a domain can be added to an account without verifying it, so only
-    // verified ones count, e.g. not gmail.com added to hide bounces from Gmail)
+    // verified ones count, e.g. not gmail.com added to hide bounces from Gmail;
+    // on the free plan `has_txt_record` only says that the name has forwarding
+    // records, for every account that added it, e.g. another customer's)
     $or: [
       {
         'members.user': user._id,
-        $or: [{ has_txt_record: true }, { has_smtp: true }]
+        $or: [
+          { has_txt_record: true, plan: { $ne: 'free' } },
+          { has_smtp: true }
+        ]
       },
       { _id: { $in: domainIds } }
     ]

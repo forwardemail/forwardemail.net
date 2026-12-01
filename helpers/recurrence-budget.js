@@ -108,19 +108,24 @@ function createRecurrenceBudget({
 
       const { context, script } = getSandbox();
       context.args = { text, start: startTime, end: endTime };
+      const timeout = Math.max(1, Math.floor(Math.min(maxEventMs, remaining)));
       const began = performance.now();
+      let timedOut = false;
       try {
-        return (
-          script.runInContext(context, {
-            timeout: Math.max(1, Math.floor(Math.min(maxEventMs, remaining)))
-          }) === true
-        );
+        return script.runInContext(context, { timeout }) === true;
       } catch (err) {
-        if (err?.code === TIMEOUT_CODE) return null;
-        throw err;
+        if (err?.code !== TIMEOUT_CODE) throw err;
+        timedOut = true;
+        return null;
       } finally {
         context.args = null;
-        budget.spent += performance.now() - began;
+        //
+        // (a rule that timed out spent all it was given: the timer can fire
+        // a little before its time has passed by the clock here, which left
+        // a millisecond or so of the request's time for more rules)
+        //
+        const elapsed = performance.now() - began;
+        budget.spent += timedOut ? Math.max(elapsed, timeout) : elapsed;
       }
     }
   };

@@ -1997,6 +1997,29 @@ test.serial('spam rejections cannot be hidden from the slowdown', async (t) => {
     });
     await assertSlowedDown(t, sender);
   }
+
+  // or by a free plan domain on the account: its name has forwarding
+  // records for every account that added it (e.g. another customer's)
+  {
+    const sender = await createSender(t);
+    const other = await t.context.domainFactory
+      .withState({
+        members: [{ user: sender.user._id, group: 'admin' }],
+        plan: sender.user.plan,
+        resolver: sender.resolver
+      })
+      .create();
+    await Domains.collection.updateOne(
+      { _id: other._id },
+      { $set: { plan: 'free', has_txt_record: true, has_smtp: false } }
+    );
+    await recordSent(sender, total - bad, recent);
+    await recordSent(sender, bad, recent, {
+      status: 'bounced',
+      to: (i) => `someone${i}@${other.name}`
+    });
+    await assertSlowedDown(t, sender);
+  }
 });
 
 test.serial(
@@ -4434,6 +4457,35 @@ test.serial(
     // (and only include the original message's headers)
     for (let i = 0; i < limit; i++) t.is(await bounce(), 'external');
     t.false(await bounce());
+
+    // (nor a free plan domain they added: its name has forwarding records
+    //  for every account that added it, a verified one of theirs is exempt)
+    const added = await t.context.domainFactory
+      .withState({
+        members: [{ user: sender.user._id, group: 'admin' }],
+        plan: sender.user.plan,
+        resolver: sender.resolver
+      })
+      .create();
+    const toAdded = () =>
+      canSendBounceTo({
+        client,
+        domain: sender.domain,
+        email: {
+          user: sender.user._id,
+          envelope: { from: `someone@${added.name}` }
+        }
+      });
+    await Domains.collection.updateOne(
+      { _id: added._id },
+      { $set: { plan: 'free', has_txt_record: true, has_smtp: false } }
+    );
+    t.false(await toAdded());
+    await Domains.collection.updateOne(
+      { _id: added._id },
+      { $set: { plan: sender.user.plan } }
+    );
+    t.is(await toAdded(), 'own');
   }
 );
 

@@ -256,3 +256,72 @@ test.serial(
     t.false(sameNamed.includes(`hello@anything.${root}`));
   }
 );
+
+test.serial(
+  'keeps the recipients of a domain of the same name the viewer did not verify out',
+  async (t) => {
+    const theirs = `theirs-${randomUUID()}.com`;
+    const ours = `ours-${randomUUID()}.com`;
+    // the viewer verified their own domain and only added the other's name
+    const own = {
+      id: new mongoose.Types.ObjectId().toString(),
+      name: ours,
+      group: 'admin'
+    };
+    const added = {
+      id: new mongoose.Types.ObjectId().toString(),
+      name: theirs,
+      group: 'admin'
+    };
+    const verified = new mongoose.Types.ObjectId();
+    const _id = new mongoose.Types.ObjectId();
+    const at = new Date(now.getTime() - 30 * 60_000);
+    await Logs.collection.insertOne({
+      _id,
+      id: _id.toString(),
+      hash: randomUUID(),
+      message: 'delivered',
+      bounce_category: 'none',
+      // (linked by the verification records in DNS, see `parseLog`)
+      domains: [new mongoose.Types.ObjectId(own.id), verified],
+      meta: {
+        session: {
+          id: 'session-same-name',
+          envelope: {
+            mailFrom: { address: 'sender@sender.example.net' },
+            rcptTo: [{ address: `me@${ours}` }, { address: `hello@${theirs}` }]
+          }
+        },
+        info: {
+          forwardedFor: `hello@${theirs}`,
+          accepted: ['destination@private.example.org']
+        }
+      },
+      created_at: at,
+      updated_at: at
+    });
+
+    const csv = async (domains) => {
+      const { count, gzip } = await getLogsCsv(
+        now,
+        { created_at: { $gte: at, $lte: at } },
+        false,
+        domains,
+        {}
+      );
+      return { count, text: zlib.gunzipSync(gzip).toString() };
+    };
+
+    // (the delivery was for the other domain's alias, so it is not shown)
+    const viewer = await csv([added, own]);
+    t.is(viewer.count, 0);
+    t.false(viewer.text.includes(theirs));
+    t.false(viewer.text.includes('destination@private.example.org'));
+
+    // (its admin sees it, with their own recipients only)
+    const admin = await csv([{ ...added, id: verified.toString() }]);
+    t.is(admin.count, 1);
+    t.true(admin.text.includes(`hello@${theirs}`));
+    t.false(admin.text.includes(`me@${ours}`));
+  }
+);

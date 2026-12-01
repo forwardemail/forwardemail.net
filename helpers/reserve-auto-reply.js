@@ -403,7 +403,9 @@ async function canSendBounceTo({ client, email, domain, now = new Date() }) {
           group: 'admin'
         }
       },
-      $or: [{ has_smtp: true }, { has_txt_record: true }]
+      // (verified: on the free plan `has_txt_record` only says that the
+      //  name has forwarding records, for every account that added it)
+      $or: [{ has_smtp: true }, { has_txt_record: true, plan: { $ne: 'free' } }]
     });
     if (isOwn) return 'own';
   }
