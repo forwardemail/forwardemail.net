@@ -74,8 +74,21 @@ module.exports = {
         ? series('AVA_SHARD=1 nyc ava', 'nps test-sieve')
         : 'nps test-shards',
     testShards: 'node scripts/run-local-test-shards.js',
-    testSieve:
-      'node --test test/sieve/parser.js test/sieve/engine.js test/sieve/extensions.js test/sieve/store.js test/sieve/filter-handler.js test/sieve/security.js test/sieve/managesieve-server.js test/sieve/mx-integration.js test/sieve/runtime-enforcement.js test/sieve/capabilities.js test/sieve/integration-unit.js',
+    // (each file on its own, as "node --test" on Node 18 at times misreads
+    //  the results of a file: "Unable to deserialize cloned data")
+    testSieve: series(
+      'node test/sieve/parser.js',
+      'node test/sieve/engine.js',
+      'node test/sieve/extensions.js',
+      'node test/sieve/store.js',
+      'node test/sieve/filter-handler.js',
+      'node test/sieve/security.js',
+      'node test/sieve/managesieve-server.js',
+      'node test/sieve/mx-integration.js',
+      'node test/sieve/runtime-enforcement.js',
+      'node test/sieve/capabilities.js',
+      'node test/sieve/integration-unit.js'
+    ),
     testUpdateSnapshots: series('nps pretest', 'ava --update-snapshots'),
     testSieveAva: 'ava test/sieve/auth.js test/sieve/integration.js',
     testCustomerSupportAi:

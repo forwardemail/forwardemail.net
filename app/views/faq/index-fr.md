@@ -6033,6 +6033,8 @@ C'est à vous de décider !
 
 Oui, la limite par défaut est de 10. Cela ne signifie PAS que vous ne pouvez avoir que 10 alias sur votre nom de domaine. Vous pouvez avoir autant d'alias que vous le souhaitez (un nombre illimité). Cela signifie que vous ne pouvez transférer qu'un alias vers 10 adresses e-mail uniques. Vous pourriez avoir `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (de 1 à 10) – et tous les e-mails envoyés à `hello@example.com` seraient transférés vers `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (de 1 à 10).
 
+Pour protéger les personnes contre le courrier indésirable, les comptes de moins de 30 jours qui n'ont pas terminé la vérification d'identité peuvent transférer vers 50 adresses externes différentes au maximum au total (sauf si l'alias utilise la vérification des destinataires) et ne peuvent pas transférer vers des adresses de groupe (comme Google Groups ou Outlook Groups).  Pendant la première année d'un compte sans vérification d'identité, le courrier de Google qui n'a pas été envoyé à votre alias ne peut être transféré que vers quelques adresses.  Veuillez <a href="/help">nous contacter</a> pour vérifier votre identité et lever ces limites.  Les comptes Enterprise sont vérifiés automatiquement.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

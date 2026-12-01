@@ -122,12 +122,23 @@ async function runShards({ cwd, totalShards, tempDir, runCommand = run }) {
   return results;
 }
 
+//
+// Each file is run on its own (not with "node --test", which on Node 18 reads
+// the results of a file from its output and at times misreads them: "Unable
+// to deserialize cloned data due to invalid or unsupported version")
+//
 async function runSieve(cwd) {
-  return run(process.execPath, ['--test', ...SIEVE_TEST_FILES], {
-    cwd,
-    env: process.env,
-    prefix: '[sieve]'
-  });
+  let result = { code: 0 };
+  for (const file of SIEVE_TEST_FILES) {
+    const fileResult = await run(process.execPath, [file], {
+      cwd,
+      env: process.env,
+      prefix: '[sieve]'
+    });
+    if (fileResult.code !== 0 || fileResult.signal) result = fileResult;
+  }
+
+  return result;
 }
 
 async function main() {

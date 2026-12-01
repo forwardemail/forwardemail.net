@@ -6,6 +6,8 @@
 const punycode = require('node:punycode');
 
 const Boom = require('@hapi/boom');
+const Redis = require('@ladjs/redis');
+const sharedConfig = require('@ladjs/shared-config');
 const RE2 = require('re2');
 const bytes = require('@forwardemail/bytes');
 const regexParser = require('regex-parser');
@@ -29,6 +31,8 @@ mongoose.Error.messages = require('@ladjs/mongoose-error-messages');
 const isEmail = require('#helpers/is-email');
 const config = require('#config');
 const createPassword = require('#helpers/create-password');
+const createTangerine = require('#helpers/create-tangerine');
+const emailHelper = require('#helpers/email');
 const getCertInfo = require('#helpers/get-cert-info');
 const getKeyInfo = require('#helpers/get-key-info');
 const i18n = require('#helpers/i18n');
@@ -988,6 +992,290 @@ Aliases.virtual('is_update')
     this.__is_update = boolean(isUpdate);
   });
 
+//
+// Abuse prevention for accounts that have not passed KYC (attackers fan out
+// phishing, e.g. replayed Google security alerts, by forwarding hundreds of
+// aliases to 10 unrelated addresses each):
+//
+// - group addresses (each fans out again to its own members) are refused
+// - new recipients past `MAX_EXTERNAL_RECIPIENTS` unique addresses outside
+//   the user's own verified domains are refused, unless the alias requires
+//   recipients to confirm first (has_recipient_verification)
+//
+// Recipients the account already forwards to are never refused (so existing
+// aliases keep working), accounts older than 30 days are not limited, and the
+// check holds a per-user lock until the save ends so parallel requests can not
+// each pass it.  Admins are emailed once per user every 30 days.
+//
+const MAX_EXTERNAL_RECIPIENTS = 50;
+const FANOUT_GRACE_ACCOUNT_AGE = ms('30d');
+const FANOUT_LOCK_TTL = ms('30s');
+const GROUP_HOSTS = ['groups.outlook.com', 'googlegroups.com'];
+const RELEASE_FANOUT_LOCK =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
+let _fanoutClient;
+function getFanoutClient() {
+  if (!_fanoutClient)
+    _fanoutClient = new Redis(sharedConfig('BREE').redis, logger);
+  return _fanoutClient;
+}
+
+let _fanoutResolver;
+function getFanoutResolver() {
+  if (!_fanoutResolver)
+    _fanoutResolver = createTangerine(getFanoutClient(), logger);
+  return _fanoutResolver;
+}
+
+const getHost = (address) => address.slice(address.lastIndexOf('@') + 1);
+const isGroupAddress = (address) => {
+  const host = getHost(address);
+  return GROUP_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+};
+
+async function acquireFanoutLock(alias, userId) {
+  const key = `recipient_fanout_lock:${userId}`;
+  const token = `${alias._id}:${Date.now()}:${Math.random()}`;
+  // wait up to about 15 seconds for another save of this user to end
+  for (let i = 0; i < 600; i++) {
+    if (await getFanoutClient().set(key, token, 'PX', FANOUT_LOCK_TTL, 'NX')) {
+      alias.$locals.fanoutLock = { key, token };
+      return;
+    }
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+  }
+
+  throw Boom.conflict(
+    i18n.translateError('RECIPIENT_FANOUT_BUSY', alias.locale)
+  );
+}
+
+function releaseFanoutLock(alias) {
+  const lock = alias?.$locals?.fanoutLock;
+  if (!lock) return;
+  delete alias.$locals.fanoutLock;
+  getFanoutClient()
+    .eval(RELEASE_FANOUT_LOCK, 1, lock.key, lock.token)
+    .catch((err) => logger.fatal(err));
+}
+
+async function checkRecipientFanout(alias, domain, user) {
+  if (
+    !user ||
+    user.group === 'admin' ||
+    user.has_passed_kyc ||
+    user.is_enterprise ||
+    // (nor are the members of a team whose admin passed KYC)
+    (!domain.is_global &&
+      domain.members.some(
+        (member) =>
+          member.group === 'admin' &&
+          member.user &&
+          !member.user[config.userFields.isBanned] &&
+          (member.user.has_passed_kyc || member.user.is_enterprise)
+      )) ||
+    (user.created_at &&
+      Date.now() - new Date(user.created_at).getTime() >
+        FANOUT_GRACE_ACCOUNT_AGE) ||
+    !Array.isArray(alias.recipients) ||
+    !(
+      alias.isNew ||
+      alias.isModified('recipients') ||
+      alias.isModified('has_recipient_verification') ||
+      alias.isModified('user')
+    )
+  )
+    return;
+
+  // (a domain name as a recipient forwards to the same name on that domain,
+  //  so it is checked and counted like an address)
+  const isAddress = (r) => isEmail(r) || isFQDN(r);
+  const addresses = alias.recipients
+    .filter((r) => isAddress(r))
+    .map((r) => r.toLowerCase().trim());
+  if (addresses.length === 0) return;
+
+  //
+  // Only a domain whose verification record its name's DNS holds now counts
+  // as the user's own, looked up in DNS and not by its name or a stored flag
+  // (anyone can add a domain named e.g. "gmail.com" to their account, and
+  // several accounts can have a domain of one name).
+  //
+  const own = await conn.models.Domains.find({
+    'members.user': user._id,
+    is_global: { $ne: true }
+  })
+    .select('_id name')
+    .lean()
+    .exec();
+  if (!domain.is_global) own.push({ _id: domain._id, name: domain.name });
+  const names = [...new Set(own.map((d) => d.name))];
+  const resolver = alias.$locals.resolver || getFanoutResolver();
+  // (required here, since the models require helpers that require this)
+  const { findForwardingDomain } = require('#helpers/arf-recipient-block');
+  const verified = new Map();
+  const isOwnName = (name) => {
+    if (!verified.has(name))
+      verified.set(
+        name,
+        findForwardingDomain(resolver, name).then(
+          (found) =>
+            Boolean(found) &&
+            own.some((d) => String(d._id) === String(found._id)),
+          () => false
+        )
+      );
+    return verified.get(name);
+  };
+
+  // (each host is looked up once, and only when it is on a name of theirs)
+  const externalHosts = new Map();
+  const classify = async (list) => {
+    for (const address of list) {
+      const host = getHost(address);
+      if (externalHosts.has(host)) continue;
+      let isOwn = false;
+      for (const name of names) {
+        if (host !== name && !host.endsWith(`.${name}`)) continue;
+
+        if (await isOwnName(name)) {
+          isOwn = true;
+          break;
+        }
+      }
+
+      externalHosts.set(host, !isOwn);
+    }
+  };
+
+  const isExternal = (address) => externalHosts.get(getHost(address)) !== false;
+
+  await classify(addresses);
+  const external = addresses.filter((address) => isExternal(address));
+  if (external.length === 0) return;
+
+  const getKnown = async () => {
+    //
+    // recipients this account already forwards to (this alias included), where
+    // an alias that requires verification only counts its verified recipients
+    // (so turning verification on, adding recipients, and turning it off again
+    // does not let unconfirmed recipients through)
+    //
+    const [others, verified, previous] = await Promise.all([
+      alias.constructor.distinct('recipients', {
+        user: user._id,
+        _id: { $ne: alias._id },
+        has_recipient_verification: { $ne: true }
+      }),
+      alias.constructor.distinct('verified_recipients', {
+        user: user._id,
+        _id: { $ne: alias._id }
+      }),
+      alias.isNew
+        ? null
+        : alias.constructor
+            .findById(alias._id)
+            .select('recipients has_recipient_verification verified_recipients')
+            .lean()
+            .exec()
+    ]);
+    const clean = (list) => list.map((r) => String(r).toLowerCase().trim());
+    const kept = clean([...others, ...verified]);
+    return {
+      // (what the user's other aliases forward to)
+      kept,
+      known: new Set([
+        ...kept,
+        // (the alias's own recipients are new to a user it is given to)
+        ...clean(
+          (alias.isModified('user')
+            ? null
+            : previous?.has_recipient_verification
+            ? previous.verified_recipients
+            : previous?.recipients) || []
+        )
+      ])
+    };
+  };
+
+  //
+  // a save that adds no new recipient needs no lock (most do not); one that
+  // does is checked again once it holds the lock
+  //
+  let { known, kept } = await getKnown();
+  if (external.every((address) => known.has(address))) return;
+  await acquireFanoutLock(alias, user._id);
+  ({ known, kept } = await getKnown());
+  await classify(kept.filter((r) => isAddress(r)));
+  const added = external.filter((address) => !known.has(address));
+  if (added.length === 0) return;
+
+  const group = added.find((address) => isGroupAddress(address));
+  // (recipients this save removes from the alias do not count)
+  const count = new Set([
+    ...kept.filter((r) => isAddress(r) && isExternal(r)),
+    ...external
+  ]).size;
+
+  if (
+    !group &&
+    (alias.has_recipient_verification || count <= MAX_EXTERNAL_RECIPIENTS)
+  )
+    return;
+
+  releaseFanoutLock(alias);
+
+  // email admins (once per user every 30 days) without holding up the request
+  getFanoutClient()
+    .set(`recipient_fanout:${user._id}`, '1', 'PX', ms('30d'), 'NX')
+    .then((set) => {
+      if (!set) return;
+      return emailHelper({
+        template: 'alert',
+        message: {
+          to: config.alertsEmail,
+          subject: `Recipient fan-out blocked: ${user.email}`
+        },
+        locals: {
+          message: `<a href="${
+            config.urls.web
+          }/admin/users?q=${encodeURIComponent(
+            user.email
+          )}" target="_blank" rel="noopener noreferrer">${_.escape(
+            user.email
+          )}</a> tried to forward <code>${_.escape(
+            `${alias.name}@${domain.name}`
+          )}</code> to ${
+            group
+              ? `a group address (<code>${_.escape(getHost(group))}</code>)`
+              : `${count} addresses outside their own domains`
+          } and was refused.  New recipients: <code>${_.escape(
+            added.slice(0, 10).join(', ')
+          )}</code>${added.length > 10 ? ' ...' : ''}`
+        }
+      });
+    })
+    .catch((err) => logger.fatal(err));
+
+  throw Boom.badRequest(
+    group
+      ? i18n.translateError(
+          'RECIPIENT_GROUP_ADDRESS_NOT_ALLOWED',
+          alias.locale,
+          getHost(group)
+        )
+      : i18n.translateError(
+          'RECIPIENT_FANOUT_LIMIT',
+          alias.locale,
+          MAX_EXTERNAL_RECIPIENTS
+        )
+  );
+}
+
 Aliases.pre('save', async function (next) {
   const alias = this;
   try {
@@ -1018,7 +1306,7 @@ Aliases.pre('save', async function (next) {
       })
         .populate(
           'members.user',
-          `id plan ${config.userFields.isBanned} ${config.userFields.maxQuotaPerAlias} ${config.userFields.planExpiresAt} ${config.userFields.stripeSubscriptionID} ${config.userFields.paypalSubscriptionID}`
+          `id plan has_passed_kyc is_enterprise ${config.userFields.isBanned} ${config.userFields.maxQuotaPerAlias} ${config.userFields.planExpiresAt} ${config.userFields.stripeSubscriptionID} ${config.userFields.paypalSubscriptionID}`
         )
         .lean()
         .exec(),
@@ -1027,7 +1315,7 @@ Aliases.pre('save', async function (next) {
         [config.userFields.isBanned]: false
       })
         .lean()
-        .select('id plan group')
+        .select('id plan group email has_passed_kyc is_enterprise created_at')
         .exec()
     ]);
 
@@ -1363,6 +1651,10 @@ Aliases.pre('save', async function (next) {
       throw err;
     }
 
+    // limit forwarding to people outside the user's own domains
+    // (e.g. phishing fanned out to lists of Gmail or Outlook Groups addresses)
+    await checkRecipientFanout(alias, domain, user);
+
     //
     // prevent forwarding recipients that are recursive
     // if and only if the alias is enabled
@@ -1457,6 +1749,15 @@ async function updateDomainCatchallRegexBooleans(alias) {
 }
 
 Aliases.post('deleteOne', updateDomainCatchallRegexBooleans);
+// release the recipient fan-out lock (see `checkRecipientFanout`)
+Aliases.post('save', function (alias) {
+  releaseFanoutLock(alias);
+});
+Aliases.post('save', function (err, alias, next) {
+  releaseFanoutLock(alias);
+  next(err);
+});
+
 Aliases.post('save', updateDomainCatchallRegexBooleans);
 
 //

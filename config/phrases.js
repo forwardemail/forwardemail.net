@@ -743,6 +743,12 @@ module.exports = {
     'User must be a domain admin to create an alias with a reserved word (see the page on <a target="_blank" rel="noopener noreferrer" class="font-weight-bold" href="%s/reserved-email-addresses">Reserved Email Addresses</a>).',
   REACHED_MAX_ALIAS_COUNT:
     'User cannot have more than <span class="notranslate">%d</span> aliases on global domains.',
+  RECIPIENT_FANOUT_LIMIT:
+    'To protect people from unwanted mail, new accounts can forward to at most <span class="notranslate">%d</span> addresses outside their own verified domains.  Please <a class="font-weight-bold" href="/help">contact us</a> to verify your identity and remove this limit.  On a paid plan you can also turn on recipient verification for this alias, so each recipient confirms first.',
+  RECIPIENT_FANOUT_BUSY:
+    'Another change to your aliases is still being saved.  Please try again in a moment.',
+  RECIPIENT_GROUP_ADDRESS_NOT_ALLOWED:
+    'Forwarding to group addresses (<span class="notranslate">%s</span>) requires identity verification.  Please <a class="font-weight-bold" href="/help">contact us</a> to verify your identity.',
   EXCEEDED_UNIQUE_COUNT:
     'You have exceeded the maximum count of (<span class="notranslate">%s</span>) recipients per alias.  Please <a class="font-weight-bold" href="/help">contact us</a> if you wish to have this limit increased.  We review requests on a unique basis.  Please provide us with information about your forwarding purposes if possible.',
   DOMAIN_DOES_NOT_EXIST_ANYWHERE: 'Domain does not exist.',

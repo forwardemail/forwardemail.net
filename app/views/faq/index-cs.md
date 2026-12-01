@@ -6032,6 +6032,8 @@ Je to na vás!
 
 Ano, výchozí limit je 10. To NEZNAMENÁ, že můžete mít na své doméně pouze 10 aliasů. Můžete mít tolik aliasů, kolik chcete (neomezené množství). Znamená to, že můžete přeposílat jeden alias maximálně na 10 unikátních e-mailových adres. Můžete mít například `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (od 1 do 10) – a všechny e-maily na `hello@example.com` budou přeposílány na `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (od 1 do 10).
 
+Abychom chránili lidi před nevyžádanou poštou, účty mladší než 30 dní, které nedokončily ověření totožnosti, mohou přeposílat celkem nejvýše na 50 různých externích adres (pokud alias nepoužívá ověření příjemců) a nemohou přeposílat na skupinové adresy (například Google Groups nebo Outlook Groups).  Během prvního roku účtu bez ověření totožnosti lze poštu od Googlu, která nebyla odeslána na váš alias, přeposílat jen na několik adres.  <a href="/help">Kontaktujte nás</a>, abychom ověřili vaši totožnost a tyto limity odstranili.  Účty Enterprise jsou ověřeny automaticky.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

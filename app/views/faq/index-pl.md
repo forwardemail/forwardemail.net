@@ -6031,6 +6031,8 @@ To zależy od Ciebie!
 
 Tak, domyślny limit to 10. To NIE oznacza, że możesz mieć tylko 10 aliasów na swojej domenie. Możesz mieć dowolną liczbę aliasów (nieograniczoną ilość). Oznacza to, że możesz przekierować jeden alias na 10 unikalnych adresów e-mail. Możesz mieć `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (od 1 do 10) – i wszystkie e-maile wysłane na `hello@example.com` będą przekierowywane na `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (od 1 do 10).
 
+Aby chronić ludzi przed niechcianą pocztą, konta młodsze niż 30 dni, które nie ukończyły weryfikacji tożsamości, mogą przekazywać łącznie do najwyżej 50 różnych adresów zewnętrznych (chyba że alias korzysta z weryfikacji odbiorców) i nie mogą przekazywać na adresy grupowe (takie jak Google Groups lub Outlook Groups).  W pierwszym roku konta bez weryfikacji tożsamości pocztę od Google, która nie została wysłana na Twój alias, można przekazywać tylko na kilka adresów.  <a href="/help">Skontaktuj się z nami</a>, aby zweryfikować swoją tożsamość i znieść te limity.  Konta Enterprise są weryfikowane automatycznie.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

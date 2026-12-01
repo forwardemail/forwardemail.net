@@ -6031,6 +6031,8 @@ Se on sinun päätettävissäsi!
 
 Kyllä, oletusraja on 10. Tämä EI tarkoita, että voit käyttää vain 10 aliasia verkkotunnuksellasi. Voit käyttää niin monta aliasia kuin haluat (rajoittamaton määrä). Se tarkoittaa, että voit edelleenlähettää yhden aliasin vain 10 ainutlaatuiseen sähköpostiosoitteeseen. Voisit esimerkiksi käyttää `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (1-10) – ja kaikki sähköpostit osoitteeseen `hello@example.com` edelleenlähetettäisiin osoitteisiin `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (1-10).
 
+Suojellaksemme ihmisiä ei-toivotulta postilta alle 30 päivää vanhat tilit, jotka eivät ole suorittaneet henkilöllisyyden vahvistusta, voivat välittää yhteensä enintään 50 eri ulkoiseen osoitteeseen (ellei alias käytä vastaanottajien vahvistusta) eivätkä voi välittää ryhmäosoitteisiin (kuten Google Groups tai Outlook Groups).  Tilin ensimmäisen vuoden aikana ilman henkilöllisyyden vahvistusta Googlen postia, jota ei lähetetty aliaksellesi, voi välittää vain muutamaan osoitteeseen.  <a href="/help">Ota meihin yhteyttä</a> vahvistaaksesi henkilöllisyytesi ja poistaaksesi nämä rajoitukset.  Enterprise-tilit vahvistetaan automaattisesti.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

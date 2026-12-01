@@ -6032,6 +6032,8 @@ Terserah Anda!
 
 Ya, batas default adalah 10. Ini TIDAK berarti Anda hanya dapat memiliki 10 alias pada nama domain Anda. Anda dapat memiliki sebanyak mungkin alias yang Anda inginkan (jumlah tak terbatas). Ini berarti Anda hanya dapat meneruskan satu alias ke 10 alamat email unik. Anda bisa memiliki `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (dari 1-10) – dan email apa pun ke `hello@example.com` akan diteruskan ke `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (dari 1-10).
 
+Untuk melindungi orang dari email yang tidak diinginkan, akun yang berusia kurang dari 30 hari dan belum menyelesaikan verifikasi identitas hanya dapat meneruskan ke paling banyak 50 alamat eksternal yang berbeda secara keseluruhan (kecuali alias menggunakan verifikasi penerima) dan tidak dapat meneruskan ke alamat grup (seperti Google Groups atau Outlook Groups).  Selama tahun pertama akun tanpa verifikasi identitas, email dari Google yang tidak dikirim ke alias Anda hanya dapat diteruskan ke beberapa alamat saja.  Silakan <a href="/help">hubungi kami</a> untuk memverifikasi identitas Anda dan menghapus batas ini.  Akun Enterprise diverifikasi secara otomatis.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

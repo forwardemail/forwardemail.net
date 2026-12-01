@@ -6108,6 +6108,8 @@ It's up to you!
 
 Yes, the default limit is 10.  This does NOT mean that you can only have 10 aliases on your domain name.  You can have as many aliases as you want (an unlimited amount).  It means that you can only forward one alias to 10 unique email addresses.  You could have `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (from 1-10) – and any emails to `hello@example.com` would get forwarded to `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (from 1-10).
 
+To protect people from unwanted mail, accounts that are less than 30 days old and have not completed identity verification can forward to at most 50 different outside addresses in total (unless the alias uses recipient verification) and cannot forward to group addresses (such as Google Groups or Outlook Groups).  During an account's first year without identity verification, mail from Google that was not sent to your alias can be forwarded to only a few addresses.  Please <a href="/help">contact us</a> to verify your identity and remove these limits.  Enterprise accounts are verified automatically.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

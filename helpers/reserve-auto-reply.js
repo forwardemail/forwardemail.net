@@ -432,4 +432,5 @@ module.exports.isAuthenticatedSender = isAuthenticatedSender;
 module.exports.isSpfAlignedSender = isSpfAlignedSender;
 module.exports.isAddressedTo = isAddressedTo;
 module.exports.isAddressedToDomain = isAddressedToDomain;
+module.exports.getOrganizationalDomain = getOrganizationalDomain;
 module.exports.reserveAutoReplyFor = reserveAutoReplyFor;

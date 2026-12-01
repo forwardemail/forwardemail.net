@@ -6032,6 +6032,8 @@ dig example.com txt +short
 
 네, 기본 한도는 10개입니다. 이것은 도메인 이름에 별칭을 10개만 가질 수 있다는 의미가 아닙니다. 원하는 만큼 많은 별칭을 가질 수 있습니다(무제한). 이는 하나의 별칭이 10개의 고유 이메일 주소로만 전달될 수 있다는 뜻입니다. 예를 들어 `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (1~10까지) 가 있을 수 있으며, `hello@example.com`으로 오는 모든 이메일은 `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (1~10까지) 으로 전달됩니다.
 
+원치 않는 메일로부터 사람들을 보호하기 위해, 생성된 지 30일 미만이고 본인 확인을 완료하지 않은 계정은 총 최대 50개의 서로 다른 외부 주소로만 전달할 수 있으며(별칭이 수신자 확인을 사용하는 경우 제외), 그룹 주소(Google Groups 또는 Outlook Groups 등)로는 전달할 수 없습니다.  본인 확인을 하지 않은 계정의 첫 1년 동안은 별칭으로 전송되지 않은 Google 메일을 소수의 주소로만 전달할 수 있습니다.  본인 확인을 하고 이 제한을 해제하려면 <a href="/help">문의해 주세요</a>.  Enterprise 계정은 자동으로 확인됩니다.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

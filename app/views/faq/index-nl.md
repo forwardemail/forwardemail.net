@@ -6032,6 +6032,8 @@ Het is aan jou!
 
 Ja, de standaardlimiet is 10. Dit betekent NIET dat je slechts 10 aliassen op je domeinnaam kunt hebben. Je kunt zoveel aliassen hebben als je wilt (een onbeperkt aantal). Het betekent dat je slechts één alias kunt doorsturen naar 10 unieke e-mailadressen. Je zou `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (van 1-10) kunnen hebben – en alle e-mails naar `hello@example.com` worden doorgestuurd naar `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (van 1-10).
 
+Om mensen te beschermen tegen ongewenste post kunnen accounts die minder dan 30 dagen oud zijn en de identiteitsverificatie niet hebben voltooid in totaal naar maximaal 50 verschillende externe adressen doorsturen (tenzij de alias ontvangerverificatie gebruikt) en niet doorsturen naar groepsadressen (zoals Google Groups of Outlook Groups).  In het eerste jaar van een account zonder identiteitsverificatie kan e-mail van Google die niet naar uw alias is verzonden slechts naar enkele adressen worden doorgestuurd.  <a href="/help">Neem contact met ons op</a> om uw identiteit te verifiëren en deze limieten op te heffen.  Enterprise-accounts worden automatisch geverifieerd.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

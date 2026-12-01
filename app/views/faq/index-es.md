@@ -6033,6 +6033,8 @@ O, podría especificarlos en dos líneas separadas, como esta:
 
 Sí, el límite predeterminado es 10. Esto NO significa que solo puedas tener 10 alias en tu nombre de dominio. Puedes tener tantos alias como quieras (una cantidad ilimitada). Significa que solo puedes reenviar un alias a 10 direcciones de correo electrónico únicas. Podrías tener `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (del 1 al 10) – y cualquier correo enviado a `hello@example.com` se reenviaría a `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (del 1 al 10).
 
+Para proteger a las personas del correo no deseado, las cuentas con menos de 30 días de antigüedad que no han completado la verificación de identidad pueden reenviar como máximo a 50 direcciones externas distintas en total (salvo que el alias use la verificación de destinatarios) y no pueden reenviar a direcciones de grupo (como Google Groups u Outlook Groups).  Durante el primer año de una cuenta sin verificación de identidad, el correo de Google que no se envió a su alias solo puede reenviarse a unas pocas direcciones.  <a href="/help">Contáctenos</a> para verificar su identidad y eliminar estos límites.  Las cuentas Enterprise se verifican automáticamente.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

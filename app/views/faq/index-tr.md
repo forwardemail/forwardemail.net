@@ -6032,6 +6032,8 @@ Karar sizin!
 
 Evet, varsayılan sınır 10'dur. Bu, alan adınızda yalnızca 10 takma adınız olabileceği anlamına gelmez. İstediğiniz kadar takma ada sahip olabilirsiniz (sınırsız sayıda). Bu, bir takma adın yalnızca 10 benzersiz e-posta adresine yönlendirilebileceği anlamına gelir. Örneğin `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (1-10 arası) olabilir – ve `hello@example.com` adresine gelen tüm e-postalar `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (1-10 arası) adreslerine iletilir.
 
+İnsanları istenmeyen postalardan korumak için, 30 günden yeni olan ve kimlik doğrulamasını tamamlamamış hesaplar toplamda en fazla 50 farklı harici adrese yönlendirme yapabilir (takma ad alıcı doğrulaması kullanmıyorsa) ve grup adreslerine (Google Groups veya Outlook Groups gibi) yönlendirme yapamaz.  Kimlik doğrulaması olmayan bir hesabın ilk yılında, takma adınıza gönderilmemiş Google postaları yalnızca birkaç adrese yönlendirilebilir.  Kimliğinizi doğrulamak ve bu sınırları kaldırmak için lütfen <a href="/help">bizimle iletişime geçin</a>.  Enterprise hesapları otomatik olarak doğrulanır.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

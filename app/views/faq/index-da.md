@@ -6033,6 +6033,8 @@ Det er op til dig!
 
 Ja, standardgrænsen er 10. Dette betyder IKKE, at du kun kan have 10 aliaser på dit domænenavn. Du kan have så mange aliaser, som du vil (et ubegrænset antal). Det betyder, at du kun kan videresende ét alias til 10 unikke e-mailadresser. Du kunne have `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (fra 1-10) – og alle e-mails til `hello@example.com` ville blive videresendt til `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (fra 1-10).
 
+For at beskytte folk mod uønsket post kan konti, der er under 30 dage gamle og ikke har gennemført identitetsbekræftelse, højst videresende til 50 forskellige eksterne adresser i alt (medmindre aliaset bruger modtagerbekræftelse) og ikke videresende til gruppeadresser (såsom Google Groups eller Outlook Groups).  I en kontos første år uden identitetsbekræftelse kan post fra Google, der ikke blev sendt til dit alias, kun videresendes til få adresser.  <a href="/help">Kontakt os</a> for at bekræfte din identitet og fjerne disse grænser.  Enterprise-konti bekræftes automatisk.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

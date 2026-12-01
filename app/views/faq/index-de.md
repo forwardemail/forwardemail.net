@@ -6032,6 +6032,8 @@ Es liegt an dir!
 
 Ja, das Standardlimit beträgt 10. Das bedeutet NICHT, dass du nur 10 Aliase auf deinem Domainnamen haben kannst. Du kannst so viele Aliase haben, wie du möchtest (eine unbegrenzte Anzahl). Es bedeutet, dass du nur einen Alias an 10 eindeutige E-Mail-Adressen weiterleiten kannst. Du könntest `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (von 1-10) haben – und alle E-Mails an `hello@example.com` würden an `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (von 1-10) weitergeleitet werden.
 
+Um Menschen vor unerwünschter Post zu schützen, können Konten, die weniger als 30 Tage alt sind und die Identitätsprüfung nicht abgeschlossen haben, insgesamt an höchstens 50 verschiedene externe Adressen weiterleiten (sofern der Alias keine Empfängerverifizierung verwendet) und nicht an Gruppenadressen (wie Google Groups oder Outlook Groups) weiterleiten.  Im ersten Jahr eines Kontos ohne Identitätsprüfung können E-Mails von Google, die nicht an Ihren Alias gesendet wurden, nur an wenige Adressen weitergeleitet werden.  Bitte <a href="/help">kontaktieren Sie uns</a>, um Ihre Identität zu bestätigen und diese Limits aufzuheben.  Enterprise-Konten werden automatisch verifiziert.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

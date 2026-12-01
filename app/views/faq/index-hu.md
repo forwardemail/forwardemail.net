@@ -6032,6 +6032,8 @@ Rajtad múlik!
 
 Igen, az alapértelmezett korlát 10. Ez NEM azt jelenti, hogy csak 10 aliasod lehet a domain neveden. Annyi aliasod lehet, amennyit csak szeretnél (korlátlan mennyiség). Ez azt jelenti, hogy egy alias csak 10 egyedi email címre továbbítható. Lehet például `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (1-től 10-ig) – és a `hello@example.com`-ra érkező emailek továbbításra kerülnek a `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (1-től 10-ig) címekre.
 
+Az emberek kéretlen levelektől való védelme érdekében a 30 napnál fiatalabb, személyazonosság-ellenőrzést el nem végző fiókok összesen legfeljebb 50 különböző külső címre továbbíthatnak (kivéve, ha az alias címzett-ellenőrzést használ), és nem továbbíthatnak csoportcímekre (például Google Groups vagy Outlook Groups).  A fiók első évében személyazonosság-ellenőrzés nélkül a Google-től érkező, nem az aliasára küldött levelek csak néhány címre továbbíthatók.  Kérjük, <a href="/help">lépjen kapcsolatba velünk</a> személyazonossága ellenőrzéséhez és a korlátok feloldásához.  Az Enterprise-fiókok ellenőrzése automatikus.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

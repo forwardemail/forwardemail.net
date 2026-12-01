@@ -6032,6 +6032,8 @@ Det är upp till dig!
 
 Ja, standardgränsen är 10. Detta betyder INTE att du bara kan ha 10 alias på ditt domännamn. Du kan ha så många alias du vill (ett obegränsat antal). Det betyder att du bara kan vidarebefordra ett alias till 10 unika e-postadresser. Du kan ha `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (från 1-10) – och alla e-postmeddelanden till `hello@example.com` skulle vidarebefordras till `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (från 1-10).
 
+För att skydda människor mot oönskad post kan konton som är yngre än 30 dagar och inte har slutfört identitetsverifiering vidarebefordra till högst 50 olika externa adresser totalt (om inte aliaset använder mottagarverifiering) och inte vidarebefordra till gruppadresser (såsom Google Groups eller Outlook Groups).  Under ett kontos första år utan identitetsverifiering kan e-post från Google som inte skickades till ditt alias bara vidarebefordras till ett fåtal adresser.  <a href="/help">Kontakta oss</a> för att verifiera din identitet och ta bort dessa gränser.  Enterprise-konton verifieras automatiskt.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

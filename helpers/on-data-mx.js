@@ -72,6 +72,7 @@ const {
   spendSrsReverse
 } = require('#helpers/srs-reverse');
 const readLimitedBody = require('#helpers/read-limited-body');
+const refuseGoogleReplay = require('#helpers/refuse-google-replay');
 const hasFingerprintExpired = require('#helpers/has-fingerprint-expired');
 const i18n = require('#helpers/i18n');
 const isAllowlisted = require('#helpers/is-allowlisted');
@@ -3371,6 +3372,14 @@ async function onDataMX(session, headers, body) {
             : 550
       }
     );
+  }
+
+  // refuse forwarding of replayed Google mail (see `helpers/refuse-google-replay`)
+  // (an error of ours here, e.g. Redis or MongoDB, never holds up mail)
+  try {
+    await refuseGoogleReplay.call(this, session, headers, data);
+  } catch (err) {
+    logger.fatal(err, { session });
   }
 
   // return early if necessary (e.g. all recipients were silent banned)

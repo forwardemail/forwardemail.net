@@ -1075,10 +1075,12 @@ Users.pre('save', async function (next) {
   // expiry (payment reminders, past due notices, paid features) treats it
   // as unpaid.  It is also not rate limited, and the date its plan started
   // stays what it was (e.g. when a late webhook of a payment from before
-  // would move it).
+  // would move it).  An admin set it up under a signed agreement, so it has
+  // passed KYC.
   //
   if (user.is_enterprise) {
     user.plan = 'team';
+    user.has_passed_kyc = true;
     if (!user.isNew) user.unmarkModified(config.userFields.planSetAt);
     user[config.userFields.isRateLimitWhitelisted] = true;
     user[config.userFields.hasVerifiedEmail] = true;

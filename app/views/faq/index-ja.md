@@ -6033,6 +6033,8 @@ dig example.com txt +short
 
 はい、デフォルトの制限は10です。これは、ドメイン名にエイリアスを10個しか持てないという意味ではありません。エイリアスは無制限に作成可能です。つまり、1つのエイリアスから転送できるユニークなメールアドレスは10個までということです。例えば、`hello:user+1@gmail.com`、`hello:user+2@gmail.com`、`hello:user+3@gmail.com`、…（1から10まで）と設定し、`hello@example.com`宛のメールは`user+1@gmail.com`、`user+2@gmail.com`、`user+3@gmail.com`、…（1から10まで）に転送されます。
 
+迷惑メールから人々を守るため、作成から30日未満で本人確認を完了していないアカウントは、合計で最大50件の異なる外部アドレスにのみ転送でき（エイリアスが受信者確認を使用している場合を除く）、グループアドレス（Google Groups や Outlook Groups など）には転送できません。  本人確認を行っていないアカウントの最初の1年間は、エイリアス宛てに送信されていない Google からのメールは少数のアドレスにのみ転送できます。  本人確認を行ってこれらの制限を解除するには、<a href="/help">お問い合わせ</a>ください。  Enterprise アカウントは自動的に確認済みとなります。
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

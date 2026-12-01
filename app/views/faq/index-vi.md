@@ -6031,6 +6031,8 @@ Tùy bạn quyết định!
 
 Có, giới hạn mặc định là 10. Điều này KHÔNG có nghĩa là bạn chỉ có thể có 10 bí danh trên tên miền của mình. Bạn có thể có bao nhiêu bí danh tùy thích (không giới hạn). Nó có nghĩa là bạn chỉ có thể chuyển tiếp một bí danh đến 10 địa chỉ email duy nhất. Bạn có thể có `hello:user+1@gmail.com`, `hello:user+2@gmail.com`, `hello:user+3@gmail.com`, … (từ 1-10) – và bất kỳ email nào gửi đến `hello@example.com` sẽ được chuyển tiếp đến `user+1@gmail.com`, `user+2@gmail.com`, `user+3@gmail.com`, … (từ 1-10).
 
+Để bảo vệ mọi người khỏi thư không mong muốn, các tài khoản chưa đầy 30 ngày tuổi và chưa hoàn tất xác minh danh tính chỉ có thể chuyển tiếp đến tối đa 50 địa chỉ bên ngoài khác nhau tổng cộng (trừ khi bí danh sử dụng xác minh người nhận) và không thể chuyển tiếp đến địa chỉ nhóm (như Google Groups hoặc Outlook Groups).  Trong năm đầu tiên của tài khoản chưa xác minh danh tính, thư từ Google không được gửi đến bí danh của bạn chỉ có thể được chuyển tiếp đến một vài địa chỉ.  Vui lòng <a href="/help">liên hệ với chúng tôi</a> để xác minh danh tính và gỡ bỏ các giới hạn này.  Tài khoản Enterprise được xác minh tự động.
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">

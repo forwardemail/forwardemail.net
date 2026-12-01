@@ -6029,6 +6029,8 @@ dig example.com txt +short
 
 是的，默认限制是10个。这并不意味着你的域名只能有10个别名。你可以拥有任意数量的别名（无限制）。这意味着你只能将一个别名转发到10个唯一的电子邮件地址。你可以有 `hello:user+1@gmail.com`、`hello:user+2@gmail.com`、`hello:user+3@gmail.com`，……（从1到10）——任何发送到 `hello@example.com` 的邮件都会被转发到 `user+1@gmail.com`、`user+2@gmail.com`、`user+3@gmail.com`，……（从1到10）。
 
+为保护人们免受垃圾邮件的侵扰，注册不满 30 天且未完成身份验证的账户，总共最多只能转发到 50 个不同的外部地址（除非别名使用收件人验证），并且不能转发到群组地址（例如 Google Groups 或 Outlook Groups）。  在未完成身份验证的账户注册后的第一年内，不是发送到您别名的 Google 邮件只能转发到少数几个地址。  请<a href="/help">联系我们</a>以验证您的身份并解除这些限制。  Enterprise 账户会自动通过验证。
+
 <div class="alert my-3 alert-primary">
   <i class="fa fa-info-circle font-weight-bold"></i>
   <strong class="font-weight-bold">
