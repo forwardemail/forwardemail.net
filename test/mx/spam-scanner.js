@@ -276,6 +276,7 @@ test('spam is logged and still forwarded, with X-Spam-Scanner headers in place o
     // (headers a sender adds to pass off a verdict of its own)
     'X-Spam-Scanner-Flag: NO',
     'X-Spam-Scanner-Score: -100',
+    'X-Spam-Scanner-Website: https://spamscanner.example',
     `To: bob@${domain.name}`,
     'From: "PayPal" <sender@test.com>',
     'Subject: Your account is suspended',
@@ -290,6 +291,9 @@ test('spam is logged and still forwarded, with X-Spam-Scanner headers in place o
   const [raw] = received;
   t.deepEqual(headerValues(raw, 'X-Spam-Scanner-Version'), [
     spamScanner.getVersion()
+  ]);
+  t.deepEqual(headerValues(raw, 'X-Spam-Scanner-Website'), [
+    'https://spamscanner.net'
   ]);
   t.deepEqual(headerValues(raw, 'X-Spam-Scanner-Flag'), ['YES']);
   const [score] = headerValues(raw, 'X-Spam-Scanner-Score');
@@ -656,14 +660,19 @@ test('only SPAM_SCANNER_MX_PERCENT of inbound mail is scanned, picked at random,
   t.is(stats.length, 1);
 });
 
-test('mail only to our abuse address is not scanned, and forged headers still go; mail to our other addresses is', async (t) => {
-  const lines = captureSpamScannerLog(t);
+test('a report to our abuse address alone is scanned with the messages attached to it, and gets only our own headers', async (t) => {
+  withColdStartTime(t);
+  captureSpamScannerLog(t);
   const { domain, forwardDomain, received, send, user } = await setup(t);
   // (the alias's domain as ours, WEB_HOST, with its abuse address)
   const { webHost } = config;
+  const { monitorOnly } = config.spamScanner;
   config.webHost = domain.name.toUpperCase();
+  // (out of monitor mode, where the standard headers are added too)
+  config.spamScanner.monitorOnly = false;
   t.teardown(() => {
     config.webHost = webHost;
+    config.spamScanner.monitorOnly = monitorOnly;
   });
   const abuse = `${config.abuseEmail.split('@')[0]}@${domain.name}`;
   await t.context.aliasFactory
@@ -674,43 +683,66 @@ test('mail only to our abuse address is not scanned, and forged headers still go
       recipients: [`abuse@${forwardDomain}`]
     })
     .create();
-  let scans = 0;
-  const { scan } = spamScanner;
-  spamScanner.scan = (...args) => {
-    scans++;
-    return scan.apply(spamScanner, args);
-  };
 
-  t.teardown(() => {
-    spamScanner.scan = scan;
-  });
-
-  const message = (to) => [
-    'X-Spam-Scanner-Flag: NO',
-    `To: ${to}`,
-    'From: "PayPal" <sender@test.com>',
-    'Subject: Your account is suspended',
-    `Message-ID: <${randomUUID()}@test.com>`,
-    'Date: Sun, 11 Oct 2026 10:00:00 +0000',
-    'Content-Type: text/html; charset=utf-8',
-    '',
-    '<p>Dear customer, verify your account now: <a href="http://paypa1-secure.example/login">https://www.paypal.com/signin</a></p>'
-  ];
-
-  // (to another address of ours, from anyone else: scanned, with headers)
-  await send(message(`bob@${domain.name}`));
-  await pWaitFor(() => received.length === 1, { timeout: ms('20s') });
-  t.is(scans, 1);
-  t.is(headerValues(received[0], 'X-Spam-Scanner-Version').length, 1);
-  const logged = lines.length;
-
-  // (to our abuse address alone: not scanned, and the forged header removed)
-  await send(message(abuse), abuse);
-  await pWaitFor(() => received.length === 2, { timeout: ms('20s') });
-  t.is(scans, 1);
-  t.deepEqual(headerValues(received[1], 'X-Spam-Scanner-Flag'), []);
-  t.deepEqual(headerValues(received[1], 'X-Spam-Scanner-Version'), []);
-  t.is(lines.length, logged);
+  // (a program in the message a person attached to their report)
+  const program = Buffer.concat([
+    Buffer.from('MZ'),
+    Buffer.alloc(200, 0x90)
+  ]).toString('base64');
+  await send(
+    [
+      'X-Spam-Scanner-Flag: NO',
+      `To: ${abuse}`,
+      'From: someone@test.com',
+      'Subject: Malware from your network',
+      `Message-ID: <${randomUUID()}@test.com>`,
+      'Date: Sun, 11 Oct 2026 10:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="report"',
+      '',
+      '--report',
+      'Content-Type: text/plain; charset=us-ascii',
+      '',
+      'Please look at the attached message.',
+      '--report',
+      'Content-Type: message/rfc822',
+      'Content-Disposition: attachment; filename="report.eml"',
+      '',
+      'From: billing@sendertest.net',
+      'To: someone@test.com',
+      'Subject: Invoice',
+      `Message-ID: <${randomUUID()}@sendertest.net>`,
+      'Date: Sun, 11 Oct 2026 09:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="invoice"',
+      '',
+      '--invoice',
+      'Content-Type: text/plain; charset=us-ascii',
+      '',
+      'Your invoice is attached.',
+      '--invoice',
+      'Content-Type: application/octet-stream',
+      'Content-Disposition: attachment; filename="invoice.exe"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      program,
+      '--invoice--',
+      '--report--',
+      ''
+    ],
+    abuse
+  );
+  await pWaitFor(() => received.length === 1, { timeout: ms('30s') });
+  // (delivered, with what was found in the message attached, in place of the
+  //  sender's header)
+  t.deepEqual(headerValues(received[0], 'X-Spam-Scanner-Flag'), ['YES']);
+  t.regex(
+    headerValues(received[0], 'X-Spam-Scanner-Status')[0],
+    /EXECUTABLE_ATTACHMENT/
+  );
+  // (and not the standard headers, which would file it as spam)
+  t.deepEqual(headerValues(received[0], 'X-Spam-Flag'), []);
+  t.deepEqual(headerValues(received[0], 'X-Spam-Status'), []);
 });
 
 test('a webhook gets the X-Spam-Scanner headers in place of the sender’s', async (t) => {

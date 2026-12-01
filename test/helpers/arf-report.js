@@ -29,8 +29,8 @@ const {
   RELEASE,
   getReporter,
   isOurSender,
-  isReportType,
-  isToAbuseOnly
+  isToAbuseOnly,
+  learnRejected
 } = require('#helpers/arf-report');
 const {
   learnSpam,
@@ -94,7 +94,7 @@ function session(
   };
 }
 
-test('reads reports only from a feedback loop address at a truth source that passed DMARC', (t) => {
+test('reads reports only from a feedback loop address listed that passed DMARC, at a truth source or not', (t) => {
   withReporters(t, [
     `feedback@arf.${TRUTH_SOURCE}`,
     `@fbl.${TRUTH_SOURCE}`,
@@ -143,11 +143,22 @@ test('reads reports only from a feedback loop address at a truth source that pas
     }),
     null
   );
-  // (a feedback loop that is no truth source)
+  // (a feedback loop that is no truth source, e.g. a report service's; not
+  //  another address of its domain)
   t.is(
     getReporter(
       session(
         'feedback@arf.not-a-truth-source.net',
+        'pass',
+        'not-a-truth-source.net'
+      )
+    ),
+    'not-a-truth-source.net'
+  );
+  t.is(
+    getReporter(
+      session(
+        'someone@arf.not-a-truth-source.net',
         'pass',
         'not-a-truth-source.net'
       )
@@ -175,26 +186,7 @@ test('trusts only our own servers’ X-Forward-Email-Sender', (t) => {
   t.false(isOurSender(null));
 });
 
-test('knows an ARF report by its content type, and the abuse address alone', (t) => {
-  const headers = (value) => ({ getFirst: () => value });
-  t.true(
-    isReportType(
-      headers('multipart/report; report-type=feedback-report; boundary="b"')
-    )
-  );
-  t.true(
-    isReportType(
-      headers('Multipart/Report; boundary="b"; Report-Type="feedback-report"')
-    )
-  );
-  t.false(
-    isReportType(
-      headers('multipart/report; report-type=delivery-status; boundary="b"')
-    )
-  );
-  t.false(isReportType(headers('multipart/mixed; boundary="b"')));
-  t.false(isReportType(headers(undefined)));
-
+test('knows the abuse address alone', (t) => {
   const rcpt = (...addresses) => ({
     envelope: { rcptTo: addresses.map((address) => ({ address })) }
   });
@@ -450,6 +442,160 @@ test.serial(
         ([field, count]) => field === 'n' || count === '1'
       )
     );
+  }
+);
+
+// a report as Abusix's feedback loop sends one: a message that is not
+// multipart/report, with its text and page, and the X-ARF report, the
+// feedback report and the header of the message reported as files
+function nestedReportOf(header, feedbackType = 'abuse') {
+  return [
+    'From: Feedback Service <reports@fbl.example.net>',
+    `To: ${config.abuseEmail}`,
+    'Subject: Spam trap report',
+    `Message-ID: <${randomUUID()}@fbl.example.net>`,
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="outer"',
+    '',
+    '--outer',
+    'Content-Type: multipart/alternative; boundary="inner"',
+    '',
+    '--inner',
+    'Content-Type: text/plain; charset=utf-8',
+    '',
+    'This message was received at a spam trap.',
+    '--inner',
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: quoted-printable',
+    '',
+    '<p>This message was received at a spam trap.</p>=',
+    '',
+    '--inner--',
+    '--outer',
+    'Content-Type: application/json; name="xarf.json"',
+    'Content-Disposition: attachment; filename="xarf.json"',
+    '',
+    '{"Version":"4","Report":{"ReportClass":"Activity","ReportType":"Spam"}}',
+    '--outer',
+    'Content-Type: text/plain; name="feedback-report.txt"',
+    'Content-Disposition: attachment; filename="feedback-report.txt"',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(
+      `Feedback-Type: ${feedbackType}\r\nUser-Agent: Feedback/1.0\r\nVersion: 1\r\nOriginal-Rcpt-To: <trap@example.org>\r\n`
+    ).toString('base64'),
+    '--outer',
+    'Content-Type: text/plain; name="original-headers.txt"',
+    'Content-Disposition: attachment; filename="original-headers.txt"',
+    '',
+    header,
+    '--outer--',
+    ''
+  ].join('\r\n');
+}
+
+test.serial(
+  'reads a feedback loop’s report that is not multipart/report, from its parts in any layout',
+  async (t) => {
+    const header = [
+      'From: news@sender.example.net',
+      'To: trap@example.org',
+      `Message-ID: ${COPY}`,
+      'CFBL-Feedback-ID: 0123456789abcdef01234567:0123456789abcdef0123456789abcdef',
+      ''
+    ].join('\r\n');
+    const analysis = await spamScanner.analyzeArf(
+      Buffer.from(nestedReportOf(header)),
+      { learn: true }
+    );
+    t.truthy(analysis);
+    t.is(analysis.feedbackType, 'abuse');
+    t.deepEqual(analysis.originalRcptTo, ['trap@example.org']);
+    t.true(analysis.hasOriginal);
+    // (a header alone: nothing to learn)
+    t.false(analysis.hasBody);
+    t.is(analysis.features, null);
+    t.deepEqual(analysis.fields['message-id'], [COPY]);
+    t.deepEqual(analysis.fields['cfbl-feedback-id'], [
+      '0123456789abcdef01234567:0123456789abcdef0123456789abcdef'
+    ]);
+    // (its type as the report gives it, which is read only for abuse, fraud
+    //  and viruses)
+    const other = await spamScanner.analyzeArf(
+      Buffer.from(nestedReportOf(header, 'auth-failure'))
+    );
+    t.is(other.feedbackType, 'auth-failure');
+    // (and a message with no feedback report in it is none)
+    t.is(
+      await spamScanner.analyzeArf(
+        Buffer.from(nestedReportOf(header).replaceAll('feedback-report', 'x'))
+      ),
+      null
+    );
+    // (nor one with a feedback report only after its closing delimiter,
+    //  which is no part of it)
+    t.is(
+      await spamScanner.analyzeArf(
+        Buffer.from(
+          nestedReportOf(header).replaceAll('feedback-report', 'x') +
+            '\r\nContent-Type: message/feedback-report\r\n\r\nFeedback-Type: abuse\r\n'
+        )
+      ),
+      null
+    );
+  }
+);
+
+test.serial(
+  'learns a message a truth source rejected as spam, once, by its recipient and sender’s account',
+  async (t) => {
+    const { client } = t.context;
+    const raw = Buffer.from(gibberish());
+    const email = {
+      _id: 'email-id',
+      user: 'user-id',
+      messageId: `${randomUUID()}@test.com`
+    };
+    const before = Number((await client.get(VERSION_KEY)) || 0);
+    t.true(
+      await learnRejected(client, { raw, email, recipient: 'bob@example.org' })
+    );
+    t.is(Number(await client.get(VERSION_KEY)), before + 1);
+    // (once, however often it is rejected)
+    t.false(
+      await learnRejected(client, {
+        raw,
+        email,
+        recipient: 'carol@example.org'
+      })
+    );
+    // (not without learning, a recipient or a sender)
+    const { learn } = config.arf;
+    config.arf.learn = false;
+    t.teardown(() => {
+      config.arf.learn = learn;
+    });
+    const fresh = {
+      ...email,
+      messageId: `${randomUUID()}@test.com`
+    };
+    t.false(
+      await learnRejected(client, {
+        raw: Buffer.from(gibberish()),
+        email: fresh,
+        recipient: 'bob@example.org'
+      })
+    );
+    config.arf.learn = learn;
+    t.false(await learnRejected(client, { raw, email: fresh, recipient: '' }));
+    t.false(
+      await learnRejected(client, {
+        raw,
+        email: { ...fresh, user: undefined },
+        recipient: 'bob@example.org'
+      })
+    );
+    t.is(Number(await client.get(VERSION_KEY)), before + 1);
   }
 );
 

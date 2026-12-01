@@ -886,6 +886,23 @@ async function imap(alias, headers, session, body, _spamScan) {
       })
     );
 
+    //
+    // X-Forward-Email-Report, made for this mailbox, so its owner can report
+    // the message as spam from it (see `handleUserReport` in
+    // `helpers/arf-report.js`); not on a message too large to be reported
+    //
+    if (config.arf.learn && body.length <= config.arf.maxSize) {
+      const field = arfRecipientBlock.createHeader({
+        recipient: alias.address,
+        destination: alias.address,
+        sender: arfRecipientBlock.getAuthenticatedSender(session),
+        messageId: headers.getFirst('message-id'),
+        body,
+        ours: session.resolvedRootClientHostname === env.WEB_HOST
+      });
+      if (field) headers.add(arfRecipientBlock.HEADER, field);
+    }
+
     const unsealed = Buffer.concat([headers.build(), body]);
     const sealHeaders = await seal(unsealed, session);
 
@@ -3282,6 +3299,18 @@ async function onDataMX(session, headers, body) {
     if (spamScanning) spamScanner.countSkipped('received', 'over_mx_wait');
     spamScan = null;
   }
+
+  // (a report to our abuse address alone, which carries the spam it reports,
+  //  gets only the X-Spam-Scanner-* headers, which say what was found in it
+  //  and the messages attached to it: not the standard ones, which would
+  //  have the abuse team's mailbox file it as spam)
+  if (
+    spamScan &&
+    session.envelope.rcptTo.every((rcpt) =>
+      spamScanner.isAbuseAddress(rcpt?.address)
+    )
+  )
+    spamScan = { ...spamScan, standardHeaders: [] };
 
   spamScanner.addHeaders(headers, spamScan);
   // (as do the headers webhooks and logs get)

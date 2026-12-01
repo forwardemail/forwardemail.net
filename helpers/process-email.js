@@ -59,7 +59,7 @@ const spamScanner = require('./spam-scanner');
 const { isPrivateHostResolved } = require('./is-private-host');
 const { isTemporaryDnsError } = require('./is-retryable-error');
 const sendEmail = require('./send-email');
-const { addFeedbackFields } = require('./arf-report');
+const { addFeedbackFields, learnRejected } = require('./arf-report');
 const { getOurSignatureData } = require('./sign-message');
 const updateHeaders = require('./update-headers');
 const { encoder } = require('./encoder-decoder');
@@ -1580,7 +1580,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
                   },
                   group: 'admin'
                 });
-                if (!isInternal)
+                if (!isInternal) {
                   await recordSmtpReputationReport({
                     Users,
                     client,
@@ -1591,6 +1591,17 @@ async function processEmail({ email, port = 25, resolver, client }) {
                     truthSource: err.truthSource,
                     category: err.bounceInfo.category
                   });
+                  // (and a message rejected as spam is learned by every
+                  //  server's classifier, as a feedback loop's report of it
+                  //  is, see `learnRejected`)
+                  //  (not waited for, so sending goes on meanwhile)
+                  if (err.bounceInfo.category === 'spam')
+                    learnRejected(client, {
+                      raw: unsigned,
+                      email,
+                      recipient: to
+                    }).catch((err) => logger.fatal(err, { email: email.id }));
+                }
               } catch (_err) {
                 logger.fatal(_err, { ...meta, ignore_hook: true });
               }

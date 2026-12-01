@@ -25,6 +25,8 @@ const ip = require('ip');
 const ms = require('ms');
 const mxConnect = require('@forwardemail/mx-connect');
 const nodemailer = require('nodemailer');
+const MailComposer = require('nodemailer/lib/mail-composer');
+const { ImapFlow } = require('imapflow');
 const pWaitFor = require('p-wait-for');
 const pify = require('pify');
 const arf = require('spamscanner/arf');
@@ -37,6 +39,7 @@ const utils = require('../utils');
 
 const MX = require('../../mx-server');
 const SQLite = require('../../sqlite-server');
+const IMAP = require('../../imap-server');
 
 const Domains = require('#models/domains');
 const { Aliases, Emails, Users } = require('#models');
@@ -110,7 +113,7 @@ test.beforeEach(async (t) => {
 
 test.afterEach.always(async (t) => {
   await spamScanner.reset();
-  for (const key of ['mx', 'target']) {
+  for (const key of ['mx', 'target', 'imap']) {
     if (!t.context[key]) continue;
     try {
       await t.context[key].close();
@@ -223,7 +226,7 @@ async function setup(t) {
   map.set(`mx:${forwardDomain}`, mxRecord(forwardDomain));
   txt(domain.name, [`${config.paidPrefix}${domain.verification_record}`]);
   // (the feedback loops' mail passes SPF, aligned with their From domain,
-  //  and so DMARC; and `arf.otherprovider.net` passes too, but is no truth
+  //  and so DMARC; and `arf.otherprovider.net` passes too, and is no truth
   //  source; and so does a sender of mail we forward, `sendertest.net`)
   for (const name of [FBL_DOMAIN, 'arf.otherprovider.net', 'sendertest.net']) {
     txt(name, [`v=spf1 ip4:${IP_ADDRESS} -all`]);
@@ -445,6 +448,78 @@ test.serial(
   }
 );
 
+test.serial(
+  'a report from a feedback loop listed that is no truth source, as a report service is, counts too',
+  async (t) => {
+    const setupResult = await setup(t);
+    const { received, send, sender, email } = setupResult;
+    await send(
+      report(setupResult, { from: 'feedback@arf.otherprovider.net' }),
+      { from: 'fbl@arf.otherprovider.net' }
+    );
+    const reports = await getReports(sender);
+    t.is(reports.length, 1);
+    t.is(reports[0].truth_source, 'otherprovider.net');
+    t.is(reports[0].email.toString(), email._id.toString());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    t.is(received.length, 0);
+  }
+);
+
+test.serial(
+  'a report in another layout than multipart/report, as Abusix sends one, counts against the sender and is not delivered',
+  async (t) => {
+    const setupResult = await setup(t);
+    const { received, send, sender, email } = setupResult;
+    // (the header of the message reported, as a file)
+    const header = original(setupResult).split('\r\n\r\n')[0];
+    const raw = [
+      `From: Feedback Service <${FBL_ADDRESS}>`,
+      `To: ${config.abuseEmail}`,
+      'Subject: Spam trap report',
+      `Message-ID: <${randomUUID()}@${FBL_DOMAIN}>`,
+      'Date: Mon, 19 Oct 2026 11:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="outer"',
+      '',
+      '--outer',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<p>This message was received at a spam trap.</p>',
+      '--outer',
+      'Content-Type: application/json; name="xarf.json"',
+      'Content-Disposition: attachment; filename="xarf.json"',
+      '',
+      '{"Version":"4"}',
+      '--outer',
+      'Content-Type: text/plain; name="feedback-report.txt"',
+      'Content-Disposition: attachment; filename="feedback-report.txt"',
+      '',
+      'Feedback-Type: abuse',
+      'User-Agent: Feedback/1.0',
+      'Version: 1',
+      '--outer',
+      'Content-Type: text/plain; name="original-headers.txt"',
+      'Content-Disposition: attachment; filename="original-headers.txt"',
+      '',
+      header,
+      '',
+      '--outer--',
+      ''
+    ].join('\r\n');
+    await send(raw, { from: `fbl@${FBL_DOMAIN}` });
+    const reports = await getReports(sender);
+    t.is(reports.length, 1);
+    t.is(reports[0].email.toString(), email._id.toString());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1000);
+    });
+    t.is(received.length, 0);
+  }
+);
+
 // a report that has nothing of the message but its CFBL-Feedback-ID field,
 // as a mailbox provider may send one (RFC 9477 Section 8.2)
 function feedbackIdReport(value) {
@@ -571,11 +646,10 @@ test.serial(
     await send(report(setupResult, { from: `someone@${FBL_DOMAIN}` }), {
       from: `fbl@${FBL_DOMAIN}`
     });
-    // (from a feedback loop that is no truth source)
-    await send(
-      report(setupResult, { from: 'feedback@arf.otherprovider.net' }),
-      { from: 'fbl@arf.otherprovider.net' }
-    );
+    // (from another address of a feedback loop's domain, signed by it)
+    await send(report(setupResult, { from: 'someone@arf.otherprovider.net' }), {
+      from: 'fbl@arf.otherprovider.net'
+    });
     // (to someone else as well)
     await send(report(setupResult), {
       from: `fbl@${FBL_DOMAIN}`,
@@ -1212,5 +1286,231 @@ test.serial(
     }
 
     await client.del(`denylist:${poster}`, `denylist:${list}`);
+  }
+);
+
+//
+// A user's report of a message their mailbox received, as Report spam in our
+// webmail sends it: through our SMTP servers to the abuse address, with the
+// message as the mailbox stores it attached as original.eml
+//
+test.serial(
+  'a report of spam a mailbox received, sent from that mailbox through our SMTP servers, is learned, and no other is',
+  async (t) => {
+    const { domain, received, send } = await setup(t);
+    const { resolver } = t.context.mx;
+    const { user } = await Aliases.findOne({ domain: domain._id, name: 'bob' })
+      .select('user')
+      .lean()
+      .exec();
+    const imap = new IMAP(
+      {
+        client: t.context.client,
+        subscriber: t.context.subscriber,
+        wsp: t.context.wsp
+      },
+      false
+    );
+    t.context.imap = imap;
+    const imapPort = await getPort();
+    await imap.listen(imapPort);
+    const mailbox = async (name) => {
+      const alias = await t.context.aliasFactory
+        .withState({
+          name,
+          user,
+          domain: domain._id,
+          recipients: [],
+          has_imap: true
+        })
+        .create();
+      const pass = await alias.createToken();
+      await alias.save();
+      return { alias, address: `${name}@${domain.name}`, pass };
+    };
+
+    const dave = await mailbox('dave');
+    const erin = await mailbox('erin');
+
+    // (spam to dave, from a sender that passes no DMARC, with an attachment
+    //  on lines of a length a mailbox does not write it again in)
+    const pdf = Buffer.alloc(300, 0x25).toString('base64');
+    await send(
+      [
+        `To: ${dave.address}`,
+        'From: promo@test.com',
+        'Subject: Zorbic vantaflux offer',
+        `Message-ID: <${randomUUID()}@test.com>`,
+        'Date: Mon, 19 Oct 2026 10:00:00 +0000',
+        'MIME-Version: 1.0',
+        'Content-Type: multipart/mixed; boundary="offer"',
+        '',
+        '--offer',
+        'Content-Type: text/plain; charset=us-ascii',
+        '',
+        'Zorbic vantaflux quimberly offer: claim your plexoria reward at http://plexoria.example.com/claim today',
+        '--offer',
+        'Content-Type: application/pdf; name="offer.pdf"',
+        'Content-Disposition: attachment; filename="offer.pdf"',
+        'Content-Transfer-Encoding: base64',
+        '',
+        ...pdf.match(/.{1,60}/g),
+        '--offer--',
+        ''
+      ].join('\r\n'),
+      { from: 'promo@test.com', to: [dave.address] }
+    );
+
+    // (the `count`th message in dave's mailbox, as the mailbox gives it back)
+    async function fetchCopy(count) {
+      const client = new ImapFlow({
+        host: IP_ADDRESS,
+        port: imapPort,
+        secure: false,
+        auth: { user: dave.address, pass: dave.pass },
+        tls,
+        logger: false
+      });
+      await client.connect();
+      try {
+        await pWaitFor(
+          async () => {
+            const status = await client.status('INBOX', { messages: true });
+            return status.messages === count;
+          },
+          { timeout: ms('30s'), interval: ms('500') }
+        );
+        const lock = await client.getMailboxLock('INBOX');
+        try {
+          const message = await client.fetchOne('*', { source: true });
+          return message.source;
+        } finally {
+          lock.release();
+        }
+      } finally {
+        await client.logout();
+      }
+    }
+
+    const copy = await fetchCopy(1);
+    t.regex(copy.toString(), /^X-Forward-Email-Report:\s/m);
+
+    // (a report, as our SMTP servers send it, of a message sent as `from`)
+    async function userReport(from, original) {
+      const messageId = `${randomUUID()}@${domain.name}`;
+      const email = await Emails.create({
+        user,
+        alias: from.alias._id,
+        domain: domain._id,
+        status: 'sent',
+        envelope: { from: from.address, to: [config.abuseEmail] },
+        message: Buffer.from('test'),
+        messageId: `<${messageId}>`,
+        headers: { Subject: 'Fwd: Zorbic vantaflux offer' },
+        date: new Date()
+      });
+      return new MailComposer({
+        // (not its own address, which the MX server reads as spoofing ours
+        //  here, where the test domains' names hold that of WEB_HOST; it is
+        //  not what a report is read by)
+        from: 'reports@sendertest.net',
+        to: config.abuseEmail,
+        subject: 'Fwd: Zorbic vantaflux offer',
+        messageId: `<${messageId}>`,
+        headers: { 'X-Forward-Email-ID': email.id },
+        text: 'This message was reported as spam from Forward Email webmail.',
+        attachments: [
+          {
+            filename: 'original.eml',
+            contentType: 'message/rfc822',
+            content: original
+          }
+        ]
+      })
+        .compile()
+        .build();
+    }
+
+    const delivered = async (count) => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+      t.is(received.length, count);
+    };
+
+    // (what was received until now, e.g. a copy the domain's server got)
+    const base = received.length;
+
+    // (not from our SMTP servers: delivered, and nothing learned)
+    await send(await userReport(dave, copy), { from: dave.address });
+    await pWaitFor(() => received.length === base + 1, { timeout: ms('20s') });
+    t.is(await t.context.client.get(VERSION_KEY), null);
+
+    // (from now on from our SMTP servers, by their name)
+    const arpaName = `${IP_ADDRESS.split('.')
+      .reverse()
+      .join('.')}.in-addr.arpa`;
+    const smtpHost = `smtp.${env.WEB_HOST}`;
+    await resolver.options.cache.mset(
+      new Map([
+        [
+          `ptr:${arpaName}`,
+          resolver.spoofPacket(arpaName, 'PTR', [smtpHost], true, ms('5m'))
+        ],
+        [
+          `a:${smtpHost}`,
+          resolver.spoofPacket(smtpHost, 'A', [IP_ADDRESS], true, ms('5m'))
+        ]
+      ])
+    );
+
+    // (by another mailbox, of the same account: delivered)
+    await send(await userReport(erin, copy), { from: erin.address });
+    await pWaitFor(() => received.length === base + 2, { timeout: ms('20s') });
+    // (of the message with its body changed: delivered)
+    const changed = Buffer.from(
+      copy.toString().replace('plexoria reward', 'plexoria rewards')
+    );
+    await send(await userReport(dave, changed), { from: dave.address });
+    await pWaitFor(() => received.length === base + 3, { timeout: ms('20s') });
+    // (of a message our SMTP servers sent, which its field says, whatever
+    //  its header says: delivered, for the abuse team)
+    await send(
+      [
+        `To: ${dave.address}`,
+        'From: news@test.com',
+        'Subject: Our news',
+        `Message-ID: <${randomUUID()}@test.com>`,
+        'Date: Mon, 19 Oct 2026 10:30:00 +0000',
+        '',
+        'Plexoria news from one of our users.',
+        ''
+      ].join('\r\n'),
+      { from: 'news@test.com', to: [dave.address] }
+    );
+    const ours = await fetchCopy(2);
+    // (it was received too, as the first was)
+    await pWaitFor(() => received.length === base + 4, { timeout: ms('20s') });
+    const edited = Buffer.from(
+      ours
+        .toString()
+        .replace(/^X-Forward-Email-Sender:[^\n]*\n(?:[ \t][^\n]*\n)*/m, '')
+    );
+    t.not(edited.toString(), ours.toString());
+    await send(await userReport(dave, edited), { from: dave.address });
+    await pWaitFor(() => received.length === base + 5, { timeout: ms('20s') });
+    t.is(await t.context.client.get(VERSION_KEY), null);
+
+    // (by the mailbox that received it: learned, and not delivered)
+    const raw = await userReport(dave, copy);
+    await send(raw, { from: dave.address });
+    t.is(await t.context.client.get(VERSION_KEY), '1');
+    t.is(await t.context.client.hget(getDayKey(Date.now()), 'n'), '1');
+    // (read once, if sent again)
+    await send(raw, { from: dave.address });
+    // (and the same message reported again is not learned again)
+    await send(await userReport(dave, copy), { from: dave.address });
+    await delivered(base + 6);
+    t.is(await t.context.client.get(VERSION_KEY), '1');
   }
 );

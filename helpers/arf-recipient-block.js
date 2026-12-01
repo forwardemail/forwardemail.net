@@ -44,8 +44,14 @@
 // several people read, e.g. a group, is blocked for all of them by one's
 // report.)
 //
+// A copy stored in a mailbox carries the field too, made for that mailbox
+// (its forwarding address is its own) with a hash of its body, so its owner
+// can report it from their mailbox (see `handleUserReport` in
+// `helpers/arf-report.js`); it blocks no one.
+//
 
 const crypto = require('node:crypto');
+const { Buffer } = require('node:buffer');
 const punycode = require('node:punycode');
 
 const mongoose = require('mongoose');
@@ -67,6 +73,7 @@ const EPOCH = 30 * ONE_DAY;
 //  characters, and is not read back)
 const MAX_FIELD = 900;
 const PERIOD = /^[\da-z]{1,8}$/;
+const HASH = /^[\da-f]{32}$/;
 const MAX_ADDRESS = 320;
 
 const keys = new Map();
@@ -155,13 +162,22 @@ function getAuthenticatedSender(session) {
 
 //
 // The X-Forward-Email-Report field of a copy of mail to `recipient` (ours)
-// forwarded to `destination` (null when it cannot be made)
+// forwarded to `destination`, or stored in its mailbox (`destination` is
+// `recipient` then, and `sender` empty when none passed DMARC), null when it
+// cannot be made
 //
+// (`body`: the copy's body, hashed, so a report of a copy stored in a mailbox
+//  is of the message stored, not of another written under its field, and
+//  `ours`: whether our SMTP servers sent it, kept in the field, where its
+//  reporter cannot change it, see `handleUserReport` in
+//  `helpers/arf-report.js`)
 function createHeader({
   recipient,
   destination,
   sender,
   messageId,
+  body,
+  ours = false,
   now = Date.now()
 }) {
   try {
@@ -172,6 +188,8 @@ function createHeader({
       // (the copy's Message-ID, hashed: a field taken from one message does
       //  not block for a report of another, see `blockFromReport`)
       m: hashMessageId(messageId),
+      ...(body === undefined ? {} : { b: hashBody(body) }),
+      ...(ours ? { o: 1 } : {}),
       t: now
     });
     const epoch = Math.floor(now / EPOCH);
@@ -210,9 +228,18 @@ function parseHeader(value, now = Date.now()) {
   const recipient = canonical(data.r, true);
   const destination = canonical(data.d);
   const sender = normalize(data.s);
-  if (![recipient, destination, sender].every((v) => v && isEmail(v)))
+  // (no sender: a copy stored in a mailbox whose sender passed no DMARC)
+  if (
+    ![recipient, destination].every((v) => v && isEmail(v)) ||
+    (sender !== '' && !isEmail(sender))
+  )
     return null;
   if (typeof data.m !== 'string' || !/^[\da-f]{32}$/.test(data.m)) return null;
+  if (
+    data.b !== undefined &&
+    !(typeof data.b === 'string' && HASH.test(data.b))
+  )
+    return null;
   if (
     !Number.isFinite(data.t) ||
     Math.floor(data.t / EPOCH) !== epoch ||
@@ -220,7 +247,32 @@ function parseHeader(value, now = Date.now()) {
     now - data.t > config.arf.maxAge
   )
     return null;
-  return { recipient, destination, sender, message: data.m };
+  return {
+    recipient,
+    destination,
+    sender,
+    message: data.m,
+    ...(data.b === undefined ? {} : { body: data.b }),
+    ...(data.o === 1 ? { ours: true } : {})
+  };
+}
+
+//
+// A message's body (a Buffer or string, its bytes read one to a character),
+// hashed without its white space: a mailbox stores an attachment decoded and
+// writes it again on lines of its own length, and a mail client saving the
+// message may change its line breaks
+//
+function hashBody(value) {
+  const text = Buffer.isBuffer(value)
+    ? value.toString('latin1')
+    : String(value ?? '');
+  const body = text.replace(/[\t\n\r ]+/g, '');
+  return crypto
+    .createHash('sha256')
+    .update(body, 'latin1')
+    .digest('hex')
+    .slice(0, 32);
 }
 
 //
@@ -483,7 +535,8 @@ async function blockFromReport(
   { now = Date.now(), messageId = '' } = {}
 ) {
   const parsed = parseHeader(value, now);
-  if (!isReportedCopy(parsed, messageId)) return false;
+  // (not a copy stored in a mailbox, with no sender to block)
+  if (!isReportedCopy(parsed, messageId) || !parsed.sender) return false;
   const { recipient, destination, sender } = parsed;
   const alias = await findAlias(resolver, recipient, destination);
   if (!alias) return false;
@@ -627,6 +680,7 @@ module.exports = {
   createHeader,
   findAlias,
   getAuthenticatedSender,
+  hashBody,
   hashMessageId,
   isBlocked,
   isReportedCopy,

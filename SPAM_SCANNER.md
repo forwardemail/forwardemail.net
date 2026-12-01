@@ -40,7 +40,7 @@ The exception is what outbound mail was already refused for before Spam Scanner 
 
 * `SPAM_SCANNER_MX_PERCENT` of inbound mail is scanned (10 by default, each message picked at random). Change it and restart the MX servers to scan more or less.
 * The scan runs while the recipients are looked up. In monitor mode the MX server waits at most `SPAM_SCANNER_MX_WAIT` (1 second) for it, then delivers without its headers while the scan finishes and is logged.
-* A scanned message gets `X-Spam-Scanner-Version`, `-Flag`, `-Score`, `-Action`, `-Status`, `-Language` and `-LLM` headers. These replace any a sender added. The standard `X-Spam-*` headers are added only out of monitor mode.
+* A scanned message gets `X-Spam-Scanner-Version`, `-Website` (<https://spamscanner.net>), `-Flag`, `-Score`, `-Action`, `-Status`, `-Language` and `-LLM` headers. These replace any a sender added. The standard `X-Spam-*` headers are added only out of monitor mode.
 * The MX server's SPF, DKIM, DMARC and ARC results count toward the score. A DMARC failure counts in full whatever the domain's policy: the MX server has already rejected most mail that fails a policy of quarantine or reject. A sender that passes DMARC is not scored for showing its own address over a tracking link, or for invisible characters and styled letters; showing a brand's address that is not its own still counts.
 * Inbound mail is scanned with the default settings, whatever the recipient's domain has set.
 
@@ -84,7 +84,8 @@ Abuse reports (ARF) that mailbox providers' feedback loops send to `EMAIL_ABUSE`
 
 * it is to `EMAIL_ABUSE` alone, about abuse, fraud or a virus
 * it is from an address in `ARF_REPORTERS`, passing DMARC with a DKIM signature of its own domain
-* the reporter's root domain is in `TRUTH_SOURCES`
+
+`ARF_REPORTERS` names Yahoo's, Microsoft's (`staff@hotmail.com`), Comcast's (`abuse-noreply@alerts.xfinity.com`), SPFBL's (`admin@spfbl.net`) and Abusix's (any address at `report.abusix.com`) feedback loops by default. Abusix sends its reports of complaints, spam trap hits and Blackhole MX hits to the address in our DKIM-FBL record. A report that names no recipient (Abusix hides its spam traps) counts once a day at most for each sender and reporter, and the minimum report counts keep any one reporter from resetting a sender.
 
 Any other mail to `EMAIL_ABUSE` is delivered as before. So is a report that nothing came of, or one that could not be handled.
 
@@ -93,6 +94,20 @@ A report read:
 * counts against the outbound SMTP reputation of the user who sent the message, as a truth source's spam rejection does
 * blocks the sender of a message we forwarded, for the reporting alias's forwarding address alone, for 90 days (`ARF_RECIPIENT_BLOCK`). The sender's mail to that address then gets a temporary error (421). The block is listed on the alias's page, where its owner can lift it
 * is learned by every server's classifier as spam (`ARF_LEARN`), within daily limits for each mailbox, account and the whole service. Only the message's features that name no party are learned
+
+A report is read in any layout: `multipart/report` as RFC 5965 writes it, or another message holding its feedback report (`message/feedback-report`, or a file named `feedback-report.txt`) and the message reported or its header (`message/rfc822`, `text/rfc822-headers`, or a file named `original-headers.txt`), as Abusix sends one. A report with only the header of the message reported counts and blocks, but teaches the classifier nothing.
+
+A message a user sent that a truth source rejects as spam (a permanent verdict about the message, not about our IP addresses) is learned too, within the same limits, by its recipient and the sender's account. Every server's classifier reads what was learned within a minute.
+
+Our users report spam too. Report spam in our webmail sends the message, attached as `original.eml`, to `EMAIL_ABUSE` through our SMTP servers. Such a report is learned as spam, within the same limits, only if:
+
+* our SMTP servers sent it, from one of the user's mailboxes, to `EMAIL_ABUSE` alone, in the last day
+* the attached message is one that mailbox received through our MX servers: each copy stored in a mailbox carries an `X-Forward-Email-Report` field made for that mailbox, with a hash of its body, so no one can report another mailbox's mail, or a message they wrote
+* our SMTP servers did not send the attached message (such a report goes to `EMAIL_ABUSE`, whose team looks into our users' mail)
+
+At most 50 are read a day from each account. A learned report is not delivered; any other is. It blocks no one and counts against no one's reputation. Moving a message to the Junk folder only marks it as junk.
+
+Mail to `EMAIL_ABUSE` is scanned like other mail, with the messages attached to it, so its `X-Spam-Scanner-*` headers say what was found in them. It is never deferred or filed as spam, and it gets no standard `X-Spam-*` headers.
 
 ### Feedback loop headers
 
@@ -116,7 +131,7 @@ Mail the MX servers forward gets the two headers too, on each copy that carries 
 * `CFBL-Feedback-ID` holds the `X-Forward-Email-Report` value (its `.` written `:`). A report of that header and the `Message-ID` alone still blocks the sender for that recipient.
 * Mail that already has a `CFBL-Address` or `CFBL-Feedback-ID`, or a DKIM signature that names either, is forwarded as it is. Adding one could break the sender's signature.
 
-Reports that come back are read like any other (see [Abuse reports](#abuse-reports)), so only from addresses in `ARF_REPORTERS`. When a new provider starts sending reports, they are delivered to `EMAIL_ABUSE`. To have them read instead, add the provider's feedback loop address to `ARF_REPORTERS` and its domain to `TRUTH_SOURCES`.
+Reports that come back are read like any other (see [Abuse reports](#abuse-reports)), so only from addresses in `ARF_REPORTERS`. When a new provider starts sending reports, they are delivered to `EMAIL_ABUSE`. To have them read instead, add the provider's feedback loop address to `ARF_REPORTERS`.
 
 ### Feedback loop DNS record
 
@@ -162,46 +177,46 @@ The model is asked only about close calls (`SPAM_SCANNER_LLM_MODE=auto`): inboun
 
 All are in `.env.defaults` and `.env.schema`. A duration under 100 ms (such as `0`) keeps its default.
 
-| Variable                                | Default                   | Meaning                                                                                                                                                          |
-| --------------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPAM_SCANNER_ENABLED`                  | `true`                    | `false`: no scans, except of outbound mail for what blocks it (see `SPAM_SCANNER_OUTBOUND_BLOCK`).                                                               |
-| `SPAM_SCANNER_MONITOR_ONLY`             | `true`                    | Only log what would be marked as spam or blocked. Off only when explicitly `false`.                                                                              |
-| `SPAM_SCANNER_OUTBOUND_MONITOR_ONLY`    | `true`                    | Out of monitor mode: `false` rejects outbound spam at the reject threshold as it is sent.                                                                        |
-| `SPAM_SCANNER_OUTBOUND_BLOCK`           | `true`                    | Refuse outbound mail for a virus, program attachment, blocked link or GTUBE, in monitor mode too. `false` only logs it in monitor mode.                          |
-| `SPAM_SCANNER_OUTBOUND_FAIL_CLOSED`     | `true`                    | Out of monitor mode: an outbound message that could not be checked gets a temporary error. `false` sends it unchecked.                                           |
-| `SPAM_SCANNER_HEADERS`                  | `true`                    | Add `X-Spam-Scanner-*` headers to inbound mail.                                                                                                                  |
-| `SPAM_SCANNER_MX_PERCENT`               | `10`                      | Percentage of inbound mail scanned (0 to 100). Read when the MX server starts.                                                                                   |
-| `SPAM_SCANNER_MX_WAIT`                  | `1s`                      | In monitor mode, the most the MX server waits for a scan before delivering without its headers.                                                                  |
-| `SPAM_SCANNER_TIMEOUT`                  | `8s`                      | Time limit of a scan that only logs (22s at most).                                                                                                               |
-| `SPAM_SCANNER_NETWORK_TIMEOUT`          | `2s`                      | Time limit of each network check (link lookups) of such a scan.                                                                                                  |
-| `SPAM_SCANNER_OUTBOUND_TIMEOUT`         | `20s`                     | Time limit of a scan that decides what is blocked (22s at most).                                                                                                 |
-| `SPAM_SCANNER_OUTBOUND_NETWORK_TIMEOUT` | `5s`                      | Time limit of each network check of such a scan.                                                                                                                 |
-| `SPAM_SCANNER_THREADS`                  | `1`                       | Worker threads per process (each loads the classifier, about 60 MB).                                                                                             |
-| `SPAM_SCANNER_MAX_MEMORY`               | `512`                     | Most memory each worker may use (MB).                                                                                                                            |
-| `SPAM_SCANNER_SEND_THREADS`             | `2`                       | Worker threads in `smtp-bree`, which scans outbound mail as it is sent.                                                                                          |
-| `SPAM_SCANNER_MAX_QUEUE`                | `50`                      | Scans waiting for a worker, beyond which mail goes unscanned (out of monitor mode, outbound mail is then held back with a temporary error).                      |
-| `SPAM_SCANNER_MAX_SIZE`                 | `25MB`                    | Larger messages are not scanned by scans that only log (`0`: no limit).                                                                                          |
-| `SPAM_SCANNER_STATS_INTERVAL`           | `1m`                      | How often each process writes a `[SPAM_SCANNER] stats` line (`0` or `off`: never).                                                                               |
-| `SPAM_SCANNER_CLOUDFLARE`               | (empty: on, except tests) | Look link hosts up with Cloudflare's malware (1.1.1.2) and family (1.1.1.3) resolvers.                                                                           |
-| `SPAM_SCANNER_CLAMAV`                   | `false`                   | Scan attachments with clamd on its default socket (Ansible does not install ClamAV).                                                                             |
-| `SPAM_SCANNER_LLM_MODE`                 | `auto`                    | `auto` (close calls only), `always`, or `off` (also `false`, `0`, `no`).                                                                                         |
-| `SPAM_SCANNER_LLM_PORT`                 | `11436`                   | Port of the local Ollama.                                                                                                                                        |
-| `SPAM_SCANNER_LLM_URL`                  | (empty: local Ollama)     | Another model server. One on the server itself must be `127.0.0.1` or `localhost` on `SPAM_SCANNER_LLM_PORT`.                                                    |
-| `SPAM_SCANNER_LLM_API_KEY`              | (empty)                   | Only for a server that requires one.                                                                                                                             |
-| `SPAM_SCANNER_LLM_PROVIDER`             | `ollama`                  | See [Spam Scanner's LLM docs](https://spamscanner.net/docs/llm/).                                                                                                |
-| `SPAM_SCANNER_LLM_MODEL`                | `spamscanner`             | The model asked for (made by Ansible).                                                                                                                           |
-| `SPAM_SCANNER_LLM_BASE_MODEL`           | `gemma4:e2b`              | (Ansible) The model it is made from.                                                                                                                             |
-| `SPAM_SCANNER_LLM_MEMORY_MAX`           | `8G`                      | (Ansible) Most memory Ollama may use.                                                                                                                            |
-| `SPAM_SCANNER_LLM_PULL`                 | `false`                   | (Ansible) Pull the base model again (otherwise only when missing).                                                                                               |
-| `SPAM_SCANNER_LLM_TIMEOUT`              | `3s`                      | Most a model answer may take.                                                                                                                                    |
-| `SPAM_SCANNER_LLM_MAX_INPUT_CHARS`      | `1500`                    | Characters of a message the model reads.                                                                                                                         |
-| `SPAM_SCANNER_LLM_REDACT`               | (empty: unless local)     | Remove personal data before a message goes to the model.                                                                                                         |
-| `SPAM_SCANNER_LLM_KEEP_ALIVE`           | `-1m`                     | How long Ollama keeps the model loaded (`-1m`: always).                                                                                                          |
-| `ARF_ENABLED`                           | `true`                    | Read abuse reports. `false` delivers them as before.                                                                                                             |
-| `ARF_REPORTERS`                         | Yahoo's and Microsoft's   | Feedback loop addresses, comma-separated (`@domain` for any address at that domain).                                                                             |
-| `ARF_LEARN`                             | `true`                    | Learn messages reported as spam.                                                                                                                                 |
-| `ARF_RECIPIENT_BLOCK`                   | `true`                    | Block the sender of mail we forwarded that its recipient reported, for that forwarding address alone.                                                            |
-| `ARF_CFBL`                              | `true`                    | Add `CFBL-Address` and `CFBL-Feedback-ID` to mail the SMTP servers send (with a second DKIM signature of `DKIM_DOMAIN_NAME`) and to mail the MX servers forward. |
+| Variable                                | Default                                               | Meaning                                                                                                                                                          |
+| --------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPAM_SCANNER_ENABLED`                  | `true`                                                | `false`: no scans, except of outbound mail for what blocks it (see `SPAM_SCANNER_OUTBOUND_BLOCK`).                                                               |
+| `SPAM_SCANNER_MONITOR_ONLY`             | `true`                                                | Only log what would be marked as spam or blocked. Off only when explicitly `false`.                                                                              |
+| `SPAM_SCANNER_OUTBOUND_MONITOR_ONLY`    | `true`                                                | Out of monitor mode: `false` rejects outbound spam at the reject threshold as it is sent.                                                                        |
+| `SPAM_SCANNER_OUTBOUND_BLOCK`           | `true`                                                | Refuse outbound mail for a virus, program attachment, blocked link or GTUBE, in monitor mode too. `false` only logs it in monitor mode.                          |
+| `SPAM_SCANNER_OUTBOUND_FAIL_CLOSED`     | `true`                                                | Out of monitor mode: an outbound message that could not be checked gets a temporary error. `false` sends it unchecked.                                           |
+| `SPAM_SCANNER_HEADERS`                  | `true`                                                | Add `X-Spam-Scanner-*` headers to inbound mail.                                                                                                                  |
+| `SPAM_SCANNER_MX_PERCENT`               | `10`                                                  | Percentage of inbound mail scanned (0 to 100). Read when the MX server starts.                                                                                   |
+| `SPAM_SCANNER_MX_WAIT`                  | `1s`                                                  | In monitor mode, the most the MX server waits for a scan before delivering without its headers.                                                                  |
+| `SPAM_SCANNER_TIMEOUT`                  | `8s`                                                  | Time limit of a scan that only logs (22s at most).                                                                                                               |
+| `SPAM_SCANNER_NETWORK_TIMEOUT`          | `2s`                                                  | Time limit of each network check (link lookups) of such a scan.                                                                                                  |
+| `SPAM_SCANNER_OUTBOUND_TIMEOUT`         | `20s`                                                 | Time limit of a scan that decides what is blocked (22s at most).                                                                                                 |
+| `SPAM_SCANNER_OUTBOUND_NETWORK_TIMEOUT` | `5s`                                                  | Time limit of each network check of such a scan.                                                                                                                 |
+| `SPAM_SCANNER_THREADS`                  | `1`                                                   | Worker threads per process (each loads the classifier, about 60 MB).                                                                                             |
+| `SPAM_SCANNER_MAX_MEMORY`               | `512`                                                 | Most memory each worker may use (MB).                                                                                                                            |
+| `SPAM_SCANNER_SEND_THREADS`             | `2`                                                   | Worker threads in `smtp-bree`, which scans outbound mail as it is sent.                                                                                          |
+| `SPAM_SCANNER_MAX_QUEUE`                | `50`                                                  | Scans waiting for a worker, beyond which mail goes unscanned (out of monitor mode, outbound mail is then held back with a temporary error).                      |
+| `SPAM_SCANNER_MAX_SIZE`                 | `25MB`                                                | Larger messages are not scanned by scans that only log (`0`: no limit).                                                                                          |
+| `SPAM_SCANNER_STATS_INTERVAL`           | `1m`                                                  | How often each process writes a `[SPAM_SCANNER] stats` line (`0` or `off`: never).                                                                               |
+| `SPAM_SCANNER_CLOUDFLARE`               | (empty: on, except tests)                             | Look link hosts up with Cloudflare's malware (1.1.1.2) and family (1.1.1.3) resolvers.                                                                           |
+| `SPAM_SCANNER_CLAMAV`                   | `false`                                               | Scan attachments with clamd on its default socket (Ansible does not install ClamAV).                                                                             |
+| `SPAM_SCANNER_LLM_MODE`                 | `auto`                                                | `auto` (close calls only), `always`, or `off` (also `false`, `0`, `no`).                                                                                         |
+| `SPAM_SCANNER_LLM_PORT`                 | `11436`                                               | Port of the local Ollama.                                                                                                                                        |
+| `SPAM_SCANNER_LLM_URL`                  | (empty: local Ollama)                                 | Another model server. One on the server itself must be `127.0.0.1` or `localhost` on `SPAM_SCANNER_LLM_PORT`.                                                    |
+| `SPAM_SCANNER_LLM_API_KEY`              | (empty)                                               | Only for a server that requires one.                                                                                                                             |
+| `SPAM_SCANNER_LLM_PROVIDER`             | `ollama`                                              | See [Spam Scanner's LLM docs](https://spamscanner.net/docs/llm/).                                                                                                |
+| `SPAM_SCANNER_LLM_MODEL`                | `spamscanner`                                         | The model asked for (made by Ansible).                                                                                                                           |
+| `SPAM_SCANNER_LLM_BASE_MODEL`           | `gemma4:e2b`                                          | (Ansible) The model it is made from.                                                                                                                             |
+| `SPAM_SCANNER_LLM_MEMORY_MAX`           | `8G`                                                  | (Ansible) Most memory Ollama may use.                                                                                                                            |
+| `SPAM_SCANNER_LLM_PULL`                 | `false`                                               | (Ansible) Pull the base model again (otherwise only when missing).                                                                                               |
+| `SPAM_SCANNER_LLM_TIMEOUT`              | `3s`                                                  | Most a model answer may take.                                                                                                                                    |
+| `SPAM_SCANNER_LLM_MAX_INPUT_CHARS`      | `1500`                                                | Characters of a message the model reads.                                                                                                                         |
+| `SPAM_SCANNER_LLM_REDACT`               | (empty: unless local)                                 | Remove personal data before a message goes to the model.                                                                                                         |
+| `SPAM_SCANNER_LLM_KEEP_ALIVE`           | `-1m`                                                 | How long Ollama keeps the model loaded (`-1m`: always).                                                                                                          |
+| `ARF_ENABLED`                           | `true`                                                | Read abuse reports. `false` delivers them as before.                                                                                                             |
+| `ARF_REPORTERS`                         | Yahoo's, Microsoft's, Comcast's, SPFBL's and Abusix's | Feedback loop addresses, comma-separated (`@domain` for any address at that domain).                                                                             |
+| `ARF_LEARN`                             | `true`                                                | Learn messages reported as spam.                                                                                                                                 |
+| `ARF_RECIPIENT_BLOCK`                   | `true`                                                | Block the sender of mail we forwarded that its recipient reported, for that forwarding address alone.                                                            |
+| `ARF_CFBL`                              | `true`                                                | Add `CFBL-Address` and `CFBL-Feedback-ID` to mail the SMTP servers send (with a second DKIM signature of `DKIM_DOMAIN_NAME`) and to mail the MX servers forward. |
 
 
 ## Logs and stats

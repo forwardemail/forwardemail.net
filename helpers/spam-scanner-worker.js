@@ -401,6 +401,15 @@ function firstAddress(field) {
   return entry ? entry.address : null;
 }
 
+// (and the display name written beside that address, if any)
+function firstName(field) {
+  const list = Array.isArray(field?.value) ? field.value : [];
+  const entry = list.find((item) => typeof item?.address === 'string');
+  return typeof entry?.name === 'string' && entry.name
+    ? clip(entry.name, MAX_NAME)
+    : null;
+}
+
 //
 // A summary of a result for the main thread: no parsed message, no words and
 // no body (only finding messages, which name file names and link hosts, and
@@ -511,6 +520,7 @@ function summarize(result, { started, withLlm, timedOut }) {
     linksTooComplex: results.linksTooComplex === true,
     message: {
       from: firstAddress(result.mail?.from),
+      fromName: firstName(result.mail?.from),
       subject:
         typeof result.mail?.subject === 'string'
           ? clip(result.mail.subject, 1000)
@@ -725,11 +735,155 @@ function readArfOriginal(original) {
   return { fields, hasBody };
 }
 
-async function analyzeArf(message, { learn = false, maxFeatures = 0 } = {}) {
+//
+// The leaf parts of a message, as {type, name, content} (its bytes decoded),
+// in order, through its multipart parts (at most `MAX_MIME_DEPTH` deep and
+// `MAX_MIME_PARTS` in all): read from its raw text, since mailparser reads
+// an inline message/rfc822 part, as nodemailer writes one, into the text,
+// and a part of a report may be text named as a file ("feedback-report.txt")
+//
+const MAX_MIME_DEPTH = 4;
+const MAX_MIME_PARTS = 50;
+function mimeParts(text, depth = 0, parts = []) {
+  const end = text.search(/\r?\n\r?\n/);
+  const header = (end === -1 ? text : text.slice(0, end)).replace(
+    /\r?\n[ \t]+/g,
+    ' '
+  );
+  const body = end === -1 ? '' : text.slice(end).replace(/^\r?\n\r?\n/, '');
+  const type = (
+    /^content-type:\s*([^;\s]+)/im.exec(header)?.[1] || 'text/plain'
+  ).toLowerCase();
+  const boundary = /^content-type:[^\n]*?;\s*boundary\s*=\s*"?([^";\r\n]+)"?/im
+    .exec(header)?.[1]
+    ?.trim();
+  if (type.startsWith('multipart/') && boundary) {
+    if (depth >= MAX_MIME_DEPTH) return parts;
+    const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // (not what follows the closing delimiter)
+    const close = body.search(new RegExp(`(?:^|\\r?\\n)--${escaped}--`));
+    const pieces = (close === -1 ? body : body.slice(0, close)).split(
+      new RegExp(`(?:^|\\r?\\n)--${escaped}[ \\t]*(?=\\r?\\n|$)`)
+    );
+    for (const piece of pieces.slice(1)) {
+      if (parts.length >= MAX_MIME_PARTS) break;
+      // (a part is a header, a blank line and a body)
+      if (/^\r?\n/.test(piece))
+        mimeParts(piece.replace(/^\r?\n/, ''), depth + 1, parts);
+    }
+
+    return parts;
+  }
+
+  if (depth === 0 || parts.length >= MAX_MIME_PARTS) return parts;
+  const name =
+    /\bfilename\*?\s*=\s*"?([^";\r\n]+)"?/i.exec(header)?.[1] ||
+    /^content-type:[^\n]*?;\s*name\s*=\s*"?([^";\r\n]+)"?/im.exec(
+      header
+    )?.[1] ||
+    '';
+  const encoding = (
+    /^content-transfer-encoding:\s*(\S+)/im.exec(header)?.[1] || ''
+  ).toLowerCase();
+  const content =
+    encoding === 'base64'
+      ? Buffer.from(body, 'base64')
+      : Buffer.from(
+          encoding === 'quoted-printable'
+            ? body
+                .replace(/=\r?\n/g, '')
+                .replace(/=([\da-f]{2})/gi, (_, hex) =>
+                  String.fromCodePoint(Number.parseInt(hex, 16))
+                )
+            : body,
+          'latin1'
+        );
+  parts.push({ type, name: name.trim().toLowerCase(), content });
+  return parts;
+}
+
+// (a message attached, as a mail client forwards one, or the header of one,
+//  as a report holds it)
+const MESSAGE_TYPES = new Set([
+  'message/rfc822',
+  'message/global',
+  'text/rfc822-headers',
+  'message/rfc822-headers'
+]);
+function isAttachedMessage(part) {
+  return (
+    MESSAGE_TYPES.has(part.type) ||
+    /\.eml$/.test(part.name) ||
+    /^original[\w-]*\.txt$/.test(part.name)
+  );
+}
+
+//
+// An abuse report that is not one as RFC 5965 writes it (multipart/report),
+// as a feedback loop may send one: a message with its feedback report as a
+// part of another type, or deeper (message/feedback-report, or a part named
+// "feedback-report.txt"), and the message reported, or its header ("message/
+// rfc822", "text/rfc822-headers", or a part named "original-headers.txt");
+// or else null
+//
+function readNestedReport(message) {
+  const parts = mimeParts(message.toString('latin1'));
+  const feedback = parts.find(
+    (part) =>
+      part.type === 'message/feedback-report' ||
+      /^feedback-report[\w-]*\.txt$/.test(part.name)
+  );
+  if (!feedback) return null;
+  const { parseReportFields } = require('spamscanner/arf');
+  const fields = parseReportFields(feedback.content.toString('utf8'));
+  if (typeof fields.feedback_type !== 'string') return null;
+  const original = parts.find(
+    (part) => part !== feedback && isAttachedMessage(part)
+  );
+  return {
+    feedbackType: fields.feedback_type.toLowerCase(),
+    originalRcptTo: (Array.isArray(fields.original_rcpt_to)
+      ? fields.original_rcpt_to
+      : []
+    ).map((value) => {
+      // (the address between angle brackets, when it has them)
+      const text = String(value);
+      const start = text.indexOf('<');
+      const end = text.indexOf('>', start + 1);
+      return (
+        start === -1 || end === -1 ? text : text.slice(start + 1, end)
+      ).trim();
+    }),
+    originalMessage: original ? original.content.toString('utf8') : null
+  };
+}
+
+// (`attached`: a user's report, which is not ARF, of the message attached to
+//  it, see `handleUserReport` in `helpers/arf-report.js`, given back as
+//  `attached`, its bytes; `whole`: the message itself, to learn, see
+//  `learnRejected`)
+async function analyzeArf(
+  message,
+  { learn = false, maxFeatures = 0, attached = false, whole = false } = {}
+) {
   loadSpamScanner();
-  const { tryParse } = require('spamscanner/arf');
-  const report = await tryParse(message);
-  if (!report) return null;
+  let report;
+  let content = null;
+  if (whole) {
+    report = { feedbackType: 'abuse', originalMessage: message.toString() };
+  } else if (attached) {
+    content =
+      mimeParts(message.toString('latin1')).find(
+        (part) => part.type !== 'text/rfc822-headers' && isAttachedMessage(part)
+      )?.content || null;
+    if (!content) return null;
+    report = { feedbackType: 'abuse', originalMessage: content.toString() };
+  } else {
+    const { tryParse } = require('spamscanner/arf');
+    report = (await tryParse(message)) || readNestedReport(message);
+    if (!report) return null;
+  }
+
   const original =
     typeof report.originalMessage === 'string' ? report.originalMessage : '';
   const { fields, hasBody } = readArfOriginal(original);
@@ -786,7 +940,8 @@ async function analyzeArf(message, { learn = false, maxFeatures = 0 } = {}) {
     hasOriginal: original !== '',
     hasBody,
     fields,
-    features
+    features,
+    ...(content ? { attached: content } : {})
   };
 }
 

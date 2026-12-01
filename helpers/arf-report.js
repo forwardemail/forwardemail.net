@@ -11,13 +11,19 @@
 // Only a report about abuse (`Feedback-Type` abuse, fraud or virus) that
 // comes from a feedback loop is read: to the abuse address alone, From an
 // address in `config.arf.reporters` (feedback loop addresses, which a mailbox
-// provider's users cannot have) that passed DMARC with a DKIM signature of
-// its own domain (not SPF alone, which a provider's shared sending servers
-// may pass for others), whose root domain is a truth source
-// (`config.truthSources`).  Anything else (a report by a person,
+// provider's users cannot have, e.g. Yahoo's, Microsoft's, Comcast's, and
+// those of report services such as Abusix's and SPFBL's, which are no truth
+// sources) that passed DMARC with a DKIM signature of its own domain (not SPF
+// alone, which a provider's shared sending servers may pass for others).
+// Anything else (a report by a person,
 // of another type, over the day's limit, one that cannot be read, or one that
 // could not be handled) is delivered to the abuse address as before, so
 // nothing is lost.
+//
+// Our users report spam too (e.g. by Report spam in our webmail): a message
+// to the abuse address alone, sent through our SMTP servers from a mailbox,
+// with a message that mailbox received attached, is learned as spam (see
+// `handleUserReport`).
 //
 //  - a message a user sent through our SMTP servers counts against their
 //    outbound reputation, as a truth source's spam or virus rejection does
@@ -75,7 +81,9 @@ const spamScanner = require('#helpers/spam-scanner');
 const { learnSpam } = require('#helpers/spam-scanner-learned');
 const {
   blockFromReport,
+  canonical,
   findAlias,
+  hashBody,
   isReportedCopy,
   parseHeader
 } = require('#helpers/arf-recipient-block');
@@ -127,23 +135,9 @@ function isToAbuseOnly(session) {
 }
 
 //
-// Whether a header says the message is an ARF report
-// (multipart/report; report-type=feedback-report)
-//
-function isReportType(headers) {
-  const value = headers.getFirst('content-type');
-  if (typeof value !== 'string') return false;
-  return (
-    /^\s*multipart\/report\s*;/i.test(value) &&
-    /;\s*report-type\s*=\s*"?feedback-report"?\s*(?:;|$)/i.test(value)
-  );
-}
-
-//
 // The reporting domain (the root domain of a feedback loop address, see
 // `config.arf.reporters`) of a message whose From address is one, that passed
-// DMARC with an aligned DKIM signature of that domain, and whose root domain
-// is a truth source; otherwise null
+// DMARC with an aligned DKIM signature of that domain; otherwise null
 //
 function getReporter(session) {
   const from =
@@ -160,7 +154,7 @@ function getReporter(session) {
     return null;
   if (session?.dmarc?.status?.result !== 'pass') return null;
   const root = parseRootDomain(domain);
-  if (!root || !config.truthSources.has(root)) return null;
+  if (!root) return null;
   // (DMARC passed for the From domain's organizational domain)
   if (
     typeof session.dmarc.domain !== 'string' ||
@@ -550,10 +544,13 @@ async function recordAgainstSender({
 //
 async function handleArfReport(session, headers, raw) {
   if (!config.arf.enabled) return false;
-  if (!isToAbuseOnly(session) || !isReportType(headers)) return false;
+  if (!isToAbuseOnly(session)) return false;
   if (!Buffer.isBuffer(raw) || raw.length > config.arf.maxSize) return false;
+  // (a feedback loop's report in any layout, multipart/report as RFC 5965
+  //  writes it or another holding its parts, as Abusix's; one that is none
+  //  is delivered, see `readNestedReport` in the worker)
   const reporter = getReporter(session);
-  if (!reporter) return false;
+  if (!reporter) return handleUserReport.call(this, session, headers, raw);
 
   const meta = { arf: true, reporter, ignore_hook: true };
   const day = new Date().toISOString().slice(0, 10);
@@ -733,14 +730,203 @@ async function handleArfReport(session, headers, raw) {
   }
 }
 
+//
+// The mailbox of one of our users that sent a message to the abuse address
+// through our SMTP servers (its address, and the account it is of), else
+// null: the message is one of the last day, with our X-Forward-Email-ID
+// (which our SMTP servers set, and our MX servers keep only on mail from our
+// servers, see `updateMXHeaders`), its Message-ID, and the abuse address its
+// only recipient, sent as an alias (not a catch-all or regular expression),
+// as its owner (or an admin of its domain) can send
+//
+async function getUserReporter(session, headers) {
+  if (session?.resolvedRootClientHostname !== env.WEB_HOST) return null;
+  // (one alone)
+  const id =
+    headers.get('x-forward-email-id').length === 1
+      ? String(headers.getFirst('x-forward-email-id')).trim()
+      : '';
+  if (!mongoose.isObjectIdOrHexString(id)) return null;
+  // (required here, since the models require helpers that require this)
+  const { Emails, Aliases, Domains } = require('#models');
+  const email = await Emails.findById(id)
+    .select('user alias domain envelope messageId is_bounce created_at')
+    .lean()
+    .exec();
+  const to = Array.isArray(email?.envelope?.to) ? email.envelope.to : [];
+  if (
+    !email?.alias ||
+    email.is_bounce ||
+    !email.created_at ||
+    Date.now() - new Date(email.created_at).getTime() > ONE_DAY ||
+    email.messageId !== normalizeMessageId(headers.getFirst('message-id')) ||
+    to.length !== 1 ||
+    String(to[0]).toLowerCase() !== config.abuseEmail.toLowerCase()
+  )
+    return null;
+  const [alias, domain] = await Promise.all([
+    Aliases.findById(email.alias).select('name user domain').lean().exec(),
+    Domains.findById(email.domain).select('name').lean().exec()
+  ]);
+  if (
+    !alias?.user ||
+    !domain ||
+    String(alias.domain) !== String(domain._id) ||
+    typeof alias.name !== 'string' ||
+    alias.name === '*' ||
+    alias.name.startsWith('/')
+  )
+    return null;
+  return {
+    address: canonical(`${alias.name}@${domain.name}`, true),
+    user: String(alias.user)
+  };
+}
+
+//
+// A user's report of a message as spam, e.g. Report spam in our webmail: a
+// message to the abuse address alone, sent through our SMTP servers from one
+// of our users' mailboxes (`getUserReporter`), with the message attached
+// (message/rfc822, or a file named .eml) as that mailbox stores it, with the
+// X-Forward-Email-Report field our MX server made for that mailbox, of its
+// Message-ID and body (see `imap` in `helpers/on-data-mx.js`): so one can
+// report only a message they received, as it was received, and to their own
+// mailbox.  It is learned as spam, as a feedback loop's report is (not its
+// features that name a party), by that mailbox, of which at most
+// `config.arf.maxLearnedPerPartyPerDay` messages are learned a day, and that
+// account, `config.arf.maxLearnedPerGroupPerDay`; at most
+// `config.arf.maxUserReportsPerDay` are read a day from each account (each
+// counted, learned or not).  It blocks no one and counts against no one's
+// reputation, and one about a message our SMTP servers sent (which the field
+// says, where its reporter cannot change it) is delivered to the abuse
+// address, whose team looks into our users' mail.  A user can still deliver
+// to their own mailbox a message to report: the limits keep what one learns
+// small.  Returns true when it was learned (so it is not
+// delivered); anything else is delivered as before.
+//
+async function handleUserReport(session, headers, raw) {
+  if (!config.arf.learn) return false;
+  const meta = { arf: true, user_report: true, ignore_hook: true };
+  let reporter;
+  try {
+    reporter = await getUserReporter(session, headers);
+  } catch (err) {
+    logger.fatal(err, meta);
+    return false;
+  }
+
+  if (!reporter) return false;
+  const day = new Date().toISOString().slice(0, 10);
+  const countKey = `arf_user_reports:${reporter.user}:${day}`;
+  const rawKey = `arf_report_raw:${sha256(raw)}`;
+  const token = `reading:${crypto.randomUUID()}`;
+  try {
+    const claimed = Number(
+      await this.client.eval(
+        CLAIM,
+        2,
+        countKey,
+        rawKey,
+        config.arf.maxUserReportsPerDay,
+        READING_TTL,
+        2 * ONE_DAY,
+        token
+      )
+    );
+    if (claimed === 0) return true;
+    if (claimed !== 1) return false;
+  } catch (err) {
+    logger.fatal(err, meta);
+    return false;
+  }
+
+  try {
+    const analysis = await spamScanner.analyzeArf(raw, {
+      learn: true,
+      attached: true
+    });
+    const fields = analysis?.fields || {};
+    const messageId = first(fields['message-id']) || '';
+    const parsed = parseHeader(one(fields['x-forward-email-report']));
+    const attached = Buffer.isBuffer(analysis?.attached)
+      ? analysis.attached.toString('latin1')
+      : '';
+    const end = attached.search(/\r?\n\r?\n/);
+    if (
+      !analysis?.features ||
+      end === -1 ||
+      !isReportedCopy(parsed, messageId) ||
+      parsed.recipient !== reporter.address ||
+      canonical(parsed.destination, true) !== parsed.recipient ||
+      parsed.body !== hashBody(attached.slice(end)) ||
+      parsed.ours
+    ) {
+      // (counted, so one cannot have more read a day by sending ones that
+      //  fail; and read again if it is sent again)
+      await this.client.eval(FORGET, 1, rawKey, token);
+      return false;
+    }
+
+    await this.client.eval(FINISH, 1, rawKey, token, 30 * ONE_DAY);
+    const learned = await learnSpam(this.client, {
+      id: normalizeMessageId(messageId) || sha256(raw),
+      party: `mailbox:${reporter.address}`,
+      group: `user:${reporter.user}`,
+      features: analysis.features
+    });
+    if (!learned) {
+      await this.client.eval(FORGET, 1, rawKey, token);
+      say('user report delivered', { user: reporter.user });
+      return false;
+    }
+
+    say('user report read', { user: reporter.user });
+    return true;
+  } catch (err) {
+    logger.fatal(err, meta);
+    await this.client.eval(FORGET, 1, rawKey, token).catch(() => {});
+    return false;
+  }
+}
+
+//
+// A message one of our users sent that a truth source rejected as spam (a
+// permanent verdict about the message, see `isSenderVerdict`), learned as
+// spam as a feedback loop's report of it is: by its recipient and the account
+// that sent it, within the same limits, and not its features that name a
+// party (see `learnSpam`).  Returns whether it was learned.
+//
+async function learnRejected(client, { raw, email, recipient }) {
+  if (
+    !config.arf.learn ||
+    !Buffer.isBuffer(raw) ||
+    raw.length > config.arf.maxSize ||
+    !email?.user ||
+    typeof recipient !== 'string' ||
+    recipient === ''
+  )
+    return false;
+  const analysis = await spamScanner.analyzeArf(raw, {
+    learn: true,
+    whole: true
+  });
+  if (!analysis?.features) return false;
+  return learnSpam(client, {
+    id: normalizeMessageId(email.messageId) || String(email._id),
+    party: `recipient:${partyAddress(recipient)}`,
+    group: `user:${email.user}`,
+    features: analysis.features
+  });
+}
+
 module.exports = handleArfReport;
+module.exports.learnRejected = learnRejected;
 module.exports.addFeedbackFields = addFeedbackFields;
 module.exports.addForwardedFeedbackFields = addForwardedFeedbackFields;
 module.exports.createFeedbackId = createFeedbackId;
 module.exports.readFeedbackId = readFeedbackId;
 module.exports.getReporter = getReporter;
 module.exports.isOurSender = isOurSender;
-module.exports.isReportType = isReportType;
 module.exports.isToAbuseOnly = isToAbuseOnly;
 module.exports.CLAIM = CLAIM;
 module.exports.RELEASE = RELEASE;

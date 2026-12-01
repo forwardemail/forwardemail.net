@@ -227,6 +227,7 @@ test('a phishing message is logged and gets X-Spam-Scanner headers, and nothing 
 
   const headers = Object.fromEntries(spamScanner.getHeaders(scan));
   t.is(headers['X-Spam-Scanner-Version'], spamScanner.getVersion());
+  t.is(headers['X-Spam-Scanner-Website'], 'https://spamscanner.net');
   t.is(headers['X-Spam-Scanner-Flag'], 'YES');
   t.is(headers['X-Spam-Scanner-Score'], String(scan.score));
   t.is(headers['X-Spam-Scanner-Action'], scan.action);
@@ -918,6 +919,8 @@ test("the log line has the hosts of a deceptive link and the MX server's authent
   t.deepEqual(inbound.names, [
     'Display name says "paypal" but the message is from paypa1-secure.example'
   ]);
+  // (and the display name itself, which that finding read)
+  t.is(inbound.from_name, 'PayPal');
   // (and the host that imitates a brand, with the brand)
   t.deepEqual(inbound.lookalikes, [
     '"paypa1-secure.example" imitates paypal by swapping characters'
@@ -935,6 +938,31 @@ test("the log line has the hosts of a deceptive link and the MX server's authent
   // (the hosts of a link, not the path it shows or goes to)
   t.false(lines[0].includes('/signin'));
   t.false(lines[0].includes('/login'));
+  // (a display name is logged without the codes and addresses in it, and
+  //  only with a finding of the name: not a person's who claims no brand)
+  for (const [from, name] of [
+    [
+      '"PayPal Case 482913 for jane@example.org" <service@paypa1-secure.example>',
+      'PayPal Case [redacted] for [address]@example.org'
+    ],
+    ['Alice Example <service@paypa1-secure.example>', null],
+    ['service@paypa1-secure.example', null]
+  ]) {
+    lines.length = 0;
+
+    const raw = PHISHING.toString().replace(/^From: .*$/m, `From: ${from}`);
+    await spamScanner.scan(Buffer.from(raw), {
+      session: { ...session, ...UNAUTHENTICATED },
+      client
+    });
+    t.is(lines.length, 1);
+    const line = JSON.parse(lines[0].slice(lines[0].indexOf('{')));
+    t.is(line.from_name, name);
+    t.false(lines[0].includes('482913'));
+    t.false(lines[0].includes('jane@'));
+    t.is(line.names.length > 0, name !== null);
+  }
+
   // (and whether its From domain went to the scan as a known sender)
   await client.set('allowlist:bigstore-example.com', 'true', 'PX', 60000);
   t.teardown(() => client.del('allowlist:bigstore-example.com'));
@@ -4648,14 +4676,15 @@ test('which inbound messages are scanned', (t) => {
   const abuse = config.abuseEmail;
   t.true(spamScanner.shouldScanInbound(rcpt('bob@example.org')));
   t.true(spamScanner.shouldScanInbound({}));
-  // (not mail only to our abuse address, also written in capitals)
-  t.false(spamScanner.shouldScanInbound(rcpt(abuse)));
-  t.false(spamScanner.shouldScanInbound(rcpt(abuse.toUpperCase(), abuse)));
+  // (and mail only to our abuse address, also written in capitals: its
+  //  reports and the messages attached to them are checked)
+  t.true(spamScanner.shouldScanInbound(rcpt(abuse)));
+  t.true(spamScanner.shouldScanInbound(rcpt(abuse.toUpperCase(), abuse)));
   t.true(spamScanner.isAbuseAddress(abuse.toUpperCase()));
   t.false(spamScanner.isAbuseAddress(`abuse@another.example`));
   t.false(spamScanner.isAbuseAddress(config.supportEmail));
-  // (but mail to our other addresses from anyone else, or to our abuse
-  //  address and another, is)
+  // (as is mail to our other addresses from anyone else, or to our abuse
+  //  address and another)
   t.true(spamScanner.shouldScanInbound(rcpt(config.supportEmail)));
   t.true(
     spamScanner.shouldScanInbound(

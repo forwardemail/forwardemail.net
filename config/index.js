@@ -1478,8 +1478,8 @@ const config = {
     enabled: unlessFalse(env.ARF_ENABLED),
     // the feedback loop addresses whose reports are read: an address, or
     // "@" and a domain for any address at that domain itself (not its
-    // subdomains); each must also pass DMARC, and its root domain be listed
-    // in `TRUTH_SOURCES`
+    // subdomains); each must also pass DMARC with a DKIM signature of its
+    // own domain
     reporters: new Set(
       (_.isArray(env.ARF_REPORTERS)
         ? env.ARF_REPORTERS
@@ -1519,6 +1519,10 @@ const config = {
     maxFeaturesPerMessage: 2000,
     // (and each feature at most this many times a day)
     maxLearnedPerFeaturePerDay: 3,
+    // reports of messages as spam read a day from each account (sent from its
+    // mailboxes, e.g. by Report spam in our webmail, see `handleUserReport`
+    // in `helpers/arf-report.js`; more are delivered)
+    maxUserReportsPerDay: 50,
     // the most a report may take to read (in a Spam Scanner worker)
     timeout: ms('10s'),
     // a sender of mail we forwarded that its recipient reported is blocked

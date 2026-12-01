@@ -211,6 +211,7 @@ const WORKER = path.join(__dirname, 'spam-scanner-worker.js');
 const HEADER_PREFIX = 'x-spam-scanner-';
 const HEADER_NAMES = [
   'X-Spam-Scanner-Version',
+  'X-Spam-Scanner-Website',
   'X-Spam-Scanner-Flag',
   'X-Spam-Scanner-Score',
   'X-Spam-Scanner-Action',
@@ -1382,6 +1383,12 @@ function logResult(summary, session = {}, blocking = [], options = {}) {
     names: summary.tests
       .filter((test) => test.description)
       .map((test) => test.description),
+    // (and the display name itself, without codes or addresses, when a test
+    //  of it fired: to tell a brand's partner from an imitation by how each
+    //  writes the name, in monitor mode; no other message's is logged)
+    from_name: summary.tests.some((test) => test.name.startsWith('FROM_NAME_'))
+      ? redactSecrets(summary.message?.fromName)?.slice(0, 100) ?? null
+      : null,
     auth: authFields(session, knownSender),
     language: summary.language,
     llm: summary.llm
@@ -2363,6 +2370,8 @@ function getHeaders(summary) {
   if (!summary || !config.spamScanner.headers) return [];
   const headers = [
     ['X-Spam-Scanner-Version', sanitize(summary.version)],
+    // (where a reader learns what the headers say)
+    ['X-Spam-Scanner-Website', 'https://spamscanner.net'],
     ['X-Spam-Scanner-Flag', summary.isSpam ? 'YES' : 'NO'],
     ...(typeof summary.score === 'number'
       ? [['X-Spam-Scanner-Score', String(summary.score)]]
@@ -2975,11 +2984,10 @@ function isAbuseAddress(address) {
 }
 
 //
-// Whether an inbound message is scanned: all but mail only to our abuse
-// address (`isAbuseAddress`), whose reports carry the spam and phishing
-// they report, and our own mail to our own addresses (`isOurAddress`) that
-// proves it is ours (a passing DKIM signature of our domain aligned with the
-// From address, as our system mail has; a From address alone can be forged);
+// Whether an inbound message is scanned: all but our own mail to our own
+// addresses (`isOurAddress`) that proves it is ours (a passing DKIM
+// signature of our domain aligned with the From address, as our system mail
+// has; a From address alone can be forged);
 // not mail forwarded with its From rewritten to our no-reply address, whose
 // content is someone else's (by root domain: were WEB_HOST a subdomain, as
 // for a staging server, its parent domain's mail would count too)
@@ -2991,7 +2999,6 @@ function shouldScanInbound(session = {}) {
     ? session.envelope.rcptTo
     : [];
   if (rcptTo.length === 0) return true;
-  if (rcptTo.every((rcpt) => isAbuseAddress(rcpt?.address))) return false;
   if (!rcptTo.every((rcpt) => isOurAddress(rcpt?.address))) return true;
   // (by root domain, as the From address and signature are read)
   const root = toDomain(parseRootDomain(ours));
@@ -3445,7 +3452,13 @@ function createRejection(check, recipient) {
 // scans are waiting for a worker (it is then delivered as other mail is, and
 // never holds up a scan)
 //
-async function analyzeArf(raw, { learn = false } = {}) {
+// (`attached`: a user's report of the message attached to it, see
+//  `handleUserReport` in `helpers/arf-report.js`; `whole`: the message
+//  itself, see `learnRejected` there)
+async function analyzeArf(
+  raw,
+  { learn = false, attached = false, whole = false } = {}
+) {
   try {
     if (!Buffer.isBuffer(raw) || raw.length === 0) return null;
     const workers = getPool();
@@ -3455,12 +3468,22 @@ async function analyzeArf(raw, { learn = false } = {}) {
         raw,
         arf: {
           learn: Boolean(learn),
+          attached: Boolean(attached),
+          whole: Boolean(whole),
           maxFeatures: config.arf.maxFeaturesPerMessage
         }
       },
       { signal: AbortSignal.timeout(config.arf.timeout) }
     );
-    return result && typeof result === 'object' ? result : null;
+    if (!result || typeof result !== 'object') return null;
+    // (its bytes, which come from the worker as a Uint8Array)
+    if (ArrayBuffer.isView(result.attached))
+      result.attached = Buffer.from(
+        result.attached.buffer,
+        result.attached.byteOffset,
+        result.attached.byteLength
+      );
+    return result;
   } catch (err) {
     errorOften('spam scanner could not read an abuse report', { error: err });
     return null;
