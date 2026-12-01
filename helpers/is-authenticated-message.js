@@ -129,13 +129,24 @@ function hasMultipleFromHeaders(headers) {
 // relayed the message for domains whose inbound mail it relays to us with the
 // original envelope sender (`config.inboundRelayDomains`, e.g. a Google
 // Workspace routing rule for some of a domain's users): SPF here is then
-// checked against the relay, which checked the sender itself
+// checked against the relay, which checked the sender itself. So do
+// Canonical's mail servers for the Ubuntu domains (`config.ubuntuTeamMapping`),
+// whose mail they relay to us: a Launchpad notice from an ubuntu.com address
+// failed SPF here, against the relay
 //
+const UBUNTU_RELAY = 'canonical.com';
+
 function isInboundRelay(session) {
-  if (config.inboundRelayDomains.size === 0) return false;
   const client = session.resolvedRootClientHostname;
-  if (!isSANB(client) || !config.truthSources.has(client.toLowerCase()))
-    return false;
+  if (!isSANB(client)) return false;
+  const relay = client.toLowerCase();
+  const domains =
+    relay === UBUNTU_RELAY
+      ? UBUNTU_DOMAINS
+      : config.truthSources.has(relay)
+      ? [...config.inboundRelayDomains]
+      : [];
+  if (domains.length === 0) return false;
   const rcptTo = session.envelope?.rcptTo;
   return (
     Array.isArray(rcptTo) &&
@@ -145,7 +156,7 @@ function isInboundRelay(session) {
       const host = rcpt.address
         .slice(rcpt.address.lastIndexOf('@') + 1)
         .toLowerCase();
-      return [...config.inboundRelayDomains].some(
+      return domains.some(
         (domain) => host === domain || host.endsWith(`.${domain}`)
       );
     })

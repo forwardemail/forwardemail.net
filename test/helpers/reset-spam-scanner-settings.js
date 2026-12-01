@@ -12,6 +12,8 @@
 // (serial: both change the domains and migrations collections)
 //
 
+const { randomUUID } = require('node:crypto');
+
 const mongoose = require('mongoose');
 const test = require('ava');
 
@@ -22,6 +24,17 @@ const resetSpamScannerSettings = require('#helpers/reset-spam-scanner-settings')
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
+
+//
+// A domain as it is stored, written straight to the collection: with a
+// verification record of its own, which is unique (with none, a second one
+// fails once its index is built, as it is when another test file in the same
+// run made it, e.g. in CI)
+//
+const stored = (fields) => ({
+  verification_record: randomUUID(),
+  ...fields
+});
 
 const settings = (doc) => ({
   adult: doc.has_adult_content_protection,
@@ -47,16 +60,16 @@ test.serial(
       new mongoose.Types.ObjectId()
     ];
     await Domains.collection.insertMany([
-      { _id: ids[0], name: 'one.example.com', ...before },
-      {
+      stored({ _id: ids[0], name: 'one.example.com', ...before }),
+      stored({
         _id: ids[1],
         name: 'two.example.com',
         has_adult_content_protection: false,
         has_phishing_protection: false,
         has_executable_protection: false,
         has_virus_protection: false
-      },
-      { _id: ids[2], name: 'three.example.com' }
+      }),
+      stored({ _id: ids[2], name: 'three.example.com' })
     ]);
     const read = async (id) =>
       settings(await Domains.collection.findOne({ _id: id }));
@@ -104,11 +117,13 @@ test.serial(
 test.serial('is tried again the next time when it fails', async (t) => {
   await resetSpamScannerSettings.migrations().deleteMany({});
   const id = new mongoose.Types.ObjectId();
-  await Domains.collection.insertOne({
-    _id: id,
-    name: 'failed.example.com',
-    has_adult_content_protection: true
-  });
+  await Domains.collection.insertOne(
+    stored({
+      _id: id,
+      name: 'failed.example.com',
+      has_adult_content_protection: true
+    })
+  );
   t.teardown(() => Domains.collection.deleteOne({ _id: id }));
   const { updateMany } = Domains;
   Domains.updateMany = async () => {
@@ -139,11 +154,13 @@ test.serial(
     const migrations = resetSpamScannerSettings.migrations();
     await migrations.deleteMany({});
     const id = new mongoose.Types.ObjectId();
-    await Domains.collection.insertOne({
-      _id: id,
-      name: 'stopped.example.com',
-      has_adult_content_protection: true
-    });
+    await Domains.collection.insertOne(
+      stored({
+        _id: id,
+        name: 'stopped.example.com',
+        has_adult_content_protection: true
+      })
+    );
     t.teardown(() => Domains.collection.deleteOne({ _id: id }));
 
     // (one claimed just now, still being done, is left to its process)
@@ -174,11 +191,13 @@ test.serial(
     const migrations = resetSpamScannerSettings.migrations();
     await migrations.deleteMany({});
     const id = new mongoose.Types.ObjectId();
-    await Domains.collection.insertOne({
-      _id: id,
-      name: 'taken.example.com',
-      has_adult_content_protection: true
-    });
+    await Domains.collection.insertOne(
+      stored({
+        _id: id,
+        name: 'taken.example.com',
+        has_adult_content_protection: true
+      })
+    );
     t.teardown(() => Domains.collection.deleteOne({ _id: id }));
     const { updateMany } = Domains;
     const taken = new Date(Date.now() + 60_000);
@@ -212,13 +231,15 @@ async function insertDomains(t, count) {
     () => new mongoose.Types.ObjectId()
   );
   await Domains.collection.insertMany(
-    ids.map((_id, i) => ({
-      _id,
-      // (unique, as the model sets it)
-      id: _id.toString(),
-      name: `batch-${i}.example.com`,
-      has_adult_content_protection: true
-    }))
+    ids.map((_id, i) =>
+      stored({
+        _id,
+        // (unique, as the model sets it)
+        id: _id.toString(),
+        name: `batch-${i}.example.com`,
+        has_adult_content_protection: true
+      })
+    )
   );
   t.teardown(() => Domains.collection.deleteMany({ _id: { $in: ids } }));
   return ids;

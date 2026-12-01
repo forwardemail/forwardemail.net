@@ -2197,16 +2197,39 @@ test.serial(
     await pWaitFor(() => received.length === base + 5, { timeout: ms('20s') });
     t.is(await t.context.client.get(VERSION_KEY), null);
 
+    //
+    // A report that cannot be read at once is delivered to the abuse address
+    // as before, and never waited for (e.g. with no scanner worker free, see
+    // `analyzeArf`), which left this one unlearned in CI now and then. So
+    // it is sent until it is learned, a few times at most, and each copy
+    // delivered instead is counted with what was received.
+    //
+    let unread = 0;
+    const learns = async (make, version) => {
+      for (let i = 0; i < 5; i++) {
+        const report = await make();
+        const count = received.length;
+        await send(report, { from: dave.address });
+        if ((await t.context.client.get(VERSION_KEY)) === version)
+          return report;
+        await pWaitFor(() => received.length === count + 1, {
+          timeout: ms('20s')
+        });
+        unread++;
+      }
+
+      return t.fail(`the report was not learned (version ${version})`);
+    };
+
     // (by the mailbox that received it: learned, and not delivered)
-    const raw = await userReport(dave, copy);
-    await send(raw, { from: dave.address });
+    const raw = await learns(() => userReport(dave, copy), '1');
     t.is(await t.context.client.get(VERSION_KEY), '1');
     t.is(await t.context.client.hget(getDayKey(Date.now()), 'n'), '1');
     // (read once, if sent again)
     await send(raw, { from: dave.address });
     // (and the same message reported again is not learned again)
     await send(await userReport(dave, copy), { from: dave.address });
-    await delivered(base + 6);
+    await delivered(base + 6 + unread);
     t.is(await t.context.client.get(VERSION_KEY), '1');
 
     // a message of someone else's that our MX servers forwarded here comes
@@ -2226,7 +2249,7 @@ test.serial(
       { from: 'offers@test.com', to: [dave.address] }
     );
     const forwarded = await fetchCopy(4);
-    await send(await userReport(dave, forwarded), { from: dave.address });
+    await learns(() => userReport(dave, forwarded), '2');
     t.is(await t.context.client.get(VERSION_KEY), '2');
 
     // the field of a copy forwarded elsewhere says which it is too, so a

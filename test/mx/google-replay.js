@@ -159,6 +159,11 @@ async function setup(t) {
   txt('_dmarc.accounts.google.com', []);
   txt('accounts.google.com', ['v=spf1 -all']);
   txt('google.com', ['v=spf1 -all']);
+  // (the records of every domain made so far: saving a domain looks its MX
+  //  records up again with the cache purged, see `getVerificationResults`,
+  //  so a domain of another's name dropped that one's, and in CI, where the
+  //  lookup has an answer, cached that the name has none)
+  const written = new Map();
   // a domain of a new user (or one with `userState`), and its aliases
   async function createDomain(userState = {}, name = undefined, dns = true) {
     const user = await t.context.userFactory
@@ -228,7 +233,8 @@ async function setup(t) {
       )
     );
     // (unless it is a domain whose records the name's DNS does not hold)
-    if (dns) await resolver.options.cache.mset(records);
+    if (dns) for (const [key, value] of records) written.set(key, value);
+    if (written.size > 0) await resolver.options.cache.mset(written);
 
     return { domain, createAlias };
   }

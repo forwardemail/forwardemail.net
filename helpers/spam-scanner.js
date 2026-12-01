@@ -1526,8 +1526,14 @@ function getAuthenticationResults(session = {}) {
     //  domains than its From address, is a sender's own mail through its
     //  other domain or a service, so its failure counts by the policy, as
     //  little for a policy of none; `authFields` logs the policy, to tell by)
+    // (nor a DMARC failure of such mail: with no signature of the From
+    //  domain it rests on that SPF check, so whether the sender passes is
+    //  not known here, and "none" is what the scanner scores nothing for)
     dmarc: {
-      status: dmarcStatus(session.dmarc) || { result: 'none' },
+      status:
+        session.isInboundRelay && status(session.dmarc)?.result === 'fail'
+          ? { result: 'none' }
+          : dmarcStatus(session.dmarc) || { result: 'none' },
       domain: string(session.dmarc?.domain),
       p: string(session.dmarc?.p),
       policy:

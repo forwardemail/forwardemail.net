@@ -253,6 +253,29 @@ test.serial(
         t.is(session.spf.status.result, 'fail');
         // (Spam Scanner is not given the SPF result checked against the relay)
         t.is(getAuthenticationResults(session).spf.status.result, 'none');
+        // (nor a DMARC failure that rests on it; any other result as it is)
+        t.is(
+          getAuthenticationResults({
+            ...session,
+            dmarc: { status: { result: 'fail' }, domain: 'example.org' }
+          }).dmarc.status.result,
+          'none'
+        );
+        t.is(
+          getAuthenticationResults({
+            ...session,
+            dmarc: { status: { result: 'pass' }, domain: 'example.org' }
+          }).dmarc.status.result,
+          'pass'
+        );
+        t.is(
+          getAuthenticationResults({
+            ...session,
+            isInboundRelay: false,
+            dmarc: { status: { result: 'fail' }, domain: 'example.org' }
+          }).dmarc.status.result,
+          'fail'
+        );
       }
 
       // (still rejected from a server that is not a truth source, or with a
@@ -268,6 +291,25 @@ test.serial(
     } finally {
       config.truthSources.delete('relay.example');
       config.inboundRelayDomains.delete('relayed.example');
+    }
+
+    // (Canonical's mail servers relay the mail of the Ubuntu domains, with
+    //  no setting; not mail for other domains, nor do other servers)
+    const ubuntu = relayed(
+      ['dev@ubuntu.com', 'dev@lists.kubuntu.org'],
+      'canonical.com'
+    );
+    t.is(await check(ubuntu), undefined);
+    t.true(ubuntu.isInboundRelay);
+    t.is(getAuthenticationResults(ubuntu).spf.status.result, 'none');
+    for (const session of [
+      relayed(['dev@ubuntu.com', 'bob@example.com'], 'canonical.com'),
+      relayed(['dev@ubuntu.com'], 'other.example'),
+      { ...relayed(['dev@ubuntu.com']), resolvedRootClientHostname: undefined }
+    ]) {
+      const err = await check(session);
+      t.regex(err.message, hardFail);
+      t.false(session.isInboundRelay);
     }
   }
 );
