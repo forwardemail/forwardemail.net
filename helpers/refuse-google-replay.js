@@ -28,7 +28,8 @@ const {
 // copies pass SPF, DKIM, DMARC and ARC, and read as Google's own.
 //
 // For mail authentic from Google (DKIM aligned and passing), forwarding is
-// refused (550):
+// refused with a temporary error (421, never a hard reject, so mail a rule
+// refused by mistake is retried and delivered once the account is verified):
 //
 // 1. for an alias that forwards it to more than `MAX_ALIAS_DESTINATIONS`
 //    addresses, when no recipient header Google signed names the alias (so it
@@ -293,7 +294,7 @@ async function refuseGoogleReplay(session, headers, data) {
       address: alias,
       err: new SMTPError(
         `Mail from Google is forwarded by ${alias} or its domain to too many addresses (DKIM replay protection). Forward it to fewer addresses or store it in a mailbox, or contact us to verify your account.`,
-        { responseCode: 550, ignore_hook: true }
+        { responseCode: 421, ignore_hook: true }
       )
     });
     alertAdmins(client, session, alias, destinations.get(alias).size);

@@ -328,7 +328,7 @@ test.serial(
     const alias = await createAlias(10);
 
     const err = await t.throwsAsync(send(await createMessage(), alias));
-    t.is(err.responseCode, 550);
+    t.is(err.responseCode, 421);
     t.regex(err.response, /DKIM replay/);
     t.is(delivered.length, 0);
 
@@ -339,7 +339,7 @@ test.serial(
       const err = await t.throwsAsync(
         send(await createMessage({ unsigned: [line] }), other)
       );
-      t.is(err.responseCode, 550);
+      t.is(err.responseCode, 421);
       t.regex(err.response, /DKIM replay/);
     }
 
@@ -420,7 +420,7 @@ test.serial(
     // a 4th alias would take the domain to 12 addresses
     const fourth = await createAlias(3);
     const err = await t.throwsAsync(send(await createMessage(), fourth));
-    t.is(err.responseCode, 550);
+    t.is(err.responseCode, 421);
     t.regex(err.response, /DKIM replay/);
 
     // nor does mail Google sent to one address on the domain (e.g. the
@@ -432,7 +432,7 @@ test.serial(
     t.deepEqual(ok.accepted, [tenth]);
     const eleventh = await createAlias(1);
     const err2 = await t.throwsAsync(send(seeded, eleventh));
-    t.is(err2.responseCode, 550);
+    t.is(err2.responseCode, 421);
     t.is(delivered.length, 13);
 
     // but Google mail sent to an alias with one address is always forwarded
@@ -482,7 +482,7 @@ test.serial(
         t.deepEqual(info.accepted, [alias]);
       } else {
         const err = await t.throwsAsync(send(raw, alias));
-        t.is(err.responseCode, 550);
+        t.is(err.responseCode, 421);
         t.regex(err.response, /DKIM replay/);
       }
     }
@@ -550,7 +550,7 @@ test.serial(
       );
       const alias = await createAlias(10);
       const err = await t.throwsAsync(send(await createMessage(), alias));
-      t.is(err.responseCode, 550);
+      t.is(err.responseCode, 421);
     }
 
     t.is(delivered.length, 20);
@@ -567,7 +567,7 @@ test.serial(
     await createDomain({ has_passed_kyc: true }, domain.name, false);
     const alias = await createAlias(10);
     const err = await t.throwsAsync(send(await createMessage(), alias));
-    t.is(err.responseCode, 550);
+    t.is(err.responseCode, 421);
     t.regex(err.response, /DKIM replay/);
     t.is(delivered.length, 0);
   }
