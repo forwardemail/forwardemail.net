@@ -6,7 +6,9 @@
 //
 // A DNS lookup that gets no answer (e.g. our resolver timing out, or being
 // throttled) is about our servers, not anyone's setup: the domain's admins
-// are not emailed that it needs outbound SMTP configured or re-verified.
+// are not emailed that it needs outbound SMTP configured or re-verified, and
+// mail to a recipient whose domain could not be looked up is tried again.
+// An answer that the recipient's domain does not exist bounces it at once.
 //
 
 // the emails sent are captured once sent (the module is wrapped before
@@ -180,17 +182,20 @@ async function setup(t) {
   //
   // the resolver gets no answer for `name` (its `method`, e.g. "resolve"
   // for an MX lookup), as Tangerine answers when its servers time out, or
-  // answers with `code` (e.g. ENODATA: there is no such record)
+  // answers with `code` (e.g. ENODATA: there is no such record), or the
+  // lookup throws `code` when that is an error
   //
   function noAnswer(method, name, code = 'ETIMEOUT') {
     const original = resolver[method];
     resolver[method] = async function (host, ...args) {
       if (host === name)
-        throw this.constructor.createError(
-          host,
-          typeof args[0] === 'string' ? args[0] : 'A',
-          code
-        );
+        throw code instanceof Error
+          ? code
+          : this.constructor.createError(
+              host,
+              typeof args[0] === 'string' ? args[0] : 'A',
+              code
+            );
       return original.call(this, host, ...args);
     };
 
@@ -294,5 +299,52 @@ test.serial(
       timeout: ms('10s')
     });
     t.pass();
+  }
+);
+
+test.serial(
+  'mail to a domain with no MX, A or AAAA record bounces at once, not when its lookup got no answer or failed',
+  async (t) => {
+    const ctx = await setup(t);
+    const email = await ctx.submit();
+    const [recipient] = email.envelope.to;
+
+    // (no answer: the message is deferred, to be tried again)
+    let restore = ctx.noAnswer('resolve', ctx.destination);
+    await ctx.process(email);
+    restore();
+    let stored = await Emails.findById(email._id).lean().exec();
+    t.is(stored.status, 'deferred');
+    t.is(stored.rejectedErrors.length, 1);
+    t.is(stored.rejectedErrors[0].code, 'ETIMEOUT');
+    t.is(stored.rejectedErrors[0].responseCode, 421);
+
+    // (an error of ours while it was looked up, e.g. our cache's, which has
+    //  no code: deferred too)
+    restore = ctx.noAnswer(
+      'resolve',
+      ctx.destination,
+      new Error('Connection is closed.')
+    );
+    await ctx.process(email);
+    restore();
+    stored = await Emails.findById(email._id).lean().exec();
+    t.is(stored.status, 'deferred');
+    t.is(stored.rejectedErrors.length, 1);
+    t.is(stored.rejectedErrors[0].responseCode, 421);
+
+    // (an answer: the domain does not exist)
+    restore = ctx.noAnswer('resolve', ctx.destination, 'ENOTFOUND');
+    await ctx.process(email);
+    restore();
+    stored = await Emails.findById(email._id).lean().exec();
+    t.is(stored.status, 'bounced');
+    t.is(stored.rejectedErrors.length, 1);
+    t.is(stored.rejectedErrors[0].recipient, recipient);
+    t.is(stored.rejectedErrors[0].code, 'ENOTFOUND');
+    t.is(stored.rejectedErrors[0].responseCode, 550);
+    t.is(stored.rejectedErrors[0].bounceInfo.category, 'recipient');
+    // (and that recipient is kept as bounced, so its sender is told once)
+    t.deepEqual(stored.hard_bounces, [recipient]);
   }
 );

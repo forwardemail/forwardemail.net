@@ -314,6 +314,8 @@ function isRetryableError(err) {
   // - policy (MTA-STS issue)
   //
   // and we want to retry for up to 5 days for all permanent DNS errors
+  // (but for a recipient's domain with no MX, A or AAAA record at all, which
+  //  bounces at once, see `helpers/process-email.js`)
   //
   if (
     err.category === 'dns' &&

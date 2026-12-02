@@ -194,6 +194,32 @@ function getBounceDsn(email, bounceTo, error) {
   };
 }
 
+//
+// The conditions a deferred email meets once it is due to be tried again, one
+// for each of `config.smtpRetryIntervals`: it was last tried at least as long
+// ago as mail of its age waits.
+//
+// (they are on `updated_at` and `date` alone, which the queue's index holds,
+//  so the finder in `jobs/send-emails.js` reads mail that is due and no other)
+//
+function getRetryConditions(now = new Date()) {
+  return config.smtpRetryIntervals.map(({ age, wait }, i, intervals) => ({
+    updated_at: { $lte: new Date(now.getTime() - wait) },
+    date: {
+      $lte: new Date(now.getTime() - age),
+      ...(intervals[i + 1]
+        ? { $gt: new Date(now.getTime() - intervals[i + 1].age) }
+        : {})
+    }
+  }));
+}
+
+// how long a deferred email of that age waits before it is tried again
+function getRetryWait(age) {
+  const interval = config.smtpRetryIntervals.findLast((i) => i.age <= age);
+  return (interval || config.smtpRetryIntervals[0]).wait;
+}
+
 // `email` is an Email object from mongoose
 // `resolver` is a Tangerine instance
 
@@ -225,7 +251,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
     // A `deferred` email is one whose previous attempt soft-failed (4xx); it is
     // a first-class retryable state, not a terminal one, so we claim it here the
     // same way as `queued` and normalize it back to `queued` on lock. We require
-    // `updated_at` to be at least 1 minute old so an email that was just deferred
+    // it to be due (see `getRetryConditions`) so an email that was just deferred
     // is not retried in a tight loop (the send-emails job runs every 30s); the
     // time-based `config.maxRetryDuration` bounce below still bounces messages
     // that keep failing past the retry window.
@@ -237,10 +263,10 @@ async function processEmail({ email, port = 25, resolver, client }) {
         date: { $lte: now },
         $or: [
           { status: 'queued' },
-          {
+          ...getRetryConditions(now).map((due) => ({
             status: 'deferred',
-            updated_at: { $lte: dayjs(now).subtract(1, 'minute').toDate() }
-          }
+            ...due
+          }))
         ]
       },
       {
@@ -266,7 +292,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
     // - doesn't exist
     // - is already locked by another worker
     // - has a terminal status (already sent/bounced/rejected)
-    // - was deferred too recently (within the 1m retry backoff)
+    // - was deferred and is not due to be tried again yet
     // - has a date in the future
     if (!email) {
       // TODO: remove debug instrumentation once queue issue is resolved
@@ -1816,6 +1842,29 @@ async function processEmail({ email, port = 25, resolver, client }) {
               throw error;
             }
 
+            //
+            // the recipient's domain does not exist, or has no MX, A or AAAA
+            // record (or none with a public address): an answer, not a lookup
+            // that failed (which is retried), so the message is bounced at
+            // once and not retried until `maxRetryDuration` (RFC 5321 section
+            // 5.1: a non-existent domain is reported as an error, a temporary
+            // one is queued)
+            //
+            // (mx-connect's own error for it, by its message: an error with
+            //  no code that the lookup threw, e.g. our cache's, leaves it as
+            //  ENOTFOUND too, and is retried)
+            //
+            if (
+              err.category === 'dns' &&
+              err.code === 'ENOTFOUND' &&
+              err.temporary !== true &&
+              typeof err.message === 'string' &&
+              err.message.endsWith('No MX server found')
+            ) {
+              err.responseCode = 550;
+              err.bounceCategory = 'recipient';
+            }
+
             const rejectedErrors = [];
             const error = parseErr(err);
             error.recipient = to;
@@ -2327,6 +2376,39 @@ async function processEmail({ email, port = 25, resolver, client }) {
     //   }
     // }
 
+    //
+    // An attempt that only our own limit on the sessions open to a provider
+    // stopped (see `acquireSmtpSession`) did not reach the recipient's server:
+    // it is tried again a minute later, as mail that was just deferred is,
+    // whatever its age, so that mail for such a provider is sent as fast as
+    // that limit allows.
+    // (`updated_at`, which retries go by, is set to when an email that is due
+    //  at that time was last tried, see `getRetryConditions`)
+    //
+    if (
+      email.status === 'deferred' &&
+      rejectedErrors.length > 0 &&
+      rejectedErrors.every((err) => err.isSessionLimit && err.sessionGroup)
+    ) {
+      const due = Date.now() + config.smtpRetryIntervals[0].wait;
+      try {
+        await Emails.findByIdAndUpdate(
+          email._id,
+          {
+            $set: {
+              updated_at: new Date(
+                due - getRetryWait(due - new Date(email.date).getTime())
+              )
+            }
+          },
+          { timestamps: false, writeConcern: { w: 1 } }
+        );
+      } catch (err) {
+        // (it is then tried again when mail of its age is)
+        logger.fatal(err, meta);
+      }
+    }
+
     // used to detect pgp encryption
     if (config.env === 'test') return results;
 
@@ -2565,3 +2647,4 @@ async function processEmail({ email, port = 25, resolver, client }) {
 }
 
 module.exports = processEmail;
+module.exports.getRetryConditions = getRetryConditions;

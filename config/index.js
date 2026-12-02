@@ -1175,6 +1175,20 @@ const config = {
     returnHTML: true
   },
   maxRetryDuration: ms('5d'),
+  //
+  // How long a deferred message waits before it is tried again, by its age
+  // (the time since its date, i.e. its Date header, which `maxRetryDuration`
+  // goes by too): every minute at first, for a recipient that is slow to
+  // answer or greylists, then less and less often, as other mail servers do,
+  // until `maxRetryDuration`.  Mail that keeps failing (e.g. its recipient's
+  // server does not answer) then leaves the queue to mail that can be sent.
+  // (oldest age last, see `getRetryConditions` in `helpers/process-email.js`)
+  //
+  smtpRetryIntervals: [
+    { age: 0, wait: ms('1m') },
+    { age: ms('10m'), wait: ms('10m') },
+    { age: ms('1h'), wait: ms('1h') }
+  ],
   concurrency:
     env.NODE_ENV === 'test' || env.NODE_ENV === 'development'
       ? 1

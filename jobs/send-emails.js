@@ -839,11 +839,10 @@ async function sendEmails() {
   // TODO: optimize this query
   //
   // NOTE: `deferred` emails are previous attempts that soft-failed (4xx); they
-  // are retryable, so we surface them here alongside `queued`. The per-email
-  // retry backoff is enforced atomically at lock acquisition in
-  // `helpers/process-email.js` (so a just-deferred email is skipped until it
-  // ages), which keeps this finder query on its existing `{ status, created_at }`
-  // index via an index-friendly `$in`.
+  // are retryable, so we surface them here alongside `queued`, once they are
+  // due to be tried again. The per-email retry backoff is also enforced
+  // atomically at lock acquisition in `helpers/process-email.js` (so a
+  // just-deferred email is skipped until it ages).
   //
   /*
   // NOTE: legacy single-query approach (replaced by dual-queue strategy below)
@@ -919,7 +918,9 @@ async function sendEmails() {
   //
   // Both queries run concurrently:
   //   - 'queued' emails: created_at:-1 (newest first) for fast first-delivery
-  //   - 'deferred' emails: updated_at:1 (oldest-touched first) for fair retry
+  //   - 'deferred' emails that are due to be tried again: the youngest
+  //     first (the most likely to be accepted, e.g. after greylisting), and
+  //     of the same retry interval updated_at:1 (oldest-touched first)
   //
   // Both feed into the same p-queue for processing, up to the total limit,
   // new mail first. A quarter of the limit (rounded) is kept for retries, and
@@ -1013,12 +1014,19 @@ async function sendEmails() {
       .hint({ is_locked: 1, status: 1, created_at: -1, date: 1 }),
     'queued'
   );
-  // Stream 2: Deferred emails — oldest-touched first for fair retry
-  const deferredEmails = fetchEmails(
-    Emails.find({ ...baseFilter, status: 'deferred' })
-      .sort({ updated_at: 1 })
-      .hint({ is_locked: 1, status: 1, updated_at: 1, date: 1 }),
-    'deferred'
+  // Stream 2: Deferred emails that are due — oldest-touched first for fair
+  // retry (one query for each retry interval, the youngest mail's first, so
+  // that each fetches the mail that is due and no other, see
+  // `getRetryConditions`)
+  const deferredEmails = Promise.all(
+    processEmail.getRetryConditions(now).map((due) =>
+      fetchEmails(
+        Emails.find({ ...baseFilter, status: 'deferred', ...due })
+          .sort({ updated_at: 1 })
+          .hint({ is_locked: 1, status: 1, updated_at: 1, date: 1 }),
+        'deferred'
+      )
+    )
   );
 
   // new mail, all but the share kept for retries
@@ -1026,8 +1034,11 @@ async function sendEmails() {
   const queued = await queuedEmails;
   const queuedLimit = limit - Math.round(limit / 4);
   enqueueEmails(queued.slice(0, queuedLimit));
-  // retries: their share, and what new mail did not use
-  enqueueEmails(await deferredEmails);
+  // retries: their share, and what new mail did not use (the youngest mail
+  // first, so that mail that was just deferred, e.g. greylisted, does not wait
+  // for old mail that keeps failing)
+  const deferred = await deferredEmails;
+  enqueueEmails(deferred.flat());
   // the rest of the new mail: what retries did not use
   enqueueEmails(queued.slice(queuedLimit));
 

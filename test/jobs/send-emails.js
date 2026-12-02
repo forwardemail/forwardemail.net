@@ -116,14 +116,16 @@ async function setup(t) {
     await emails.insertMany(docs);
   }
 
-  // mail that was tried an hour ago, deferred, and is due again
-  function insertDeferred(count) {
+  // mail of two hours ago that was tried an hour and a half ago, deferred,
+  // and is due again (see `config.smtpRetryIntervals`)
+  function insertDeferred(count, fields = {}) {
     return insert(count, {
       kind: 'deferred',
       status: 'deferred',
       date: minutesAgo(120),
       created_at: minutesAgo(120),
-      updated_at: minutesAgo(60)
+      updated_at: minutesAgo(90),
+      ...fields
     });
   }
 
@@ -233,5 +235,45 @@ test.serial(
     //  them)
     const retried = await taken('deferred');
     t.true(retried >= SHARE && retried < LIMIT, `${retried} deferred`);
+  }
+);
+
+test.serial(
+  'retries deferred mail that is due, the youngest first, and leaves the rest in the queue',
+  async (t) => {
+    const { insertDeferred, taken, waitFor, start } = await setup(t);
+
+    // old mail that is due: retries for four cycles
+    await insertDeferred(LIMIT * 4);
+    // old mail that was tried half an hour ago, and is tried every hour: more
+    // of it than two cycles fetch, all of it tried longer ago than the mail
+    // below was
+    await insertDeferred(LIMIT * 2, {
+      kind: 'waiting',
+      date: minutesAgo(180),
+      created_at: minutesAgo(180),
+      updated_at: minutesAgo(30)
+    });
+    // mail of the last minutes that was tried two minutes ago, and is tried
+    // every minute
+    await insertDeferred(SHARE, {
+      kind: 'due',
+      date: minutesAgo(5),
+      created_at: minutesAgo(5),
+      updated_at: minutesAgo(2)
+    });
+
+    start();
+
+    t.true(
+      await waitFor(async () => (await taken('due')) === SHARE),
+      'the job did not take the mail that was due'
+    );
+
+    // (it did not wait for the old mail: all of it went out in the first
+    //  cycle, with the old mail of that cycle)
+    const retried = await taken('deferred');
+    t.true(retried < LIMIT * 2, `${retried} deferred`);
+    t.is(await taken('waiting'), 0);
   }
 );

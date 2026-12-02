@@ -937,7 +937,7 @@ Emails.pre('save', function (next) {
 
       // otherwise status is deferred; the lock is released here and the email is
       // retried by the send-emails job, which picks up `deferred` emails directly
-      // (with a 1m backoff enforced at lock acquisition in helpers/process-email.js)
+      // (once they are due again, see `getRetryConditions` in helpers/process-email.js)
       this.status = 'deferred';
       this.is_locked = false;
       this.locked_by = undefined;
