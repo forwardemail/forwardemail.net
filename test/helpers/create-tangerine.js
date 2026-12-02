@@ -19,6 +19,7 @@ const test = require('ava');
 const createTangerine = require('#helpers/create-tangerine');
 const { isTemporaryDnsError } = require('#helpers/is-retryable-error');
 const logger = require('#helpers/logger');
+const refineAndLogError = require('#helpers/refine-and-log-error');
 
 // (Tangerine's own DNS message encoder)
 const dnsPacket = require(require.resolve('dns-packet', {
@@ -111,6 +112,65 @@ test('a lookup Cloudflare rate limits, or answers SERVFAIL for, goes straight on
     t.deepEqual(asked, ['1.1.1.1', '8.8.8.8'], `${failure}`);
   }
 });
+
+test.serial(
+  'a request that timed out or was answered with an error is printed, without the name looked up',
+  async (t) => {
+    const { error } = console;
+    const lines = [];
+    t.teardown(() => {
+      console.error = error;
+    });
+    console.error = (...args) => {
+      if (args[0] === '[DNS]') lines.push(args[1]);
+      else error(...args);
+    };
+
+    const cloudflare = new Set(['1.1.1.1', '1.0.0.1']);
+    // (a lookup every server answers prints nothing)
+    const fine = createResolver((server) => [server]);
+    await fine.resolver.resolveTxt('fine.customer-name.example.org');
+    t.deepEqual(lines, []);
+
+    // (one Cloudflare rate limits, and one it never answers)
+    for (const [failure, outcome] of [
+      [429, 'HTTP 429'],
+      [undefined, 'ETIMEOUT']
+    ]) {
+      const { resolver } = createResolver((server) =>
+        cloudflare.has(server) ? failure : [server]
+      );
+      resolver.options.timeout = 300;
+      lines.length = 0;
+      // (a name of its own: an answer is cached)
+      await resolver.resolveTxt(`${failure}.customer-name.example.org`);
+      t.true(lines.length > 0);
+      for (const line of lines) {
+        t.false(line.includes('customer-name'));
+        const { server, outcome: printed, ms: took } = JSON.parse(line);
+        t.true(cloudflare.has(server));
+        t.is(printed, outcome);
+        t.true(Number.isInteger(took) && took >= (failure ? 0 : 250));
+      }
+    }
+
+    // (and a command that failed for a lookup no server answered, by its
+    //  code and kind of lookup)
+    lines.length = 0;
+    const err = new Error('queryMx ETIMEOUT customer-name.example.org');
+    err.code = 'ETIMEOUT';
+    err.syscall = 'queryMx';
+    err.hostname = 'customer-name.example.org';
+    refineAndLogError(err, {}, false, {});
+    t.deepEqual(
+      lines.map((line) => JSON.parse(line)),
+      [{ outcome: 'lookup failed', code: 'ETIMEOUT', lookup: 'queryMx' }]
+    );
+    // (not one for anything else)
+    refineAndLogError(new Error('Mailbox is full'), {}, false, {});
+    t.is(lines.length, 1);
+  }
+);
 
 test('a name that does not exist is still answered as such', async (t) => {
   const { resolver } = createResolver(() => null);

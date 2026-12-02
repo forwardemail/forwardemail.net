@@ -78,6 +78,69 @@ function roundRobin(tangerine) {
   return tangerine;
 }
 
+//
+// A DNS-over-HTTPS request that failed (timed out, was refused, or was
+// answered with an HTTP error such as 429) or was slow is printed to the
+// console, so that a resolver that keeps mail waiting can be seen: only the
+// resolver, what happened and how long it took, never the name looked up
+// (which the request's URL holds, and may be a customer's).  At most
+// `DNS_LOG_MAX` lines a minute per process: the next minute's first line says
+// how many were left out.
+//
+const DNS_SLOW = 1000;
+const DNS_LOG_MAX = 30;
+const dnsLog = { minute: 0, lines: 0, suppressed: 0 };
+
+function logDns(fields) {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== dnsLog.minute) {
+    dnsLog.minute = minute;
+    dnsLog.lines = 0;
+  }
+
+  if (dnsLog.lines >= DNS_LOG_MAX) {
+    dnsLog.suppressed++;
+    return;
+  }
+
+  dnsLog.lines++;
+  console.error(
+    '[DNS]',
+    JSON.stringify({
+      ...fields,
+      ...(dnsLog.suppressed > 0 ? { suppressed: dnsLog.suppressed } : {})
+    })
+  );
+  dnsLog.suppressed = 0;
+}
+
+async function timeRequest(request, url, options) {
+  const started = Date.now();
+  // (the host alone: the query is in the rest of the URL)
+  const server = String(url).split('/')[2];
+  try {
+    const response = await request(url, options);
+    const took = Date.now() - started;
+    if (response?.statusCode >= 400)
+      logDns({ server, outcome: `HTTP ${response.statusCode}`, ms: took });
+    else if (took >= DNS_SLOW) logDns({ server, outcome: 'slow', ms: took });
+    return response;
+  } catch (err) {
+    // (not a request its caller gave up on for another reason, e.g. a
+    //  lookup that is no longer needed)
+    const timedOut = options?.signal?.reason === 'ETIMEOUT';
+    if (timedOut || !options?.signal?.aborted)
+      logDns({
+        server,
+        outcome: timedOut
+          ? 'ETIMEOUT'
+          : String(err?.code || err?.name || 'error'),
+        ms: Date.now() - started
+      });
+    throw err;
+  }
+}
+
 function createTangerine(
   client,
   logger = require('./logger'),
@@ -132,9 +195,20 @@ function createTangerine(
     ...options
   });
 
+  // (every request is timed, see `timeRequest`, also one made by a function
+  //  set in place of Tangerine's own later)
+  let { request } = tangerine;
+  Object.defineProperty(tangerine, 'request', {
+    get: () => (url, options) => timeRequest(request, url, options),
+    set(fn) {
+      request = fn;
+    }
+  });
+
   return isDefault ? roundRobin(tangerine) : tangerine;
 }
 
 module.exports = createTangerine;
 module.exports.SERVERS = SERVERS;
 module.exports.roundRobin = roundRobin;
+module.exports.logDns = logDns;

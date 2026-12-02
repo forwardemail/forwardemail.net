@@ -84,6 +84,7 @@ async function sign(raw) {
   // (as helpers/sign-message.js signs)
   const { signatures } = await dkimSign(raw, {
     canonicalization: 'relaxed/relaxed',
+    signTime: new Date(),
     algorithm: 'rsa-sha256',
     signatureData: [
       {

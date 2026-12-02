@@ -449,6 +449,56 @@ test('accepts a From header whose display name is another address', async (t) =>
   t.pass();
 });
 
+test.serial(
+  'a message that takes long is logged with how long each stage took',
+  async (t) => {
+    const { domain, received, send } = await setupForwarding(t);
+    const { mxSlowMessage } = config;
+    const { warn } = logger;
+    const logged = [];
+    t.teardown(() => {
+      config.mxSlowMessage = mxSlowMessage;
+      logger.warn = warn;
+    });
+    logger.warn = (...args) => {
+      if (args[0] === '[MX_TIMING] slow message') logged.push(args[1]);
+      return warn.apply(logger, args);
+    };
+
+    // (none is, of a message that is not slow)
+    await send(
+      message(domain, { headers: ['Message-ID: <quick@acme-mail.net>'] })
+    );
+    await pWaitFor(() => received.length === 1, { timeout: ms('20s') });
+    t.is(logged.length, 0);
+
+    // (every message is slow now)
+    config.mxSlowMessage = 0;
+    await send(
+      message(domain, { headers: ['Message-ID: <slow@acme-mail.net>'] })
+    );
+    await pWaitFor(() => received.length === 2, { timeout: ms('20s') });
+    await pWaitFor(() => logged.length === 1, { timeout: ms('10s') });
+    const [{ total_ms: total, stages, size, recipients }] = logged;
+    t.true(size > 0);
+    t.is(recipients, 1);
+    // (in the order they are done, and all of its time)
+    t.deepEqual(Object.keys(stages), [
+      'authentication',
+      'report',
+      'sender_count',
+      'checks',
+      'recipients',
+      'replay_and_traps',
+      'scan_wait',
+      'delivery',
+      'rest'
+    ]);
+    const sum = Object.values(stages).reduce((a, b) => a + b, 0);
+    t.true(total >= 0 && Math.abs(sum - total) <= 5);
+  }
+);
+
 test('answers an oversized message 552 at the end of DATA', async (t) => {
   t.timeout(ms('30s'));
   const { domain, received, send } = await setupForwarding(t);

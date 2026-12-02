@@ -2886,7 +2886,43 @@ function stripOwnResults(headers, keepArcInstances) {
   }
 }
 
+//
+// How long each stage of a message took, logged for a message that took
+// `config.mxSlowMessage` or longer from its data to its answer (see
+// `onDataMX`): which stage held it up is then read from the log, e.g. the
+// lookups of its sender or recipients (DNS, MongoDB, Redis), the wait for
+// its scan, or its delivery.
+//
+function mark(session, stage) {
+  const timing = session.mxTiming;
+  if (!timing) return;
+  const now = Date.now();
+  timing.stages[stage] = (timing.stages[stage] || 0) + now - timing.last;
+  timing.last = now;
+}
+
 async function onDataMX(session, headers, body) {
+  const started = Date.now();
+  session.mxTiming = { last: started, stages: {} };
+  try {
+    return await handleData.call(this, session, headers, body);
+  } finally {
+    const total = Date.now() - started;
+    if (total >= config.mxSlowMessage) {
+      mark(session, 'rest');
+      logger.warn('[MX_TIMING] slow message', {
+        total_ms: total,
+        stages: session.mxTiming.stages,
+        size: body.length,
+        recipients: session.envelope?.rcptTo?.length,
+        client: session.resolvedClientHostname || session.remoteAddress,
+        ignore_hook: true
+      });
+    }
+  }
+}
+
+async function handleData(session, headers, body) {
   //
   // RFC 8601 Section 5: Strip forged Authentication-Results and
   // ARC-Authentication-Results headers carrying our own authserv-id.
@@ -3061,7 +3097,9 @@ async function onDataMX(session, headers, body) {
   // abuse address alone is read and acted on here, and not delivered (any
   // other mail to it, and a report that cannot be read, is delivered)
   //
+  mark(session, 'authentication');
   if (await handleArfReport.call(this, session, headers, raw)) return;
+  mark(session, 'report');
 
   //
   // the recipients of a sender one of our accounts reported are counted: a
@@ -3074,6 +3112,7 @@ async function onDataMX(session, headers, body) {
     config.spamScanner.networkTimeout,
     null
   );
+  mark(session, 'sender_count');
 
   //
   // A fully authenticated custom domain message that Microsoft's outbound
@@ -3339,10 +3378,12 @@ async function onDataMX(session, headers, body) {
   //       (`getOutboundBlockingMessages`), not the lookalike and script
   //       findings that only count toward the score, and with a temporary
   //       error (421)
+  mark(session, 'checks');
   const data = await getRecipients.call(this, session).catch((err) => {
     spamScanAbort.abort();
     throw err;
   });
+  mark(session, 'recipients');
 
   // Recipient resolution stores domain-custom policy failures as bounces so a
   // multi-recipient message can still reach non-blocked destinations.  When an
@@ -3409,6 +3450,7 @@ async function onDataMX(session, headers, body) {
     config.spamScanner.networkTimeout,
     null
   );
+  mark(session, 'replay_and_traps');
 
   //
   // the Spam Scanner result goes into X-Spam-Scanner-* headers on every copy
@@ -3433,6 +3475,8 @@ async function onDataMX(session, headers, body) {
     if (spamScanning) spamScanner.countSkipped('received', 'over_mx_wait');
     spamScan = null;
   }
+
+  mark(session, 'scan_wait');
 
   // (a report to our abuse address alone, which carries the spam it reports,
   //  gets only the X-Spam-Scanner-* headers, which say what was found in it
@@ -3568,6 +3612,7 @@ async function onDataMX(session, headers, body) {
   const vacationResponders = [];
 
   // NOTE: we don't add to mail_accepted nor mail_rejected counters for IMAP
+  mark(session, 'delivery');
   if (imapResults) {
     for (const result of imapResults) {
       if (result.accepted.length > 0) {

@@ -70,6 +70,10 @@ async function signedMessage() {
   );
   const { signatures } = await dkimSign(raw, {
     canonicalization: 'relaxed/relaxed',
+    // (one signing time, as `seal` in on-data-mx: without it mailauth reads
+    //  the clock for the t= it signs and again for the t= it writes, and a
+    //  signature made as the rounded second changes does not verify)
+    signTime: new Date(),
     signatureData: [
       { signingDomain: FROM_DOMAIN, selector: SELECTOR, privateKey }
     ]

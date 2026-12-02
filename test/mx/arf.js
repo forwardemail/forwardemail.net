@@ -339,6 +339,7 @@ async function setup(t) {
     if (signed && SIGNING_DOMAINS.has(fromDomain)) {
       const { signatures } = await dkimSign(Buffer.from(raw), {
         canonicalization: 'relaxed/relaxed',
+        signTime: new Date(),
         signatureData: [
           {
             signingDomain: fromDomain,
@@ -1360,6 +1361,7 @@ test.serial(
       if (!signed) return raw;
       const { signatures } = await dkimSign(Buffer.from(raw), {
         canonicalization: 'relaxed/relaxed',
+        signTime: new Date(),
         signatureData: [
           {
             signingDomain: 'sendertest.net',
@@ -1519,6 +1521,7 @@ test.serial(
       if (!signed) return send(raw, { from, to });
       const { signatures } = await dkimSign(raw, {
         canonicalization: 'relaxed/relaxed',
+        signTime: new Date(),
         signatureData: [
           {
             signingDomain: name,
@@ -2072,6 +2075,7 @@ test.serial(
     );
     const { signatures } = await dkimSign(offer, {
       canonicalization: 'relaxed/relaxed',
+      signTime: new Date(),
       signatureData: [
         {
           signingDomain: 'sendertest.net',

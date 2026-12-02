@@ -1568,6 +1568,10 @@ const config = {
   // Suspend domain when >= this fraction of its aliases are suspended
   smtpDomainSuspensionAliasThreshold:
     Number(env.SMTP_DOMAIN_SUSPENSION_ALIAS_THRESHOLD) || 0.25,
+  // an inbound message that takes this long from its data to its answer is
+  // logged with how long each stage took ("[MX_TIMING] slow message", see
+  // `onDataMX` in `helpers/on-data-mx.js`)
+  mxSlowMessage: ms(env.MX_SLOW_MESSAGE || '5s'),
   // TTL for rate-limit alert dedup key in Redis (one alert per domain per window)
   smtpRateLimitAlertTTL: ms(env.SMTP_RATE_LIMIT_ALERT_TTL || '1d'),
 

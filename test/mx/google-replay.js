@@ -264,6 +264,7 @@ async function setup(t) {
     ].join('\r\n');
     const { signatures } = await dkimSign(Buffer.from(raw), {
       canonicalization: 'relaxed/relaxed',
+      signTime: new Date(),
       signatureData: [
         {
           signingDomain: host,

@@ -428,7 +428,9 @@ class AliasFactory extends BaseFactory {
 
   async definition() {
     return {
-      name: falso.randFirstName()
+      // (a first name alone is given to two aliases of one domain now and
+      //  then, and the second is refused as "Alias already exists")
+      name: `${falso.randFirstName()}-${randomUUID().slice(0, 8)}`
     };
   }
 }

@@ -9,6 +9,7 @@ const striptags = require('striptags');
 
 const getErrorCode = require('./get-error-code');
 const isRetryableError = require('./is-retryable-error');
+const { logDns } = require('./create-tangerine');
 const isTimeoutError = require('./is-timeout-error');
 const isLockingError = require('./is-locking-error');
 const isCodeBug = require('./is-code-bug');
@@ -53,6 +54,17 @@ function keepBracketedAddresses(message, fn) {
 
 // this is sourced from FE original codebase
 function refineAndLogError(err, session, isIMAP = false, instance) {
+  // (a command that failed for a DNS lookup that could not be answered for
+  //  the time being is printed to the console as the resolver's own failed
+  //  requests are, see `helpers/create-tangerine.js`: its code and kind of
+  //  lookup, never the name looked up)
+  if (isRetryableError.isTemporaryDnsError(err))
+    logDns({
+      outcome: 'lookup failed',
+      code: String(err.code || err.originalCode || ''),
+      lookup: typeof err.syscall === 'string' ? err.syscall : undefined
+    });
+
   // handle programmer mistakes
   // (don't re-check if we already checked)
   if (typeof err.isCodeBug !== 'boolean') {
