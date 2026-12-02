@@ -915,28 +915,29 @@ async function sendEmails() {
   */
 
   //
-  // PARALLEL DUAL-QUEUE STRATEGY
+  // DUAL-QUEUE STRATEGY
   //
-  // Both cursors run concurrently to maximize throughput:
+  // Both queries run concurrently:
   //   - 'queued' emails: created_at:-1 (newest first) for fast first-delivery
   //   - 'deferred' emails: updated_at:1 (oldest-touched first) for fair retry
   //
-  // Both feed into the same p-queue for processing. A shared atomic counter
-  // enforces the total limit. The split is configurable: by default, half
-  // the capacity is reserved for each stream, but if one stream has fewer
-  // emails than its allocation, the other stream can use the surplus.
+  // Both feed into the same p-queue for processing, up to the total limit,
+  // new mail first. A quarter of the limit (rounded) is kept for retries, and
+  // what one stream does not use the other takes.
   //
-  // This prevents queue starvation while keeping first-delivery latency low:
-  // new emails and deferred retries are fetched simultaneously.
+  // (each query's emails are read in full and shared out here: read from two
+  //  cursors under one counter, whichever answered first took every slot, and
+  //  with enough deferred mail to fill the limit that was the deferred one in
+  //  most cycles, so new mail waited behind retries)
   //
-  // Wrap each cursor in a timeout to prevent hangs. Uses hardTimeout (raw
+  // Wrap each query in a timeout to prevent hangs. Uses hardTimeout (raw
   // setTimeout + Promise.race) instead of p-timeout to guarantee the
-  // timeout fires even if cursor.next() microtasks are blocking.
+  // timeout fires even if the query's microtasks are blocking.
   //
-  const CURSOR_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
+  const QUERY_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
   let emailsFetched = 0;
 
-  // Shared helper to iterate a cursor and enqueue emails for processing
+  // Shared helper to enqueue an email for processing
   function enqueueEmail(email) {
     emailsFetched++;
     //
@@ -965,18 +966,36 @@ async function sendEmails() {
       });
   }
 
-  async function drainCursor(cursor, cursorLimit) {
-    let fetched = 0;
-    for await (const email of cursor) {
+  // Shared helper to enqueue emails for processing, up to the total limit
+  function enqueueEmails(emails) {
+    for (const email of emails) {
       if (isCancelled) break;
       if (queue.size + queue.pending >= config.smtpMaxQueue) break;
       if (emailsFetched >= limit) break;
-      if (fetched >= cursorLimit) break;
       enqueueEmail(email);
-      fetched++;
     }
+  }
 
-    return fetched;
+  // Shared helper to run a stream's query
+  // (no emails when it fails or times out, so the other stream is still sent)
+  async function fetchEmails(query, label) {
+    try {
+      return await hardTimeout(
+        query.lean().limit(limit).exec(),
+        QUERY_TIMEOUT_MS,
+        `${label} email query`
+      );
+    } catch (err) {
+      console.error(
+        `[ERROR:send-emails] ${label} email query failed`,
+        JSON.stringify({
+          errName: err?.name,
+          errMessage: err?.message?.slice(0, 300),
+          emailsFetched
+        })
+      );
+      return [];
+    }
   }
 
   // Base query fields shared by both streams
@@ -987,63 +1006,30 @@ async function sendEmails() {
     date: { $lte: now }
   };
 
-  //
-  // Run both cursors in parallel with Promise.allSettled.
-  // Each stream gets up to the full limit (the shared counter
-  // and per-cursor limit naturally balance allocation).
-  //
-  const [queuedResult, deferredResult] = await Promise.allSettled([
-    // Stream 1: Fresh 'queued' emails — newest first
-    hardTimeout(
-      (async () => {
-        const cursor = Emails.find({ ...baseFilter, status: 'queued' })
-          .sort({ created_at: -1 })
-          .hint({ is_locked: 1, status: 1, created_at: -1, date: 1 })
-          .lean()
-          .limit(limit)
-          .cursor();
-        return drainCursor(cursor, limit);
-      })(),
-      CURSOR_TIMEOUT_MS,
-      'queued email cursor iteration'
-    ),
-    // Stream 2: Deferred emails — oldest-touched first for fair retry
-    hardTimeout(
-      (async () => {
-        const cursor = Emails.find({ ...baseFilter, status: 'deferred' })
-          .sort({ updated_at: 1 })
-          .hint({ is_locked: 1, status: 1, updated_at: 1, date: 1 })
-          .lean()
-          .limit(limit)
-          .cursor();
-        return drainCursor(cursor, limit);
-      })(),
-      CURSOR_TIMEOUT_MS,
-      'deferred email cursor iteration'
-    )
-  ]);
+  // Stream 1: Fresh 'queued' emails — newest first
+  const queuedEmails = fetchEmails(
+    Emails.find({ ...baseFilter, status: 'queued' })
+      .sort({ created_at: -1 })
+      .hint({ is_locked: 1, status: 1, created_at: -1, date: 1 }),
+    'queued'
+  );
+  // Stream 2: Deferred emails — oldest-touched first for fair retry
+  const deferredEmails = fetchEmails(
+    Emails.find({ ...baseFilter, status: 'deferred' })
+      .sort({ updated_at: 1 })
+      .hint({ is_locked: 1, status: 1, updated_at: 1, date: 1 }),
+    'deferred'
+  );
 
-  if (queuedResult.status === 'rejected') {
-    console.error(
-      '[ERROR:send-emails] queued email cursor failed',
-      JSON.stringify({
-        errName: queuedResult.reason?.name,
-        errMessage: queuedResult.reason?.message?.slice(0, 300),
-        emailsFetched
-      })
-    );
-  }
-
-  if (deferredResult.status === 'rejected') {
-    console.error(
-      '[ERROR:send-emails] deferred email cursor failed',
-      JSON.stringify({
-        errName: deferredResult.reason?.name,
-        errMessage: deferredResult.reason?.message?.slice(0, 300),
-        emailsFetched
-      })
-    );
-  }
+  // new mail, all but the share kept for retries
+  // (as soon as its own query answers, it does not wait for the other)
+  const queued = await queuedEmails;
+  const queuedLimit = limit - Math.round(limit / 4);
+  enqueueEmails(queued.slice(0, queuedLimit));
+  // retries: their share, and what new mail did not use
+  enqueueEmails(await deferredEmails);
+  // the rest of the new mail: what retries did not use
+  enqueueEmails(queued.slice(queuedLimit));
 
   // TODO: remove debug instrumentation once queue issue is resolved
   if (emailsFetched === 0) {

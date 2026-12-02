@@ -2370,6 +2370,21 @@ async function processEmail({ email, port = 25, resolver, client }) {
       // if badRequest (400) then set status to "deferred" and don't throw
       // if paymentRequired (402) then set status to "deferred" and don't throw
       if ([400, 402].includes(err.output.statusCode)) {
+        //
+        // unless it was retried for the maximum period: then it bounces
+        // (an error thrown before the check for that above, e.g. for a domain
+        //  that is past due, deferred the message again on every attempt; no
+        //  bounce email is queued for it, which the same error would defer)
+        //
+        if (
+          err.responseCode < 500 &&
+          new Date(email.date).getTime() + config.maxRetryDuration < Date.now()
+        ) {
+          err.responseCode = 550;
+          // helper boolean for setting "bounced" status (see email pre-save hook)
+          err.maxRetryDuration = true;
+        }
+
         // NOTE: save() will automatically remove from `rejectedErrors` any already `accepted`
         email.rejectedErrors.push(
           ...email.envelope.to.map((recipient) => {
