@@ -1880,6 +1880,10 @@ test.serial(
       originalFromAddressRootDomain: 'example.net',
       signingDomains: new Set(['poster.example.net', 'lists.example.net']),
       spf: { status: { result: spf } },
+      // (signed by, and sent from a server SPF passes for under, the
+      //  poster's and the list's domains, as only a sender's own mail
+      //  denylists it, see `getAttributes`)
+      spfFromHeader: { status: { result: 'pass' } },
       envelope: { mailFrom: { address: list }, rcptTo: [] },
       arrivalDateFormatted: `list-${id}`,
       fingerprint: `list-${id}`
@@ -1888,7 +1892,9 @@ test.serial(
       async reverse() {
         throw new Error('ENOTFOUND');
       },
-      async resolve() {
+      async resolve(name, type) {
+        if (type === 'TXT' && name === 'lists.example.net')
+          return [['v=spf1 ip4:192.0.2.30 -all']];
         throw new Error('ENOTFOUND');
       }
     };
@@ -1944,6 +1950,18 @@ test.serial(
 test.serial(
   'a report of spam a mailbox received, sent from that mailbox through our SMTP servers, is learned, and no other is',
   async (t) => {
+    //
+    // A report is read with as long as a worker's cold start may take: with
+    // test files run at once in CI, one loading the classifier (which few
+    // scans here have done, as only some inbound mail is scanned) can take
+    // longer than a report may, and one stopped for it is started again, as
+    // cold, for the next, so none was read
+    //
+    const { timeout } = config.arf;
+    config.arf.timeout = ms('1m');
+    t.teardown(() => {
+      config.arf.timeout = timeout;
+    });
     const { domain, received, send } = await setup(t);
     const { resolver } = t.context.mx;
     const { user } = await Aliases.findOne({ domain: domain._id, name: 'bob' })

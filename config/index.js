@@ -1327,9 +1327,13 @@ const config = {
     logAll: boolean(env.SPAM_SCANNER_LOG_ALL),
     // the share of inbound mail (MX) scanned, 0 to 100 (each message is
     // picked at random as it is received; 0 scans none, 100 all)
-    // (false, off or no: 0)
+    // (false, off or no: 0; unset: all out of monitor mode, where a message
+    //  left out is not filtered, and 10 in it)
     mxPercent: unlessFalse(env.SPAM_SCANNER_MX_PERCENT)
-      ? toPercent(env.SPAM_SCANNER_MX_PERCENT, 10)
+      ? toPercent(
+          env.SPAM_SCANNER_MX_PERCENT,
+          unlessFalse(env.SPAM_SCANNER_MONITOR_ONLY) ? 10 : 100
+        )
       : 0,
     // how often each process writes a "[SPAM_SCANNER] stats" line with how
     // many scans it made, skipped, stopped or lost and how long they took

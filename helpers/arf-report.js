@@ -76,8 +76,9 @@ const ms = require('ms');
 
 const config = require('#config');
 const env = require('#config/env');
-const logger = require('#helpers/logger');
 const parseRootDomain = require('#helpers/parse-root-domain');
+const parseAddresses = require('#helpers/parse-addresses');
+const parseHostFromDomainOrAddress = require('#helpers/parse-host-from-domain-or-address');
 const recordSmtpReputationReport = require('#helpers/record-smtp-reputation-report');
 const arfSenderBlock = require('#helpers/arf-sender-block');
 const spamScanner = require('#helpers/spam-scanner');
@@ -155,9 +156,20 @@ function getReporter(session) {
     !config.arf.reporters.has(`@${domain}`)
   )
     return null;
-  if (session?.dmarc?.status?.result !== 'pass') return null;
   const root = parseRootDomain(domain);
   if (!root) return null;
+  //
+  // (or, for a reporter that signs nothing, e.g. mailspamprotection.com: SPF
+  //  passes for its From domain and the server it came from is one of its
+  //  own, by its forward-confirmed name, which only its own servers have)
+  //
+  if (
+    session?.spfFromHeader?.status?.result === 'pass' &&
+    session.resolvedRootClientHostname === root &&
+    session.dmarc?.status?.result !== 'fail'
+  )
+    return root;
+  if (session?.dmarc?.status?.result !== 'pass') return null;
   // (DMARC passed for the From domain's organizational domain)
   if (
     typeof session.dmarc.domain !== 'string' ||
@@ -323,6 +335,26 @@ function first(values) {
   return Array.isArray(values) && typeof values[0] === 'string'
     ? values[0]
     : null;
+}
+
+//
+// Whether a message reported was sent on someone else's behalf: it asks for
+// replies at another organization than its From address's, as a platform
+// that sends for its users does (e.g. a document signing or invoicing
+// service, whose From address is the platform's: "X via Adobe Acrobat
+// Sign"), or as a phish that borrows a sender's name.  Such a report counts
+// against no sender for everyone, as its From is not who sent it, nor is its
+// Reply-To, which anyone can name (see `helpers/arf-sender-block.js`): its
+// recipient's block of its sender stays (see `blockFromReport`).
+//
+function isSentOnBehalf(fields) {
+  const [from] = parseAddresses(first(fields?.from) || '');
+  const replyTo = parseAddresses(first(fields?.['reply-to']) || '');
+  if (!from || replyTo.length === 0) return false;
+  const root = parseRootDomain(parseHostFromDomainOrAddress(from));
+  return replyTo.some(
+    (address) => parseRootDomain(parseHostFromDomainOrAddress(address)) !== root
+  );
 }
 
 function one(values) {
@@ -555,7 +587,6 @@ async function handleArfReport(session, headers, raw) {
   const reporter = getReporter(session);
   if (!reporter) return handleUserReport.call(this, session, headers, raw);
 
-  const meta = { arf: true, reporter, ignore_hook: true };
   const day = new Date().toISOString().slice(0, 10);
   const countKey = `arf_reports:${reporter}:${day}`;
   const rawKey = `arf_report_raw:${sha256(raw)}`;
@@ -594,7 +625,7 @@ async function handleArfReport(session, headers, raw) {
     if (claimed === 0) return true;
     if (claimed !== 1) return false;
   } catch (err) {
-    logger.fatal(err, meta);
+    arfSenderBlock.fail(err);
     return false;
   }
 
@@ -602,16 +633,26 @@ async function handleArfReport(session, headers, raw) {
   const release = () =>
     this.client
       .eval(RELEASE, 2, countKey, rawKey, token)
-      .catch((err) => logger.fatal(err, meta));
+      .catch((err) => arfSenderBlock.fail(err));
   const analysis = await spamScanner.analyzeArf(raw, {
     learn: config.arf.learn
   });
   if (!analysis || !analysis.hasOriginal) {
+    // (delivered to the abuse address instead: said, so a report no longer
+    //  read, e.g. for a change in a provider's layout, is seen)
+    say(
+      'report not read (delivered)',
+      {
+        reporter,
+        reason: analysis
+          ? 'no original message in it'
+          : 'Spam Scanner did not read it (busy or failed)'
+      },
+      true
+    );
     await release();
     return false;
   }
-
-  meta.feedback_type = analysis.feedbackType;
 
   // (only reports about abuse are read: others, e.g. of authentication
   //  failures, are delivered)
@@ -652,7 +693,7 @@ async function handleArfReport(session, headers, raw) {
           messageId: reportedMessageId
         });
       } catch (err) {
-        logger.fatal(err, meta);
+        arfSenderBlock.fail(err);
         await this.client.eval(FORGET, 1, rawKey, token);
         return false;
       }
@@ -695,7 +736,7 @@ async function handleArfReport(session, headers, raw) {
           );
           if (names.length > 0) blocked = true;
         } catch (err) {
-          logger.fatal(err, meta);
+          arfSenderBlock.fail(err);
         }
       }
     }
@@ -710,7 +751,7 @@ async function handleArfReport(session, headers, raw) {
           features: analysis.features
         });
       } catch (err) {
-        logger.fatal(err, meta);
+        arfSenderBlock.fail(err);
       }
     }
 
@@ -743,7 +784,7 @@ async function handleArfReport(session, headers, raw) {
   } catch (err) {
     // (delivered to the abuse address instead, and read again if it is
     //  sent again)
-    logger.fatal(err, meta);
+    arfSenderBlock.fail(err);
     await this.client.eval(FORGET, 1, rawKey, token).catch(() => {});
     return false;
   }
@@ -799,8 +840,50 @@ async function getUserReporter(session, headers) {
   return {
     address: canonical(`${alias.name}@${domain.name}`, true),
     user: String(alias.user),
-    domain: String(domain._id)
+    domain: String(domain._id),
+    // (one of our own mailboxes, whose reports block their sender at once,
+    //  see `blockReportedByUs`)
+    staff: domain.name === env.WEB_HOST
   };
+}
+
+// (whether an address is at our own domain)
+function isAtOurDomain(address) {
+  return (
+    typeof address === 'string' &&
+    address.toLowerCase().endsWith(`@${String(env.WEB_HOST).toLowerCase()}`)
+  );
+}
+
+//
+// Why a user's report is not read (see `handleUserReport`), or null
+//
+function getUnreadReason({
+  analysis,
+  attached,
+  end,
+  parsed,
+  messageId,
+  reporter
+}) {
+  if (!analysis) return 'Spam Scanner did not read it (busy or failed)';
+  if (!analysis.features || end === -1)
+    return 'no message was attached as it was received (message/rfc822 or .eml)';
+  if (!isReportedCopy(parsed, messageId))
+    return 'the attached message is not a copy we delivered';
+  const destination = canonical(parsed.destination, true);
+  if (reporter.staff) {
+    if (!isAtOurDomain(parsed.recipient) || !isAtOurDomain(destination))
+      return 'the attached message was not delivered to one of our own addresses';
+  } else if (
+    parsed.recipient !== reporter.address ||
+    destination !== parsed.recipient
+  )
+    return 'the attached message was not delivered to the reporting mailbox';
+  if (parsed.body !== hashBody(attached.slice(end)))
+    return 'the attached message was changed';
+  if (parsed.ours) return 'it is mail our own SMTP servers sent';
+  return null;
 }
 
 //
@@ -825,17 +908,18 @@ async function getUserReporter(session, headers) {
 // delivered); anything else is delivered as before.
 //
 async function handleUserReport(session, headers, raw) {
-  if (!config.arf.learn) return false;
-  const meta = { arf: true, user_report: true, ignore_hook: true };
   let reporter;
   try {
     reporter = await getUserReporter(session, headers);
   } catch (err) {
-    logger.fatal(err, meta);
+    arfSenderBlock.fail(err);
     return false;
   }
 
   if (!reporter) return false;
+  // (a report of one of our own mailboxes blocks its sender whether or not
+  //  reports are learned)
+  if (!config.arf.learn && !reporter.staff) return false;
   const day = new Date().toISOString().slice(0, 10);
   const countKey = `arf_user_reports:${reporter.user}:${day}`;
   const rawKey = `arf_report_raw:${sha256(raw)}`;
@@ -854,9 +938,16 @@ async function handleUserReport(session, headers, raw) {
       )
     );
     if (claimed === 0) return true;
-    if (claimed !== 1) return false;
+    if (claimed !== 1) {
+      say(
+        'user report not read',
+        { user: reporter.user, reason: 'limit' },
+        true
+      );
+      return false;
+    }
   } catch (err) {
-    logger.fatal(err, meta);
+    arfSenderBlock.fail(err);
     return false;
   }
 
@@ -872,15 +963,31 @@ async function handleUserReport(session, headers, raw) {
       ? analysis.attached.toString('latin1')
       : '';
     const end = attached.search(/\r?\n\r?\n/);
-    if (
-      !analysis?.features ||
-      end === -1 ||
-      !isReportedCopy(parsed, messageId) ||
-      parsed.recipient !== reporter.address ||
-      canonical(parsed.destination, true) !== parsed.recipient ||
-      parsed.body !== hashBody(attached.slice(end)) ||
-      parsed.ours
-    ) {
+    //
+    // (what it was not read for, written to the console, as it is delivered
+    //  to the abuse address instead; and the admins are told of a report of
+    //  one of our own mailboxes, which they expect to block its sender)
+    //
+    // (one of our own mailboxes reports mail any of our own addresses
+    //  received, e.g. a shared one: others only mail they received; and
+    //  mail our SMTP servers sent, which the abuse team looks into, is
+    //  delivered to it)
+    //
+    const reason = getUnreadReason({
+      analysis,
+      attached,
+      end,
+      parsed,
+      messageId,
+      reporter
+    });
+    if (reason) {
+      say('user report not read', { user: reporter.user, reason }, true);
+      if (reporter.staff)
+        arfSenderBlock.alert(
+          'Spam report not read',
+          `A spam report from ${reporter.address} was not read, and was delivered to the abuse address instead: ${reason}.`
+        );
       // (counted, so one cannot have more read a day by sending ones that
       //  fail; and read again if it is sent again)
       await this.client.eval(FORGET, 1, rawKey, token);
@@ -888,34 +995,47 @@ async function handleUserReport(session, headers, raw) {
     }
 
     await this.client.eval(FINISH, 1, rawKey, token, 30 * ONE_DAY);
-    // (counted against its sender, when it passed DMARC, who is put on the
-    //  denylist once several accounts reported them, see
+    //
+    // (a report of one of our own mailboxes blocks its sender at once; any
+    //  other counts against its sender, when it passed DMARC, who is put on
+    //  the denylist once several accounts reported them, see
     //  `helpers/arf-sender-block.js`)
+    //
+    let blocked = [];
     try {
-      await arfSenderBlock.recordReport(this.client, this.resolver, {
-        ...parsed,
-        domain: reporter.domain
-      });
+      blocked = reporter.staff
+        ? await arfSenderBlock.blockReportedByUs(
+            this.client,
+            this.resolver,
+            { ...parsed, onBehalf: isSentOnBehalf(analysis.fields) },
+            reporter.address
+          )
+        : await arfSenderBlock.recordReport(this.client, this.resolver, {
+            ...parsed,
+            domain: reporter.domain
+          });
     } catch (err) {
-      logger.fatal(err, meta);
+      arfSenderBlock.fail(err);
     }
 
-    const learned = await learnSpam(this.client, {
-      id: normalizeMessageId(messageId) || sha256(raw),
-      party: `mailbox:${reporter.address}`,
-      group: `user:${reporter.user}`,
-      features: analysis.features
-    });
-    if (!learned) {
+    const learned =
+      config.arf.learn &&
+      (await learnSpam(this.client, {
+        id: normalizeMessageId(messageId) || sha256(raw),
+        party: `mailbox:${reporter.address}`,
+        group: `user:${reporter.user}`,
+        features: analysis.features
+      }));
+    if (!learned && blocked.length === 0) {
       await this.client.eval(FORGET, 1, rawKey, token);
       say('user report delivered', { user: reporter.user });
       return false;
     }
 
-    say('user report read', { user: reporter.user });
+    say('user report read', { user: reporter.user, blocked });
     return true;
   } catch (err) {
-    logger.fatal(err, meta);
+    arfSenderBlock.fail(err);
     await this.client.eval(FORGET, 1, rawKey, token).catch(() => {});
     return false;
   }
@@ -960,6 +1080,7 @@ module.exports.readFeedbackId = readFeedbackId;
 module.exports.getReporter = getReporter;
 module.exports.isOurSender = isOurSender;
 module.exports.isToAbuseOnly = isToAbuseOnly;
+module.exports.isSentOnBehalf = isSentOnBehalf;
 module.exports.CLAIM = CLAIM;
 module.exports.RELEASE = RELEASE;
 module.exports.FINISH = FINISH;

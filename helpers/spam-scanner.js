@@ -970,6 +970,10 @@ function countSkipped(stage, what) {
   } else if (what === 'skipped_size') record(stage, what);
 }
 
+// (whether a process said it scans only part of inbound mail out of
+//  monitor mode, see `isSampledInbound`)
+let warnedNotSampled = false;
+
 //
 // Whether a message received by the MX server is scanned:
 // `SPAM_SCANNER_MX_PERCENT` of them, each picked at random (0: none, 100:
@@ -980,7 +984,20 @@ function isSampledInbound(random = Math.random) {
   const percent = config.spamScanner.mxPercent;
   const sampled =
     percent >= 100 ? true : percent > 0 && random() * 100 < percent;
-  if (!sampled && config.spamScanner.enabled) record('received', 'not_sampled');
+  if (!sampled && config.spamScanner.enabled) {
+    record('received', 'not_sampled');
+    // (out of monitor mode a message left out is not filtered: its spam is
+    //  delivered to the inbox, so the same spam is filed as such only now
+    //  and then, see SPAM_SCANNER_MX_PERCENT; said once by each process)
+    if (isEnforcing() && !warnedNotSampled) {
+      warnedNotSampled = true;
+      warnOften(
+        'spam scanner filters only part of inbound mail out of monitor mode (SPAM_SCANNER_MX_PERCENT)',
+        { mx_percent: percent, ignore_hook: true }
+      );
+    }
+  }
+
   return sampled;
 }
 
@@ -2765,6 +2782,33 @@ function getOutboundBlockingMessages(summary) {
   ].slice(0, 10);
 }
 
+//
+// What blocks an inbound message for a recipient, by the settings of its
+// domain (`protection`, see `protectionOf`): a virus (when ClamAV is
+// turned on), a program attachment unless turned off, and a link to a host
+// Cloudflare's family resolvers block when turned on (looked up only when a
+// recipient's domain has it on, see `helpers/on-data-mx.js`).  Phishing and
+// malware links, and the GTUBE test string, count toward the score instead:
+// spam is filed in the spam folder of a mailbox rather than not delivered.
+// (At most the first ten, as for outbound.)
+//
+function getInboundBlockingMessages(summary, protection) {
+  if (!summary || typeof summary !== 'object' || !summary.findings) return [];
+  const { findings } = summary;
+  const settings = normalProtection(protection);
+  return [
+    ...new Set([
+      ...(findings.viruses || []).map((item) => item.message),
+      ...(settings.executable ? getProgramMessages(summary) : []),
+      ...(settings.adult
+        ? (findings.phishing || [])
+            .filter((item) => item.type === 'adult_domain')
+            .map((item) => item.message)
+        : [])
+    ])
+  ].slice(0, 10);
+}
+
 // (program attachments, see `isBlockedAttachment`)
 function getProgramMessages(summary) {
   const executables = (summary.findings.executables || []).filter((item) =>
@@ -2986,7 +3030,11 @@ function isAbuseAddress(address) {
   if (!isOurAddress(address) || typeof config.abuseEmail !== 'string')
     return false;
   const local = config.abuseEmail.split('@')[0].trim().toLowerCase();
-  return local !== '' && address.trim().toLowerCase().split('@')[0] === local;
+  // (and its plus-addressed forms, e.g. abuse+phishing@)
+  return (
+    local !== '' &&
+    address.trim().toLowerCase().split('@')[0].split('+')[0] === local
+  );
 }
 
 //
@@ -3568,6 +3616,7 @@ module.exports = {
   getHeaders,
   getLlmConfig,
   getOutboundBlockingMessages,
+  getInboundBlockingMessages,
   protectionOf,
   getPool,
   getResolvers,

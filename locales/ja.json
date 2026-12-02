@@ -23555,5 +23555,6 @@
   "Removed:": "削除:",
   "and %d more": "ほか %d 件",
   "A wildcard such as <code class='alert-link notranslate'>*.example.com</code> is saved as <code class='alert-link notranslate'>example.com</code>, which covers it and all of its subdomains.": "<code class='alert-link notranslate'>*.example.com</code> のようなワイルドカードは <code class='alert-link notranslate'>example.com</code> として保存され、そのドメインとすべてのサブドメインが対象になります。",
-  "Nothing was saved. These entries are not valid IP addresses, domain names, wildcards (e.g. <span class=\"notranslate\">*.example.com</span> or <span class=\"notranslate\">*.uk</span>), or email addresses: <span class=\"notranslate\">%s</span>": "何も保存されませんでした。次のエントリは有効な IP アドレス、ドメイン名、ワイルドカード（例: <span class=\"notranslate\">*.example.com</span> や <span class=\"notranslate\">*.uk</span>）、メールアドレスではありません: <span class=\"notranslate\">%s</span>"
+  "Nothing was saved. These entries are not valid IP addresses, domain names, wildcards (e.g. <span class=\"notranslate\">*.example.com</span> or <span class=\"notranslate\">*.uk</span>), or email addresses: <span class=\"notranslate\">%s</span>": "何も保存されませんでした。次のエントリは有効な IP アドレス、ドメイン名、ワイルドカード（例: <span class=\"notranslate\">*.example.com</span> や <span class=\"notranslate\">*.uk</span>）、メールアドレスではありません: <span class=\"notranslate\">%s</span>",
+  "Mail you receive is checked by these settings too: mail they block, and mail with a virus, is not delivered to your mailboxes or forwarded.": "受信するメールもこれらの設定で確認されます。設定によってブロックされるメールやウイルスを含むメールは、メールボックスに配信されず、転送もされません。"
 }

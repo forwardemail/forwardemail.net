@@ -29,6 +29,7 @@ const {
   RELEASE,
   getReporter,
   isOurSender,
+  isSentOnBehalf,
   isToAbuseOnly,
   learnRejected
 } = require('#helpers/arf-report');
@@ -167,6 +168,262 @@ test('reads reports only from a feedback loop address listed that passed DMARC, 
   );
   t.is(getReporter({}), null);
   t.is(getReporter(session('not-an-address')), null);
+});
+
+test('reads reports from a feedback loop that signs nothing when SPF passes for it from a server of its own, by its forward-confirmed name', (t) => {
+  withReporters(t, ['feedback@antispam.reportco.net']);
+  const from = (spf, hostname, dmarc = 'none') => ({
+    originalFromAddress: 'feedback@antispam.reportco.net',
+    spfFromHeader: { status: { result: spf } },
+    resolvedRootClientHostname: hostname,
+    dmarc: { status: { result: dmarc } }
+  });
+  t.is(getReporter(from('pass', 'reportco.net')), 'reportco.net');
+  // (not from another's server, which SPF may pass for, e.g. a provider's)
+  t.is(getReporter(from('pass', 'provider.example.org')), null);
+  t.is(getReporter(from('pass', undefined)), null);
+  t.is(getReporter(from('softfail', 'reportco.net')), null);
+  t.is(getReporter(from('pass', 'reportco.net', 'fail')), null);
+});
+
+test("knows mail sent on someone else's behalf: a Reply-To at another organization than its From address", (t) => {
+  const fields = (from, replyTo) => ({
+    from: [from],
+    'reply-to': replyTo ? [replyTo] : []
+  });
+  t.true(
+    isSentOnBehalf(
+      fields(
+        'AMZN PAYMENTS via Adobe Acrobat Sign <adobesign@adobesign.com>',
+        'someone@yahoo.com'
+      )
+    )
+  );
+  t.false(isSentOnBehalf(fields('news@shop.example.net', 'help@example.net')));
+  t.false(isSentOnBehalf(fields('news@example.net', null)));
+  t.false(isSentOnBehalf({}));
+});
+
+test.serial(
+  "a report from one of our own mailboxes of mail sent on someone else's behalf puts no one on the denylist",
+  async (t) => {
+    const { blockReportedByUs } = require('#helpers/arf-sender-block');
+    const { client } = t.context;
+    const resolver = {
+      async reverse() {
+        throw new Error('ENOTFOUND');
+      },
+      async resolve() {
+        throw new Error('ENOTFOUND');
+      }
+    };
+    const domain = `platform-${randomUUID().slice(0, 8)}.biz`;
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: `sign@${domain}`, dkim: true, onBehalf: true },
+        `nick@${env.WEB_HOST}`
+      ),
+      []
+    );
+    t.is(await client.get(`denylist:${domain}`), null);
+  }
+);
+
+test('reads a report with its fields in its text and the header of the message reported as mail-headers.txt, as mailspamprotection.com sends one', async (t) => {
+  const report = [
+    'From: feedback@antispam.reportco.net',
+    'To: abuse@example.com',
+    'Subject: Spam report',
+    'MIME-Version: 1.0',
+    'Content-Type: multipart/mixed; boundary="b"',
+    '',
+    '--b',
+    'Content-Type: text/plain',
+    '',
+    'This is an email abuse report.',
+    '',
+    'Feedback-Type: abuse',
+    'User-Agent: ARFSender/1.0',
+    'Version: 1',
+    'Original-Rcpt-To: <someone@example.net>',
+    '',
+    '--b',
+    'Content-Type: text/plain; name="mail-headers.txt"',
+    'Content-Disposition: attachment; filename="mail-headers.txt"',
+    '',
+    'From: sender@sender.example.net',
+    'Reply-To: other@elsewhere.example.org',
+    `Message-ID: ${COPY}`,
+    'Subject: Hello',
+    '',
+    '--b',
+    'Content-Type: application/json; name="xarf.json"',
+    'Content-Disposition: attachment; filename="xarf.json"',
+    '',
+    '{}',
+    '--b--',
+    ''
+  ].join('\r\n');
+  const analysis = await spamScanner.analyzeArf(Buffer.from(report));
+  t.truthy(analysis);
+  t.true(analysis.hasOriginal);
+  t.is(analysis.feedbackType, 'abuse');
+  t.deepEqual(analysis.fields['message-id'], [COPY]);
+  t.true(isSentOnBehalf(analysis.fields));
+});
+
+// an XARF report's sample: a copy of ours, with its Message-ID
+function xarfSample() {
+  return Buffer.from(
+    [
+      'From: sender@sender.example.net',
+      'To: someone@example.net',
+      `Message-ID: ${COPY}`,
+      'Subject: Hello',
+      '',
+      'Hello'
+    ].join('\r\n')
+  ).toString('base64');
+}
+
+test('reads an XARF report in every layout', async (t) => {
+  const read = async (lines) => {
+    const analysis = await spamScanner.analyzeArf(
+      Buffer.from(
+        [
+          'From: reports@reportco.net',
+          'To: abuse@example.com',
+          'Subject: Abuse report',
+          'MIME-Version: 1.0',
+          ...lines,
+          ''
+        ].join('\r\n')
+      )
+    );
+    return (
+      analysis && {
+        feedbackType: analysis.feedbackType,
+        rcpt: analysis.originalRcptTo,
+        id: analysis.fields['message-id']
+      }
+    );
+  };
+
+  const json = (report) => [
+    '--b',
+    'Content-Type: application/json; name="xarf.json"',
+    'Content-Transfer-Encoding: base64',
+    'Content-Disposition: attachment; filename="xarf.json"',
+    '',
+    Buffer.from(JSON.stringify(report)).toString('base64'),
+    '--b--'
+  ];
+  const spam = {
+    feedbackType: 'abuse',
+    rcpt: ['someone@example.net'],
+    id: [COPY]
+  };
+
+  // (RFC 5965's, its type "xarf" and the rest in xarf.json, as Abusix
+  //  sends one; its sample is the message reported)
+  t.deepEqual(
+    await read([
+      'Content-Type: multipart/report; report-type=feedback-report; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain',
+      '',
+      'An abuse report.',
+      '--b',
+      'Content-Type: message/feedback-report',
+      '',
+      'Feedback-Type: xarf',
+      'User-Agent: Reporter/1.0',
+      'Version: 1',
+      '',
+      ...json({
+        Version: '3',
+        Report: {
+          ReportClass: 'Activity',
+          ReportType: 'Spam',
+          SmtpRcptToAddress: 'someone@example.net',
+          Samples: [
+            {
+              ContentType: 'message/rfc822',
+              Base64Encoded: true,
+              Payload: xarfSample()
+            }
+          ]
+        }
+      })
+    ]),
+    spam
+  );
+
+  // (version 4's, alone)
+  t.deepEqual(
+    await read([
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain',
+      '',
+      'An abuse report.',
+      ...json({
+        xarf_version: '4.2.0',
+        category: 'messaging',
+        type: 'spam',
+        smtp_to: 'someone@example.net',
+        evidence: [{ content_type: 'message/rfc822', payload: xarfSample() }]
+      })
+    ]),
+    spam
+  );
+
+  // (XARF 0.2's, its fields in its text and the message reported attached)
+  t.deepEqual(
+    await read([
+      'X-XARF: PLAIN',
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain; name="report.txt"',
+      '',
+      'Reported-From: reports@reportco.net',
+      'Category: abuse',
+      'Report-Type: spam',
+      '',
+      '--b',
+      'Content-Type: message/rfc822',
+      '',
+      Buffer.from(xarfSample(), 'base64').toString(),
+      '--b--'
+    ]),
+    { ...spam, rcpt: [] }
+  );
+
+  // (not a report of other abuse as one of spam, nor one with no type)
+  const other = await read([
+    'Content-Type: multipart/mixed; boundary="b"',
+    '',
+    ...json({
+      xarf_version: '4.2.0',
+      category: 'connection',
+      type: 'ddos',
+      evidence: [{ content_type: 'message/rfc822', payload: xarfSample() }]
+    })
+  ]);
+  t.is(other.feedbackType, 'other');
+  t.is(
+    await read([
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      ...json({ hello: 'world' })
+    ]),
+    null
+  );
 });
 
 test('trusts only our own servers’ X-Forward-Email-Sender', (t) => {
@@ -525,10 +782,22 @@ test.serial(
       Buffer.from(nestedReportOf(header, 'auth-failure'))
     );
     t.is(other.feedbackType, 'auth-failure');
+    // (with its feedback report only in its XARF part, it is read by that:
+    //  see 'reads an XARF report in every layout')
+    const noFeedback = nestedReportOf(header)
+      .replaceAll('feedback-report', 'x')
+      .replace(
+        Buffer.from(
+          'Feedback-Type: abuse\r\nUser-Agent: Feedback/1.0\r\nVersion: 1\r\nOriginal-Rcpt-To: <trap@example.org>\r\n'
+        ).toString('base64'),
+        ''
+      );
+    const xarf = await spamScanner.analyzeArf(Buffer.from(noFeedback));
+    t.is(xarf.feedbackType, 'abuse');
     // (and a message with no feedback report in it is none)
     t.is(
       await spamScanner.analyzeArf(
-        Buffer.from(nestedReportOf(header).replaceAll('feedback-report', 'x'))
+        Buffer.from(noFeedback.replace('"ReportType":"Spam"', '"x":"x"'))
       ),
       null
     );
@@ -537,7 +806,7 @@ test.serial(
     t.is(
       await spamScanner.analyzeArf(
         Buffer.from(
-          nestedReportOf(header).replaceAll('feedback-report', 'x') +
+          noFeedback.replace('"ReportType":"Spam"', '"x":"x"') +
             '\r\nContent-Type: message/feedback-report\r\n\r\nFeedback-Type: abuse\r\n'
         )
       ),
@@ -1690,5 +1959,81 @@ test.serial(
       }).split('.')[0],
       period
     );
+  }
+);
+
+test.serial(
+  'a report of one of our own mailboxes puts its sender on the denylist at once: its domain, or its address at a domain on the allowlist, never ours, and only for mail its domain signed',
+  async (t) => {
+    const { blockReportedByUs } = require('#helpers/arf-sender-block');
+    const { client } = t.context;
+    const resolver = {
+      async reverse() {
+        throw new Error('ENOTFOUND');
+      },
+      async resolve() {
+        throw new Error('ENOTFOUND');
+      }
+    };
+    const reporter = `nick@${env.WEB_HOST}`;
+    const id = randomUUID().slice(0, 8);
+
+    const domain = `spam-${id}.biz`;
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: `hr@${domain}`, dkim: true },
+        reporter
+      ),
+      [domain]
+    );
+    t.truthy(await client.get(`denylist:${domain}`));
+    t.true((await client.pttl(`denylist:${domain}`)) > 0);
+
+    // (at a truth source, the address alone)
+    const address = `spammer-${id}@${TRUTH_SOURCE}`;
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: address, dkim: true },
+        reporter
+      ),
+      [address]
+    );
+    t.is(await client.get(`denylist:${TRUTH_SOURCE}`), null);
+
+    // (none for mail its domain did not sign, or ours)
+    const unsigned = `other-${id}.biz`;
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: `hr@${unsigned}`, dkim: false },
+        reporter
+      ),
+      []
+    );
+    t.is(await client.get(`denylist:${unsigned}`), null);
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: `support@${env.WEB_HOST}`, dkim: true },
+        reporter
+      ),
+      []
+    );
+    t.deepEqual(
+      await blockReportedByUs(
+        client,
+        resolver,
+        { sender: `hr@${domain}`, dkim: true, ours: true },
+        reporter
+      ),
+      []
+    );
+    t.is(await client.get(`denylist:${env.WEB_HOST}`), null);
   }
 );

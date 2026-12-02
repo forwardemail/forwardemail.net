@@ -97,6 +97,40 @@ const Users = require('#models/users');
           await isDenylisted(user.email, client, resolver);
         } catch (err) {
           // If isDenylisted throws an error, the email is denylisted
+          //
+          // (only for a while, put there by a job or the MX servers, e.g. for
+          //  spam reports or bounces: not banned, but listed for the admins to
+          //  review, as such an entry can be got for a sender that is not one,
+          //  e.g. by sending again a message they signed, and lapses; what an
+          //  admin put on it, or is on it for good, does not lapse)
+          //
+          if (err.name === 'DenylistError' && err.denylistValue) {
+            // (when that cannot be told, no one is banned)
+            const ttl = await client
+              .pttl(`denylist:${err.denylistValue}`)
+              .catch((ttlErr) => {
+                errors.push({
+                  id: user._id.toString(),
+                  email: user.email,
+                  error: ttlErr.message
+                });
+                return null;
+              });
+            if (ttl === null) return;
+            if (ttl > 0) {
+              skippedKycUsers.push({
+                id: user._id.toString(),
+                email: user.email,
+                reason: `Denylisted for a while (${Math.ceil(
+                  ttl / 86_400_000
+                )} days left), automatically: not banned, review it (${
+                  err.message
+                })`
+              });
+              return;
+            }
+          }
+
           if (err.name === 'DenylistError') {
             logger.warn(
               `User ${user._id} (${user.email}) is denylisted: ${err.message}`
@@ -199,7 +233,7 @@ const Users = require('#models/users');
       const skippedKycUsersHtml =
         skippedKycUsers.count > 0
           ? `
-<h3 style="color: green;">✅ Skipped (KYC Verified) (${
+<h3 style="color: green;">✅ Skipped, not banned (KYC verified, or denylisted only for a while) (${
               skippedKycUsers.count
             })</h3>
 <div class="table-responsive"><table border="1" cellpadding="5" cellspacing="0" style="width: 100%; border-collapse: collapse;">
@@ -226,7 +260,7 @@ const Users = require('#models/users');
                 : ''
             }
         `.trim()
-          : '<p><em>No KYC-verified users were skipped.</em></p>';
+          : '<p><em>No users were skipped.</em></p>';
 
       const errorsHtml =
         errors.count > 0
@@ -276,7 +310,7 @@ const Users = require('#models/users');
     <td style="padding: 10px; color: red; font-weight: bold;">${bannedUsers.count}</td>
   </tr>
   <tr style="background: #f5fff5;">
-    <td style="padding: 10px;"><strong>KYC-verified users skipped</strong></td>
+    <td style="padding: 10px;"><strong>Users skipped (not banned)</strong></td>
     <td style="padding: 10px; color: green; font-weight: bold;">${skippedKycUsers.count}</td>
   </tr>
   <tr style="background: #fff8e1;">
@@ -303,7 +337,7 @@ ${errorsHtml}
 
 <hr style="margin: 30px 0; border: none; border-top: 2px solid #ddd;">
 
-<p style="color: #666; font-size: 12px; margin-top: 20px;"><em>This is an automated report from the denylisted users check job. Users with verified KYC status are automatically skipped to prevent false positives.</em></p>
+<p style="color: #666; font-size: 12px; margin-top: 20px;"><em>This is an automated report from the denylisted users check job. Users with verified KYC status, and users denylisted only for a while (automatically, e.g. for spam reports or bounces, which lapses), are not banned, to prevent false positives.</em></p>
       `.trim();
 
       await emailHelper({
@@ -312,7 +346,7 @@ ${errorsHtml}
           to: config.alertsEmail,
           subject: `Denylisted Users Check: ${bannedUsers.count} banned, ${
             skippedKycUsers.count
-          } skipped (KYC)${errors.count > 0 ? `, ${errors.count} errors` : ''}`
+          } skipped${errors.count > 0 ? `, ${errors.count} errors` : ''}`
         },
         locals: {
           message: summaryHtml

@@ -4108,7 +4108,7 @@ Forward Email 在转发过程中保留原始邮件头，同时通过 MX 代码�
 * **邮件头保留**：转发时保留原始认证邮件头
 * **电子邮件认证强制执行**：来自非白名单发送者的邮件必须通过 SPF 或 DKIM 中的至少一项（类似于 Gmail、Outlook 和 Yahoo 自 2024 年以来的要求）。没有任何通过认证的邮件将被拒绝，返回 550 错误代码。DMARC 策略 `p=reject` 和 `p=quarantine` 将被强制执行。
 * **HELO/EHLO 拒绝列表检查**：在 SMTP HELO/EHLO 问候期间提供的主机名将与我们的拒绝列表进行比对检查，即使 IPv6 发送者缺少反向 DNS 记录也能提供保护
-* **Spam Scanner**：入站和出站邮件均使用 [Spam Scanner](https://spamscanner.net) 扫描，这是我们的开源垃圾邮件、钓鱼和病毒过滤器。被标记为垃圾邮件的入站邮件会投递到您邮箱的 Spam 文件夹，或带有 `X-Spam-Flag` 和 `X-Spam-Status` 标头转发，以便您的邮箱提供商进行归类。最确定是垃圾邮件的邮件会以 421 错误代码被暂缓接收，这样合法发件人会重试，误报也可以得到纠正
+* **Spam Scanner**：入站和出站邮件均使用 [Spam Scanner](https://spamscanner.net) 扫描，这是我们的开源垃圾邮件、钓鱼和病毒过滤器。被标记为垃圾邮件的入站邮件会投递到您邮箱的 Spam 文件夹，或带有 `X-Spam-Flag` 和 `X-Spam-Status` 标头转发，以便您的邮箱提供商进行归类。最确定是垃圾邮件的邮件会以 421 错误代码被暂缓接收，这样合法发件人会重试，误报也可以得到纠正（您的邮箱仍会在其 Spam 文件夹中收到它：只有转发会被暂缓）
 * **发件人信誉**：被我们多位客户举报为垃圾邮件的发件人，或向我们客户域名下许多不存在的地址发信的发件人，会被列入[拒绝名单](#do-you-have-a-denylist) 7 天
 * **防止邮件头注入**：使用 striptags 库进行输入验证和清理
 * **高级保护**：复杂的钓鱼检测，包括伪造检测、冒充防护和用户通知系统
@@ -4142,6 +4142,8 @@ Forward Email 实施了多层保护：
 
 * **成人相关内容保护**（默认关闭）：如果启用，您发送的邮件中的链接将通过 <a href="https://developers.cloudflare.com/1.1.1.1/setup/#1111-for-families" target="_blank" rel="noopener noreferrer">Cloudflare 家庭过滤器</a>进行检查，链接到被其以成人相关内容或恶意软件为由拦截的网站的邮件将不会发送。
 * **可执行保护**（默认开启）：如果禁用，您发送的带有可执行文件附件（如 .exe、.js 或 .bat 文件，包括压缩包内的文件）的邮件将不再被拦截。
+
+您收到的邮件同样按这些设置进行检查：被这些设置拦截的邮件以及含有病毒的邮件，不会投递到您的邮箱，也不会被转发。
 
 垃圾邮件过滤和网络钓鱼防护始终开启，无法禁用：您发送的邮件如果包含指向 Cloudflare 恶意软件过滤器因网络钓鱼或恶意软件而拦截的网站的链接，将不会被发送。免费计划的域名使用默认设置。成人内容防护以前默认开启，在此项变更时已对所有域名关闭，如需使用，请重新开启。这些设置与[禁用特定别名](#can-i-disable-specific-aliases)是两回事。
 
@@ -4524,7 +4526,7 @@ Forward Email 完全依赖两个关键基础设施提供商，且均未使用第
    * 解析转发地址以确保唯一性（因为我们不希望向同一地址发送重复邮件或产生额外不必要的 SMTP 客户端连接）。
    * 对于每个转发地址，我们通过我们的 API 端点 `/v1/max-forwarded-addresses` 查询其域名（以确定该域名每个别名允许转发的地址数量，例如默认是 10 个——详见章节 [每个别名转发的最大地址限制](#is-there-a-maximum-limit-on-the-number-of-email-addresses-i-can-forward-to-per-alias)）。如果超过此限制，则会发生 550 错误，发送者将收到该收件人的退信。
    * 我们通过 API 端点 `/v1/settings` 查询原始收件人的设置，该端点支持付费用户查询（并为免费用户提供回退）。这会返回一个配置对象，包含高级设置，如 `port`（数字，例如 `25`）、`has_adult_content_protection`（布尔值）、`has_phishing_protection`（布尔值，始终为 `true`）、`has_executable_protection`（布尔值）和 `has_virus_protection`（布尔值，始终为 `true`）。
-   * 免费计划用户使用默认设置：成人内容防护关闭，网络钓鱼防护和可执行文件防护开启。付费计划用户可以在 Forward Email 仪表板中域名的高级设置页面更改这些设置（请参阅[我可以禁用成人内容、网络钓鱼、可执行文件或病毒扫描吗](#can-i-disable-adult-content-phishing-executable-or-virus-scanning)）。这些设置适用于您通过我们的 SMTP 服务器和 API 发送的邮件；我们收到的邮件按默认设置扫描。
+   * 免费计划用户使用默认设置：成人内容防护关闭，网络钓鱼防护和可执行文件防护开启。付费计划用户可以在 Forward Email 仪表板中域名的高级设置页面更改这些设置（请参阅[我可以禁用成人内容、网络钓鱼、可执行文件或病毒扫描吗](#can-i-disable-adult-content-phishing-executable-or-virus-scanning)）。这些设置既适用于您通过我们的 SMTP 服务器和 API 发送的邮件，也适用于我们收到的邮件。
 
 10. 对于每个处理过的收件人的转发地址，我们执行以下操作：
 

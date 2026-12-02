@@ -17,6 +17,7 @@ const util = require('node:util');
 const { Writable } = require('node:stream');
 const { randomUUID } = require('node:crypto');
 const { Buffer } = require('node:buffer');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
@@ -37,7 +38,9 @@ const IMAP = require('../../imap-server');
 const MX = require('../../mx-server');
 const SQLite = require('../../sqlite-server');
 
+const Aliases = require('#models/aliases');
 const Domains = require('#models/domains');
+const Emails = require('#models/emails');
 const Logs = require('#models/logs');
 const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
@@ -182,6 +185,13 @@ async function setup(t) {
       ms('5m')
     );
   map.set('mx:test.com', mxRecord('test.com'));
+  // (no SPF record, as before, but an answer: the logs of its mail are
+  //  linked to the domains they name by looking each up, and one that fails
+  //  leaves a log unlinked, see `parseLog` in `app/models/logs.js`)
+  map.set(
+    'txt:test.com',
+    resolver.spoofPacket('test.com', 'TXT', ['test'], true, ms('5m'))
+  );
   map.set(`mx:${domain.name}`, mxRecord(domain.name));
   map.set(`mx:${forwardDomain}`, mxRecord(forwardDomain));
   map.set(
@@ -911,6 +921,27 @@ async function setupMailbox(t, domain, user, name = 'box') {
   return { address: `${name}@${domain.name}`, count, withClient };
 }
 
+//
+// The domain's mail goes to its own server on port 25, as it does unless
+// set otherwise: a mailbox then gets its mail alone (with the custom port
+// `setup` sets, its own server gets every address's mail as well, see
+// `getRecipients`)
+//
+async function withDefaultPort(t, domain, fn) {
+  const setPort = async (port) => {
+    await Domains.findByIdAndUpdate(domain._id, { $set: { smtp_port: port } });
+    await t.context.client.del(`v1_settings:${domain.name}`);
+  };
+
+  const { smtp_port: port } = await Domains.findById(domain._id).lean();
+  await setPort('25');
+  try {
+    return await fn();
+  } finally {
+    await setPort(port);
+  }
+}
+
 test.serial(
   'out of monitor mode spam is filed in the Spam folder of a mailbox, with its headers',
   async (t) => {
@@ -936,6 +967,176 @@ test.serial(
     t.deepEqual(headerValues(raw, 'X-Spam-Scanner-Flag'), ['YES']);
     t.deepEqual(headerValues(raw, 'X-Spam-Scanner-Score'), ['8']);
     t.deepEqual(headerValues(raw, 'X-Spam-Flag'), ['YES']);
+  }
+);
+
+test.serial(
+  'out of monitor mode spam filed in the Spam folder gets no vacation reply, and a wanted message does',
+  async (t) => {
+    const { domain, resolver, send, user } = await setup(t);
+    await Domains.findByIdAndUpdate(domain._id, { $set: { has_smtp: true } });
+    const box = await setupMailbox(t, domain, user);
+    await Aliases.findOneAndUpdate(
+      { domain: domain._id, name: 'box' },
+      {
+        $set: {
+          vacation_responder: {
+            is_enabled: true,
+            start_date: new Date(),
+            subject: 'Out of Office',
+            message: 'I am out of the office.'
+          }
+        }
+      }
+    );
+    // (vacation replies go to authentic senders only: SPF passes for the
+    //  sender's domain, which DMARC aligns)
+    const map = new Map();
+    map.set(
+      'txt:test.com',
+      resolver.spoofPacket(
+        'test.com',
+        'TXT',
+        [`v=spf1 ip4:${IP_ADDRESS} -all`],
+        true,
+        ms('5m')
+      )
+    );
+    map.set(
+      'txt:_dmarc.test.com',
+      resolver.spoofPacket(
+        '_dmarc.test.com',
+        'TXT',
+        ['v=DMARC1; p=none;'],
+        true,
+        ms('5m')
+      )
+    );
+    await resolver.options.cache.mset(map);
+    const replies = () =>
+      Emails.countDocuments({ user: user._id, is_bounce: true });
+
+    enforceWithScore(t, 8);
+    await withDefaultPort(t, domain, () =>
+      send(spamLines(domain, randomUUID(), box.address), box.address)
+    );
+    t.is(await box.count('Spam'), 1);
+
+    enforceWithScore(t, 1);
+    const id = randomUUID();
+    await withDefaultPort(t, domain, () =>
+      send(spamLines(domain, id, box.address), box.address)
+    );
+    t.is(await box.count('INBOX'), 1);
+    await pWaitFor(async () => (await replies()) === 1, {
+      timeout: ms('15s')
+    });
+    // (one, to the wanted message: the spam got none, and a sender gets
+    //  one at most)
+    const email = await Emails.findOne({ user: user._id, is_bounce: true });
+    const raw = await Emails.getMessage(email.message, true);
+    t.deepEqual(headerValues(raw, 'In-Reply-To'), [`<${id}@test.com>`]);
+  }
+);
+
+test.serial(
+  'out of monitor mode spam to a mailbox of our own is filed in its Spam folder too, but not to our abuse address',
+  async (t) => {
+    const { domain, send, user } = await setup(t);
+    const { webHost } = config;
+    config.webHost = domain.name;
+    t.teardown(() => {
+      config.webHost = webHost;
+    });
+    const box = await setupMailbox(t, domain, user, 'whitelist');
+    const abuse = await setupMailbox(
+      t,
+      domain,
+      user,
+      config.abuseEmail.split('@')[0]
+    );
+    enforceWithScore(t, 8);
+    await send(spamLines(domain, randomUUID(), box.address), box.address);
+    t.is(await box.count('Spam'), 1);
+    t.is(await box.count('INBOX'), 0);
+    // (whose reports carry the spam they report)
+    await send(spamLines(domain, randomUUID(), abuse.address), abuse.address);
+    t.is(await abuse.count('INBOX'), 1);
+    t.is(await abuse.count('Spam'), 0);
+  }
+);
+
+test.serial(
+  'mail to our abuse address (e.g. a report from our webmail) gets no vacation reply, and mail to another mailbox does',
+  async (t) => {
+    const { domain, resolver, send, user } = await setup(t);
+    await Domains.findByIdAndUpdate(domain._id, { $set: { has_smtp: true } });
+    const { webHost } = config;
+    config.webHost = domain.name;
+    t.teardown(() => {
+      config.webHost = webHost;
+    });
+    const abuse = await setupMailbox(
+      t,
+      domain,
+      user,
+      config.abuseEmail.split('@')[0]
+    );
+    const box = await setupMailbox(t, domain, user);
+    await Aliases.updateMany(
+      { domain: domain._id },
+      {
+        $set: {
+          vacation_responder: {
+            is_enabled: true,
+            start_date: new Date(),
+            subject: 'Out of Office',
+            message: 'I am out of the office.'
+          }
+        }
+      }
+    );
+    const map = new Map();
+    map.set(
+      'txt:test.com',
+      resolver.spoofPacket(
+        'test.com',
+        'TXT',
+        [`v=spf1 ip4:${IP_ADDRESS} -all`],
+        true,
+        ms('5m')
+      )
+    );
+    map.set(
+      'txt:_dmarc.test.com',
+      resolver.spoofPacket(
+        '_dmarc.test.com',
+        'TXT',
+        ['v=DMARC1; p=none;'],
+        true,
+        ms('5m')
+      )
+    );
+    await resolver.options.cache.mset(map);
+    const replies = () =>
+      Emails.countDocuments({ user: user._id, is_bounce: true });
+
+    await withDefaultPort(t, domain, async () => {
+      await send(spamLines(domain, randomUUID(), abuse.address), abuse.address);
+      t.is(await abuse.count('INBOX'), 1);
+      // (another mailbox's reply, the control, comes after it)
+      const id = randomUUID();
+      await send(spamLines(domain, id, box.address), box.address);
+      await pWaitFor(async () => (await replies()) === 1, {
+        timeout: ms('15s')
+      });
+    });
+    // (one, from the other mailbox)
+    await delay(ms('2s'));
+    t.is(await replies(), 1);
+    const email = await Emails.findOne({ user: user._id, is_bounce: true });
+    const raw = await Emails.getMessage(email.message, true);
+    t.false(raw.includes(abuse.address));
   }
 );
 
@@ -1001,12 +1202,16 @@ test.serial(
 );
 
 test.serial(
-  'out of monitor mode a message at the reject threshold is deferred (421, no score) for a mailbox and a forward, and in monitor mode delivered',
+  'out of monitor mode a message at the reject threshold is deferred (421, no score) for a forward, filed in the Spam folder of a mailbox, and in monitor mode delivered',
   async (t) => {
     const { domain, received, send, user } = await setup(t);
     const box = await setupMailbox(t, domain, user);
     const scans = enforceWithScore(t, 20);
-    for (const to of [box.address, `bob@${domain.name}`]) {
+    const forwarded = `bob@${domain.name}`;
+    // (to a forward, and to a mailbox that also forwards, here to the
+    //  domain's own server: the mailbox gets it, in its spam folder, and the
+    //  sender is deferred for the forward)
+    for (const to of [forwarded, box.address]) {
       const err = await t.throwsAsync(
         send(spamLines(domain, randomUUID(), to), to)
       );
@@ -1015,24 +1220,33 @@ test.serial(
         err.response,
         /detected as spam by Spam Scanner, please try again later/
       );
-      t.false(err.response.includes('20'));
+      // (the score, 20, not an address the reply names)
+      t.notRegex(err.response, /\b20\b/);
     }
 
     t.is(scans(), 2);
     t.is(received.length, 0);
     t.is(await box.count('INBOX'), 0);
-    t.is(await box.count('Spam'), 0);
+    t.is(await box.count('Spam'), 1);
 
-    // (each is stored in the logs, as spam, for the domain's admins and
-    //  Admin > Spam to see, see `parseLog` in `app/models/logs.js`; without
-    //  its score)
+    // (to a mailbox alone it is accepted, and filed as spam)
+    await withDefaultPort(t, domain, () =>
+      send(spamLines(domain, randomUUID(), box.address), box.address)
+    );
+    t.is(scans(), 3);
+    t.is(await box.count('INBOX'), 0);
+    t.is(await box.count('Spam'), 2);
+
+    // (each deferral is stored in the logs, as spam, for the domain's admins
+    //  and Admin > Spam to see, see `parseLog` in `app/models/logs.js`;
+    //  without its score)
     let logs;
     await pWaitFor(
       async () => {
         logs = await Logs.find({
           'err.message': /detected as spam by Spam Scanner/,
           'meta.session.envelope.rcptTo.address': {
-            $in: [box.address, `bob@${domain.name}`]
+            $in: [box.address, forwarded]
           }
         }).lean();
         return logs.length === 2;
@@ -1042,10 +1256,12 @@ test.serial(
     for (const log of logs) {
       t.is(log.bounce_category, 'spam');
       t.is(log.err.responseCode, 421);
-      t.false(
+      // (the mailbox's copy has them, as the mailbox's owner sees)
+      t.is(
         Object.keys(log.meta?.session?.headers || {}).some((key) =>
           key.toLowerCase().startsWith('x-spam')
-        )
+        ),
+        log.meta.session.envelope.rcptTo[0].address === box.address
       );
     }
 
@@ -1054,6 +1270,64 @@ test.serial(
     await pWaitFor(() => received.length === 1, { timeout: ms('20s') });
     // (monitor mode: nothing a client or filter acts on)
     t.deepEqual(headerValues(received[0], 'X-Spam-Flag'), []);
+  }
+);
+
+test("an allowlisted sender's message keeps a log for each thing that happened to it (e.g. its deferral beside its spam scan's), its retries sharing one", (t) => {
+  const log = (message, responseCode) => ({
+    message,
+    meta: {
+      level: 'error',
+      session: { isAllowlisted: true, fingerprint: 'abc123' }
+    },
+    err: { message, responseCode }
+  });
+  const deferral = Logs.getQueryHash(
+    log('The message was detected as spam by Spam Scanner', 421)
+  );
+  t.not(Logs.getQueryHash(log('Spam Scanner found spam')), deferral);
+  t.is(
+    Logs.getQueryHash(
+      log('The message was detected as spam by Spam Scanner', 421)
+    ),
+    deferral
+  );
+});
+
+test.serial(
+  'out of monitor mode a message at the reject threshold to a mailbox that also forwards is forwarded, marked as spam, once the sender has retried as long as a partly delivered message is waited for, and not stored twice',
+  async (t) => {
+    const { domain, received, send, user } = await setup(t);
+    // (here the mailbox forwards to the domain's own server, see
+    //  `withDefaultPort`)
+    const box = await setupMailbox(t, domain, user);
+    const { partialDeliveryRetryWindow } = config;
+    config.partialDeliveryRetryWindow = ms('2s');
+    t.teardown(() => {
+      config.partialDeliveryRetryWindow = partialDeliveryRetryWindow;
+    });
+    enforceWithScore(t, 20);
+    const id = randomUUID();
+    const lines = spamLines(domain, id, box.address);
+    const err = await t.throwsAsync(send(lines, box.address));
+    t.is(err.responseCode, 421);
+    t.is(await box.count('Spam'), 1);
+    t.is(received.length, 0);
+
+    // (a retry within it is deferred again, and the mailbox has it once)
+    const again = await t.throwsAsync(send(lines, box.address));
+    t.is(again.responseCode, 421);
+    t.is(received.length, 0);
+
+    // (past it the message is accepted, and the forward gets it too, marked
+    //  as spam, rather than the message being accepted without it)
+    await delay(ms('2s'));
+    await send(lines, box.address);
+    const copy = received.find((raw) => raw.includes(`<${id}@test.com>`));
+    t.truthy(copy);
+    t.deepEqual(headerValues(copy, 'X-Spam-Flag'), ['YES']);
+    t.is(await box.count('Spam'), 1);
+    t.is(await box.count('INBOX'), 0);
   }
 );
 
@@ -1089,10 +1363,64 @@ test.serial(
 );
 
 test.serial(
-  'out of monitor mode the GTUBE test string, scanned for real, is deferred (421)',
+  'out of monitor mode a program attachment, scanned for real, is not delivered to a mailbox of a domain with executable protection (the default), and is once it is turned off',
   async (t) => {
     withColdStartTime(t);
-    const { domain, received, send } = await setup(t);
+    const { domain, send, user } = await setup(t);
+    const box = await setupMailbox(t, domain, user);
+    const { monitorOnly } = config.spamScanner;
+    config.spamScanner.monitorOnly = false;
+    t.teardown(() => {
+      config.spamScanner.monitorOnly = monitorOnly;
+    });
+    const lines = () => [
+      `To: ${box.address}`,
+      'From: sender@test.com',
+      'Subject: The installer',
+      `Message-ID: <${randomUUID()}@test.com>`,
+      'Date: Sun, 11 Oct 2026 10:00:00 +0000',
+      'MIME-Version: 1.0',
+      'Content-Type: multipart/mixed; boundary="b"',
+      '',
+      '--b',
+      'Content-Type: text/plain',
+      '',
+      'Here it is.',
+      '--b',
+      'Content-Type: application/octet-stream; name="setup.exe"',
+      'Content-Disposition: attachment; filename="setup.exe"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      Buffer.concat([Buffer.from('MZ'), Buffer.alloc(254)]).toString('base64'),
+      '--b--'
+    ];
+
+    await withDefaultPort(t, domain, async () => {
+      const err = await t.throwsAsync(send(lines(), box.address));
+      t.is(err.responseCode, 421);
+      t.regex(err.response, /blocked by Spam Scanner/);
+      t.regex(err.response, /setup\.exe/);
+      t.is(await box.count('INBOX'), 0);
+      t.is(await box.count('Spam'), 0);
+
+      // (turned off, as the domain's admins can, it is delivered: here as
+      //  spam, which a program attachment counts toward)
+      await Domains.findByIdAndUpdate(domain._id, {
+        $set: { has_executable_protection: false }
+      });
+      await t.context.client.del(`v1_settings:${domain.name}`);
+      await send(lines(), box.address);
+      t.is((await box.count('INBOX')) + (await box.count('Spam')), 1);
+    });
+  }
+);
+
+test.serial(
+  'out of monitor mode the GTUBE test string, scanned for real, is deferred (421) for a forward, and filed in the Spam folder of a mailbox',
+  async (t) => {
+    withColdStartTime(t);
+    const { domain, received, send, user } = await setup(t);
+    const box = await setupMailbox(t, domain, user);
     const { monitorOnly } = config.spamScanner;
     config.spamScanner.monitorOnly = false;
     t.teardown(() => {
@@ -1112,5 +1440,22 @@ test.serial(
     t.is(err.responseCode, 421);
     t.regex(err.response, /detected as spam by Spam Scanner/);
     t.is(received.length, 0);
+
+    await withDefaultPort(t, domain, () =>
+      send(
+        [
+          `To: ${box.address}`,
+          'From: sender@test.com',
+          'Subject: Test spam mail (GTUBE)',
+          `Message-ID: <${randomUUID()}@test.com>`,
+          'Date: Sun, 11 Oct 2026 10:00:00 +0000',
+          '',
+          'XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.34X'
+        ],
+        box.address
+      )
+    );
+    t.is(await box.count('INBOX'), 0);
+    t.is(await box.count('Spam'), 1);
   }
 );

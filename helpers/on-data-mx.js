@@ -361,6 +361,12 @@ function shouldSendVacationOrBounce(headers, session) {
       // e.g. feedback@arf.mail.yahoo.com, scomp-feedback@arf.mail.yahoo.com
       /^[^@]*feedback[^@]*@arf\./i.test(
         checkSRS(session.envelope.mailFrom.address)
+      ) ||
+      // nor for mail to our abuse address (and abuse+...@): reports, e.g.
+      // from Report spam in our webmail or a feedback loop whatever its
+      // layout, are answered by no auto-reply of its mailbox's
+      session.envelope.rcptTo.some((rcpt) =>
+        spamScanner.isAbuseAddress(rcpt?.address)
       )
     )
   );
@@ -936,9 +942,11 @@ async function imap(alias, headers, session, body, _spamScan) {
         allowlistValue: session.allowlistValue,
         // (sieve vacation auto-replies follow the same rules as vacation
         // responders, and go to the authenticated From address)
+        // (nor to spam, which is filed in the spam folder, see `isSpam` below)
         canAutoReply:
           shouldSendVacationOrBounce(headers, session) &&
-          isAuthenticatedSender(session),
+          isAuthenticatedSender(session) &&
+          !(spamScanner.isEnforcing() && _spamScan?.isSpam === true),
         autoReplyTo: session.originalFromAddress,
         // Pass sender for iMIP REPLY processing (sender/attendee match validation)
         // Use checkSRS to unwrap SRS-rewritten addresses for proper sender/attendee matching
@@ -966,11 +974,12 @@ async function imap(alias, headers, session, body, _spamScan) {
             : session.arrivalDate.toISOString(),
         raw: Buffer.concat([sealHeaders, unsealed]),
         // out of monitor mode, spam is filed in the spam folder (see `isSpam`
-        // in the `tmp` action of `helpers/parse-payload.js`), but not for
-        // our own addresses (see `isOurAddress`)
+        // in the `tmp` action of `helpers/parse-payload.js`), as for any
+        // mailbox for our own addresses too, but not for our abuse address,
+        // whose reports carry the spam they report (see `isAbuseAddress`)
         ...(spamScanner.isEnforcing() &&
         _spamScan?.isSpam === true &&
-        !spamScanner.isOurAddress(alias.address)
+        !spamScanner.isAbuseAddress(alias.address)
           ? { isSpam: true }
           : {}),
         timeout: ms('1m')
@@ -3356,6 +3365,24 @@ async function handleData(session, headers, body) {
     !shouldRejectUnauthenticatedGmail &&
     spamScanner.shouldScanInbound(session) &&
     spamScanner.isSampledInbound();
+  //
+  // (out of monitor mode, link hosts are also looked up for adult content
+  //  when the domain of a recipient blocks it, see `isBlockedInbound`
+  //  below: its settings are read as `getRecipients` reads them, cached)
+  //
+  const settings =
+    spamScanning && spamScanner.isEnforcing()
+      ? await Promise.all(
+          _.uniq(
+            session.envelope.rcptTo.map((rcpt) =>
+              parseHostFromDomainOrAddress(rcpt.address)
+            )
+          ).map((domain) => getRecipients.getDomainSettings.call(this, domain))
+        )
+      : [];
+  const adult = settings.some(
+    (body) => getRecipients.protectionOfSettings(body).adult
+  );
   const spamScanPromise = spamScanning
     ? spamScanner.scan(raw, {
         session,
@@ -3365,21 +3392,14 @@ async function handleData(session, headers, body) {
         stage: 'received',
         client: this.client,
         resolver: this.resolver,
-        signal: spamScanAbort.signal
+        signal: spamScanAbort.signal,
+        ...(adult ? { protection: { adult: true } } : {})
       })
     : Promise.resolve(null);
 
   // this is the core logic that determines where to forward and deliver emails to
-  // (inbound mail is scanned with the default Spam Scanner settings, see
-  //  `protectionOf`: its link hosts are not looked up, as the recipients and
-  //  their domains' settings are not known until `getRecipients` is done)
-  // TODO: once out of monitor mode, apply each recipient domain's settings
-  //       (`has_adult_content_protection`, `has_phishing_protection` and
-  //       `has_executable_protection` from `helpers/get-settings.js`) to
-  //       the scan after it is awaited below: only what blocks outbound mail
-  //       (`getOutboundBlockingMessages`), not the lookalike and script
-  //       findings that only count toward the score, and with a temporary
-  //       error (421)
+  // (each recipient domain's Spam Scanner settings are applied to the scan
+  //  once it is awaited below, see `isBlockedInbound`)
   mark(session, 'checks');
   const data = await getRecipients.call(this, session).catch((err) => {
     spamScanAbort.abort();
@@ -3482,31 +3502,83 @@ async function handleData(session, headers, body) {
 
   //
   // out of monitor mode, a message at Spam Scanner's reject threshold (15 by
-  // default) is deferred with a temporary error (421), for every recipient,
+  // default) is not forwarded: it is deferred with a temporary error (421),
   // so a legitimate sender retries and a wrong decision can be undone (it is
   // scanned again then); it is never rejected outright, and the response has
   // no score, which would help tune spam to pass
-  // (spam below it is delivered: in the spam folder of IMAP mailboxes, see
-  //  `imap()`, and forwarded with the X-Spam-* headers, so the destination
-  //  can file it as spam)
+  // (an IMAP mailbox still gets it, in its spam folder, see `imap()`, as it
+  //  does spam below it, which is also forwarded with the X-Spam-* headers so
+  //  the destination can file it as spam; with forwarding recipients too, the
+  //  sender is deferred for those only, see `getDeliveryOutcome`, until it
+  //  has retried as long as one waits for a partly delivered message: then
+  //  they get it too, marked as spam, rather than the message being accepted
+  //  without them, as a mailbox has it)
   // (nor is a message to our abuse address, whose reports must arrive, see
   //  `isAbuseAddress`; its other recipients' copies are filed as spam)
   // (stored in the logs as spam, see `bounceCategory`, as the domain's
   //  admins and Admin > Spam see it; before the headers below are added, so
   //  its log does not show its score either)
   //
-  if (
+  const spamError = () =>
+    new SMTPError(
+      'The message was detected as spam by Spam Scanner, please try again later; for more information visit https://spamscanner.net',
+      { responseCode: 421, bounceCategory: 'spam' }
+    );
+  const isRejectedSpam =
     delivered &&
     spamScanner.isRejectedInbound(spamScan) &&
     !session.envelope.rcptTo.some((rcpt) =>
       spamScanner.isAbuseAddress(rcpt?.address)
-    )
-  ) {
-    throw new SMTPError(
-      'The message was detected as spam by Spam Scanner, please try again later; for more information visit https://spamscanner.net',
-      { responseCode: 421, bounceCategory: 'spam' }
     );
-  }
+  //
+  // out of monitor mode, what a recipient's domain blocks (a virus, a
+  // program attachment unless turned off, a link to an adult site when
+  // turned on, see `getInboundBlockingMessages`) is not delivered to it,
+  // nor forwarded: it is deferred (421), as spam at the reject threshold is,
+  // also for a mailbox, which never gets it, in its spam folder or not
+  // (not to our abuse address, whose reports carry what they report)
+  //
+  const isBlockedInbound = (address, protection) =>
+    spamScan &&
+    spamScanner.isEnforcing() &&
+    !spamScanner.isAbuseAddress(address)
+      ? spamScanner.getInboundBlockingMessages(spamScan, protection)
+      : [];
+  const blockedError = (messages) =>
+    new SMTPError(
+      `${spamScanner.getBlockedResponse(
+        messages
+      )}; for more information visit https://spamscanner.net`,
+      { responseCode: 421, bounceCategory: 'virus' }
+    );
+  const isAnyBlocked =
+    data.imap.some(
+      (alias) => isBlockedInbound(alias.address, alias.protection).length > 0
+    ) ||
+    data.normalized.some(
+      (recipient) =>
+        isBlockedInbound(recipient.recipient, recipient.protection).length > 0
+    );
+  if (isRejectedSpam && data.imap.length === 0 && !isAnyBlocked)
+    throw spamError();
+  const isDeferredSpam = isRejectedSpam && !isPastRetryWindow(session);
+
+  // (a forwarding recipient deferred: with a bounce for each alias it is
+  //  for, as `forward()` names them, e.g. each a webhook serves)
+  const deferForward = (recipient, err) => ({
+    accepted: [],
+    bounces: (recipient.webhook
+      ? Object.keys(recipient.replacements)
+      : [recipient.recipient]
+    ).map((address) => ({
+      address,
+      destination: recipient.webhook || recipient.to[0],
+      host: recipient.host,
+      err,
+      recipient
+    })),
+    vacationResponder: false
+  });
 
   // (a report to our abuse address alone, which carries the spam it reports,
   //  gets only the X-Spam-Scanner-* headers, which say what was found in it
@@ -3553,9 +3625,13 @@ async function handleData(session, headers, body) {
           async (aliases) => {
             const results = [];
             for (const alias of aliases) {
-              // (a Sieve script can reject one address of a mailbox only)
+              // (a Sieve script can reject one address of a mailbox only, as
+              //  can the Spam Scanner settings of its domain)
               const failed = results.find((r) =>
-                r.bounces.some((bounce) => bounce.err.mailboxIssue !== 'sieve')
+                r.bounces.some(
+                  (bounce) =>
+                    bounce.err.mailboxIssue !== 'sieve' && !bounce.isBlocked
+                )
               );
               if (failed) {
                 results.push({
@@ -3571,6 +3647,25 @@ async function handleData(session, headers, body) {
                         .join(alias.address)
                     })
                   })),
+                  vacationResponders: []
+                });
+                continue;
+              }
+
+              const blocked = isBlockedInbound(alias.address, alias.protection);
+              if (blocked.length > 0) {
+                results.push({
+                  accepted: [],
+                  bounces: [
+                    {
+                      address: alias.address,
+                      destination: alias.address,
+                      isMailbox: true,
+                      isBlocked: true,
+                      err: blockedError(blocked),
+                      aliasId: alias.id
+                    }
+                  ],
                   vacationResponders: []
                 });
                 continue;
@@ -3596,16 +3691,23 @@ async function handleData(session, headers, body) {
     // forwarding
     data.normalized.length === 0
       ? Promise.resolve()
-      : pMapSeries(data.normalized, (recipient) =>
-          forward.call(
+      : pMapSeries(data.normalized, (recipient) => {
+          const blocked = isBlockedInbound(
+            recipient.recipient,
+            recipient.protection
+          );
+          if (blocked.length > 0)
+            return deferForward(recipient, blockedError(blocked));
+          if (isDeferredSpam) return deferForward(recipient, spamError());
+          return forward.call(
             this,
             recipient,
             // clone headers to prevent mutations
             new Headers(headers.build(), { Iconv }),
             session,
             body
-          )
-        )
+          );
+        })
   ]);
 
   const accepted = [];
@@ -3650,9 +3752,12 @@ async function handleData(session, headers, body) {
 
   //
   // send vacation responders if necessary in series
+  // (not to spam, filed in the spam folder of a mailbox or forwarded marked
+  //  as spam: a reply to it would go to whom a spammer named)
   //
   if (
     shouldSendVacationOrBounce(headers, session) &&
+    !(spamScanner.isEnforcing() && spamScan?.isSpam === true) &&
     vacationResponders.length > 0
   ) {
     pMapSeries(
@@ -3793,6 +3898,23 @@ async function handleData(session, headers, body) {
 // the notes in `onDataMX` above). Returns `{ action, err }` where action is
 // "accept", "defer" (4xx), or "reject" (nothing was delivered).
 //
+// How long the sender has been retrying a message (since its first attempt)
+function getRetryAge(session) {
+  const firstArrivalTime = Number.isFinite(session.fingerprintFirstArrivalTime)
+    ? session.fingerprintFirstArrivalTime
+    : session.arrivalTime;
+  return session.arrivalTime - firstArrivalTime;
+}
+
+// Whether the sender retried a partly delivered message long enough: the
+// recipients that do not have it yet are no longer waited for
+function isPastRetryWindow(session) {
+  return (
+    getRetryAge(session) >=
+    Math.min(config.partialDeliveryRetryWindow, config.fingerprintTTL / 2)
+  );
+}
+
 function getDeliveryOutcome(session, accepted, bounces) {
   if (accepted.length === 0) {
     // (a recipient's block, a temporary error for months, does not hold up
@@ -3804,13 +3926,8 @@ function getDeliveryOutcome(session, accepted, bounces) {
     return { action: 'reject', err };
   }
 
-  const firstArrivalTime = Number.isFinite(session.fingerprintFirstArrivalTime)
-    ? session.fingerprintFirstArrivalTime
-    : session.arrivalTime;
-  const age = session.arrivalTime - firstArrivalTime;
-  const isRetryWindowExceeded =
-    age >=
-    Math.min(config.partialDeliveryRetryWindow, config.fingerprintTTL / 2);
+  const age = getRetryAge(session);
+  const isRetryWindowExceeded = isPastRetryWindow(session);
   //
   // A failure on our side is retried past that window (see
   // `isInternalError`), but given up on before most senders stop retrying
@@ -3913,6 +4030,17 @@ function combineBounceErrors(bounces, summary) {
 
   // set SMTP response code equal to lowest error code
   err.responseCode = codes.sort((a, b) => a - b)[0];
+
+  // (with their category when they share one, e.g. spam, see
+  //  `bounceCategory` in `helpers/get-bounce-info.js`)
+  const categories = new Set(
+    bounces.map((bounce) => bounce.err.bounceCategory)
+  );
+  if (
+    categories.size === 1 &&
+    typeof bounces[0].err.bounceCategory === 'string'
+  )
+    err.bounceCategory = bounces[0].err.bounceCategory;
 
   // preserve original bounce array
   err.bounces = bounces;

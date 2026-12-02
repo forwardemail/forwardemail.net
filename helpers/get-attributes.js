@@ -169,88 +169,66 @@ async function getAttributes(headers, session, resolver, isAligned = false) {
 
   if (isAligned) {
     //
-    // if From header has SPF pass (or) DKIM alignment then push it
-    // <https://github.com/postalsys/mailauth/blob/41b8e03207fa175d3bc8998ed13e2ca40ac793f2/lib/spf/index.js#L214-L252>
+    // An address (and its domain) is taken as the sender's only when both a
+    // DKIM signature of its domain (or one above it) passed and the server
+    // the message came from is one SPF passes for under it: a signed message
+    // anyone has a copy of can be sent again, from anywhere, and SPF alone
+    // passes for anyone who sends through the same provider, either of which
+    // could otherwise have someone else's address or domain denylisted (see
+    // `addToDenylist` in `helpers/on-data-mx.js`), and then its user
+    // banned (see `jobs/check-denylisted-users.js`)
     //
-    if (
-      session?.spfFromHeader?.status?.result === 'pass' ||
-      (session?.signingDomains?.size > 0 &&
-        (session.signingDomains.has(session.originalFromAddressDomain) ||
-          session.signingDomains.has(session.originalFromAddressRootDomain)))
-    )
-      arr.push(...from);
-
-    //
-    // NOTE: it's typically bad practice to include multiple reply-to values, but we generalize this for simplicity
-    //       if any Reply-To has SPF pass (or) DKIM alignment then push _all_ of the addresses
-    //
-    let hasAlignedReplyTo = false;
-    for (const sender of replyTo) {
-      if (
+    const isSigned = (address) => {
+      const domain = parseHostFromDomainOrAddress(checkSRS(address));
+      return (
         session?.signingDomains?.size > 0 &&
-        (session.signingDomains.has(
-          parseHostFromDomainOrAddress(checkSRS(sender))
-        ) ||
-          session.signingDomains.has(
-            parseRootDomain(parseHostFromDomainOrAddress(checkSRS(sender)))
-          ))
-      ) {
-        hasAlignedReplyTo = true;
-        break;
-      }
+        (session.signingDomains.has(domain) ||
+          session.signingDomains.has(parseRootDomain(domain)))
+      );
+    };
 
+    const passesSpf = async (address) => {
       try {
         const result = await spf({
           ip: session.remoteAddress,
           helo: session.hostNameAppearsAs,
           mta: HOSTNAME,
           resolver: resolver.resolve,
-          sender: checkSRS(sender).toLowerCase()
+          sender: checkSRS(address).toLowerCase()
         });
-        if (result?.status?.result === 'pass') {
-          hasAlignedReplyTo = true;
-          break;
-        }
+        return result?.status?.result === 'pass';
       } catch (err) {
         logger.warn(err);
+        return false;
+      }
+    };
+
+    // the From header
+    // <https://github.com/postalsys/mailauth/blob/41b8e03207fa175d3bc8998ed13e2ca40ac793f2/lib/spf/index.js#L214-L252>
+    if (
+      isSANB(session.originalFromAddress) &&
+      session?.spfFromHeader?.status?.result === 'pass' &&
+      isSigned(session.originalFromAddress)
+    )
+      arr.push(...from);
+
+    // each Reply-To address that is the sender's (not every one when any is,
+    // as one could name someone else's beside their own)
+    for (const address of filteredReplyToAddresses) {
+      const resolved = checkHeaderSRS(address).toLowerCase();
+      if (isSigned(resolved) && (await passesSpf(resolved))) {
+        const domain = parseHostFromDomainOrAddress(resolved);
+        arr.push(resolved, domain, parseRootDomain(domain));
       }
     }
 
-    if (hasAlignedReplyTo) arr.push(...replyTo);
-
-    // if MAIL FROM has SPF pass|neutral|none (or) DKIM alignment then push it
-    if (isSANB(session.envelope.mailFrom.address)) {
-      if (
-        session?.signingDomains?.size > 0 &&
-        (session.signingDomains.has(
-          parseHostFromDomainOrAddress(
-            checkSRS(session.envelope.mailFrom.address)
-          )
-        ) ||
-          session.signingDomains.has(
-            parseRootDomain(
-              parseHostFromDomainOrAddress(
-                checkSRS(session.envelope.mailFrom.address)
-              )
-            )
-          ))
-      ) {
-        arr.push(...mailFrom);
-      } else {
-        try {
-          const result = await spf({
-            ip: session.remoteAddress,
-            helo: session.hostNameAppearsAs,
-            mta: HOSTNAME,
-            resolver: resolver.resolve,
-            sender: checkSRS(session.envelope.mailFrom.address).toLowerCase()
-          });
-          if (result?.status?.result === 'pass') arr.push(...mailFrom);
-        } catch (err) {
-          logger.warn(err);
-        }
-      }
-    }
+    // the MAIL FROM
+    if (
+      isSANB(session.envelope.mailFrom.address) &&
+      isSigned(session.envelope.mailFrom.address) &&
+      (await passesSpf(session.envelope.mailFrom.address))
+    )
+      arr.push(...mailFrom);
   } else {
     arr.push(...from, ...replyTo, ...mailFrom);
   }

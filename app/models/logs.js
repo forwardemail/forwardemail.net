@@ -729,12 +729,6 @@ Logs.pre('validate', function (next) {
 });
 
 //
-// NOTE: if an email gets retried then a duplicate log won't show if it fails again
-//       this is because we use an email's `fingerprint` as the hash and we don't permit duplicate hash values
-//       (instead we could perhaps make a hash out of the `bounce_category` AND the `fingerprint` for more uniqueness in the future)
-//
-
-//
 // we don't want to pollute our db (in addition to API endpoint rate limiting we check for duplicates)
 //
 
@@ -748,8 +742,21 @@ function getQueryHash(log) {
   //
   if (log?.meta?.ignore_hook === false) return revHash(safeStringify(log));
 
+  //
+  // an allowlisted sender's message has a log for each thing that happened
+  // to it, its retries sharing it: not one for the message, by which the
+  // first one stored (e.g. its spam scan's) left out the rest (e.g. its
+  // deferral, which the domain's admins then did not see)
+  //
   if (log?.meta?.session?.isAllowlisted && log?.meta?.session?.fingerprint)
-    return log.meta.session.fingerprint;
+    return revHash(
+      safeStringify([
+        log.meta.session.fingerprint,
+        log?.meta?.level,
+        log?.err?.responseCode,
+        log?.message
+      ])
+    );
 
   const set = new Set();
   //

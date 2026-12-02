@@ -637,6 +637,10 @@ async function updateLearned(task, version) {
 // `MAX_ARF_VALUES` times, of at most `MAX_ARF_VALUE` characters)
 const ARF_FIELDS = new Set([
   'cfbl-feedback-id',
+  // (whether it was sent on someone else's behalf, see `isSentOnBehalf` in
+  //  `helpers/arf-report.js`)
+  'from',
+  'reply-to',
   'message-id',
   'x-forward-email-id',
   'x-forward-email-report',
@@ -814,38 +818,134 @@ function isAttachedMessage(part) {
   return (
     MESSAGE_TYPES.has(part.type) ||
     /\.eml$/.test(part.name) ||
-    /^original[\w-]*\.txt$/.test(part.name)
+    /^(?:original[\w-]*|mail-headers?)\.txt$/.test(part.name)
   );
 }
 
 //
 // An abuse report that is not one as RFC 5965 writes it (multipart/report),
-// as a feedback loop may send one: a message with its feedback report as a
-// part of another type, or deeper (message/feedback-report, or a part named
-// "feedback-report.txt"), and the message reported, or its header ("message/
-// rfc822", "text/rfc822-headers", or a part named "original-headers.txt");
+// or one only an XARF part completes, as a feedback loop may send one:
+//
+// * its feedback report as a part of another type, or deeper (message/
+//   feedback-report, or a part named "feedback-report.txt"), or written in
+//   its text (a "Feedback-Type:" block, as mailspamprotection.com writes
+//   one, or XARF 0.2's "Report-Type:")
+// * an XARF report (a JSON part, e.g. "xarf.json": its first versions'
+//   "Report", or version 4's "category" and "type"), whose type is the
+//   report's when its feedback report has none of its own ("Feedback-Type:
+//   xarf"), and whose recipient and sample count as the feedback report's
+// * the message reported, or its header ("message/rfc822", "text/rfc822-
+//   headers", or a part named "original-headers.txt" or "mail-headers.txt",
+//   as mailspamprotection.com names it), or else the XARF report's sample
+//
 // or else null
 //
+const XARF_TYPES = new Map([
+  ['spam', 'abuse'],
+  ['phishing', 'fraud'],
+  ['fraud', 'fraud'],
+  ['malware', 'virus'],
+  ['virus', 'virus']
+]);
+const isObject = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+function readXarf(parts) {
+  for (const part of parts) {
+    if (part.type !== 'application/json' && !/\.json$/.test(part.name))
+      continue;
+    let json;
+    try {
+      json = JSON.parse(part.content.toString('utf8'));
+    } catch {
+      continue;
+    }
+
+    if (!isObject(json)) continue;
+    // (its first versions, and version 4)
+    const report = isObject(json.Report) ? json.Report : json;
+    const type = report.ReportType || report.type;
+    if (typeof type !== 'string') continue;
+    const samples = [report.Samples, report.evidence]
+      .flat()
+      .filter((sample) => isObject(sample));
+    const sample = samples.find((sample) =>
+      MESSAGE_TYPES.has(
+        String(sample.ContentType || sample.content_type || '').toLowerCase()
+      )
+    );
+    let original = null;
+    const payload = sample?.Payload ?? sample?.payload;
+    if (typeof payload === 'string')
+      original = // (version 4's is always base64)
+        (
+          sample.Base64Encoded === false
+            ? Buffer.from(payload, 'utf8')
+            : Buffer.from(payload, 'base64')
+        ).toString('utf8');
+    const rcpt = report.SmtpRcptToAddress || report.smtp_to;
+    return {
+      feedbackType: XARF_TYPES.get(type.toLowerCase()) || 'other',
+      originalRcptTo: typeof rcpt === 'string' ? [rcpt] : [],
+      originalMessage: original
+    };
+  }
+
+  return null;
+}
+
 function readNestedReport(message) {
   const parts = mimeParts(message.toString('latin1'));
+  const { parseReportFields } = require('spamscanner/arf');
+  let fields = {};
   const feedback = parts.find(
     (part) =>
       part.type === 'message/feedback-report' ||
       /^feedback-report[\w-]*\.txt$/.test(part.name)
   );
-  if (!feedback) return null;
-  const { parseReportFields } = require('spamscanner/arf');
-  const fields = parseReportFields(feedback.content.toString('utf8'));
-  if (typeof fields.feedback_type !== 'string') return null;
-  const original = parts.find(
-    (part) => part !== feedback && isAttachedMessage(part)
-  );
+  if (feedback) {
+    fields = parseReportFields(feedback.content.toString('utf8'));
+  } else {
+    // (a block of fields in the report's text, from its Feedback-Type or
+    //  Report-Type line to the next blank line)
+    for (const part of parts) {
+      if (part.type !== 'text/plain' || isAttachedMessage(part)) continue;
+      const block =
+        /^(?:feedback|report)-type:[^\n]*(?:\n(?![ \t]*\r?\n)[^\n]*)*/im.exec(
+          part.content.toString('utf8')
+        )?.[0];
+      if (!block) continue;
+      fields = parseReportFields(block);
+      if (typeof fields.report_type === 'string')
+        fields.feedback_type = `xarf-${fields.report_type}`;
+      break;
+    }
+  }
+
+  const xarf = readXarf(parts);
+  let feedbackType =
+    typeof fields.feedback_type === 'string'
+      ? fields.feedback_type.trim().toLowerCase()
+      : null;
+  // (XARF 0.2's type, e.g. "spam")
+  if (feedbackType?.startsWith('xarf-'))
+    feedbackType = XARF_TYPES.get(feedbackType.slice(5)) || 'other';
+  if (!feedbackType || feedbackType === 'xarf')
+    feedbackType = xarf?.feedbackType || null;
+  if (!feedbackType) return null;
+  const original =
+    parts
+      .find((part) => part !== feedback && isAttachedMessage(part))
+      ?.content.toString('utf8') ||
+    xarf?.originalMessage ||
+    null;
   return {
-    feedbackType: fields.feedback_type.toLowerCase(),
-    originalRcptTo: (Array.isArray(fields.original_rcpt_to)
-      ? fields.original_rcpt_to
-      : []
-    ).map((value) => {
+    feedbackType,
+    originalRcptTo: [
+      ...(Array.isArray(fields.original_rcpt_to)
+        ? fields.original_rcpt_to
+        : []),
+      ...(xarf ? xarf.originalRcptTo : [])
+    ].map((value) => {
       // (the address between angle brackets, when it has them)
       const text = String(value);
       const start = text.indexOf('<');
@@ -854,7 +954,7 @@ function readNestedReport(message) {
         start === -1 || end === -1 ? text : text.slice(start + 1, end)
       ).trim();
     }),
-    originalMessage: original ? original.content.toString('utf8') : null
+    originalMessage: original
   };
 }
 
@@ -880,7 +980,14 @@ async function analyzeArf(
     report = { feedbackType: 'abuse', originalMessage: content.toString() };
   } else {
     const { tryParse } = require('spamscanner/arf');
-    report = (await tryParse(message)) || readNestedReport(message);
+    // (one as RFC 5965 writes it, unless it is only completed elsewhere:
+    //  its type in an XARF part, or the message reported in a part named
+    //  as a file)
+    const parsed = await tryParse(message);
+    report =
+      parsed?.originalMessage && parsed.feedbackTypeOriginal !== 'xarf'
+        ? parsed
+        : readNestedReport(message) || parsed;
     if (!report) return null;
   }
 
@@ -1052,7 +1159,19 @@ module.exports = async function ({
           hostsInText: outbound && cloudflare,
           ...(cloudflare ? { timeout: 2 * lookupWait() + 500 } : {})
         },
-        ...(programs ? {} : { scores: { ...options?.scores, ...NO_PROGRAMS } }),
+        // (a link to an adult site counts toward the score of no inbound
+        //  message: it is looked up only for the recipients whose domains
+        //  block it, see `getInboundBlockingMessages`, and not every other
+        //  recipient's mail is spam for it)
+        ...(programs && (outbound || !adult)
+          ? {}
+          : {
+              scores: {
+                ...options?.scores,
+                ...(programs ? {} : NO_PROGRAMS),
+                ...(!outbound && adult ? { adultDomain: 0 } : {})
+              }
+            }),
         // (a scan with a time limit of its own, see `clamavFor`)
         ...(settings.clamav && options?.timeout
           ? { clamav: clamavFor(settings, options) }

@@ -220,6 +220,7 @@ function createHeader({
     const field = `${epoch.toString(36)}.${encrypt(value, 16, getKey(epoch))}`;
     return field.length > MAX_FIELD ? null : field;
   } catch (err) {
+    err.isCodeBug = true;
     logger.fatal(err, { arf: true });
     return null;
   }

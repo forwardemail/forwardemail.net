@@ -222,3 +222,90 @@ test('an SRS Reply-To address is reversed only on our own domain', async (t) => 
   t.false(attrs.includes('victim.org'));
   t.true(attrs.includes('attacker.org'));
 });
+
+// =============================================================================
+// Aligned attributes (what bounces and spam may put on the denylist)
+// =============================================================================
+
+// (SPF passes only for the domains here, from 192.0.2.1)
+function spfResolver(...domains) {
+  return {
+    async resolve(name, type) {
+      if (type === 'TXT' && domains.includes(name))
+        return [['v=spf1 ip4:192.0.2.1 -all']];
+      const err = new Error('ENOTFOUND');
+      err.code = 'ENOTFOUND';
+      throw err;
+    }
+  };
+}
+
+function alignedSession(opts) {
+  return {
+    ...createMockSession({
+      clientHostname: 'mx.sender.net',
+      rootClientHostname: 'sender.net',
+      ...opts
+    }),
+    signingDomains: new Set(opts.signed || []),
+    spfFromHeader: { status: { result: opts.spfFrom || 'none' } }
+  };
+}
+
+test('a signed message sent again from elsewhere names no sender to denylist', async (t) => {
+  // (its DKIM signature still passes, but no SPF for its domain does)
+  const attrs = await getAttributes(
+    createMockHeaders(null, 'news@victim.org'),
+    alignedSession({
+      fromAddress: 'news@victim.org',
+      fromDomain: 'victim.org',
+      fromRootDomain: 'victim.org',
+      mailFrom: 'bounce@victim.org',
+      signed: ['victim.org'],
+      spfFrom: 'fail'
+    }),
+    spfResolver(),
+    true
+  );
+  t.false(attrs.some((attr) => attr.endsWith('victim.org')));
+  // (the server that sent it is still named)
+  t.true(attrs.includes('192.0.2.1'));
+});
+
+test('SPF alone (e.g. a shared provider) names no sender to denylist', async (t) => {
+  const attrs = await getAttributes(
+    createMockHeaders(null, 'someone@victim.org'),
+    alignedSession({
+      fromAddress: 'someone@victim.org',
+      fromDomain: 'victim.org',
+      fromRootDomain: 'victim.org',
+      mailFrom: 'someone@victim.org',
+      spfFrom: 'pass'
+    }),
+    spfResolver('victim.org'),
+    true
+  );
+  t.false(attrs.some((attr) => attr.endsWith('victim.org')));
+});
+
+test('a sender that signs and sends from its own servers is named, and only the Reply-To addresses that are its own', async (t) => {
+  const attrs = await getAttributes(
+    createMockHeaders(
+      'sales@spammer.net, someone@victim.org',
+      'sales@spammer.net'
+    ),
+    alignedSession({
+      fromAddress: 'sales@spammer.net',
+      fromDomain: 'spammer.net',
+      fromRootDomain: 'spammer.net',
+      mailFrom: 'bounce@spammer.net',
+      signed: ['spammer.net'],
+      spfFrom: 'pass'
+    }),
+    spfResolver('spammer.net'),
+    true
+  );
+  for (const attr of ['sales@spammer.net', 'spammer.net', 'bounce@spammer.net'])
+    t.true(attrs.includes(attr), `${attr}`);
+  t.false(attrs.some((attr) => attr.endsWith('victim.org')));
+});

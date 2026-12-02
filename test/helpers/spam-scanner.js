@@ -1149,6 +1149,47 @@ test('settings from the environment that are out of range keep their defaults (a
     t.is(read[i], expected, `${name}="${value}"`);
 });
 
+test('out of monitor mode all inbound mail is scanned unless SPAM_SCANNER_MX_PERCENT says otherwise', (t) => {
+  // (in monitor mode 10, see above)
+  const read = (env) =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '-e',
+          "console.log(JSON.stringify(require('./config').spamScanner.mxPercent)); process.exit(0)"
+        ],
+        {
+          cwd: path.join(__dirname, '..', '..'),
+          env: { ...process.env, ...env },
+          encoding: 'utf8'
+        }
+      )
+        .trim()
+        .split('\n')
+        .at(-1)
+    );
+  t.is(
+    read({ SPAM_SCANNER_MONITOR_ONLY: 'false', SPAM_SCANNER_MX_PERCENT: '' }),
+    100
+  );
+  t.is(
+    read({ SPAM_SCANNER_MONITOR_ONLY: 'false', SPAM_SCANNER_MX_PERCENT: '25' }),
+    25
+  );
+  t.is(
+    read({
+      SPAM_SCANNER_MONITOR_ONLY: 'false',
+      SPAM_SCANNER_MX_PERCENT: 'false'
+    }),
+    0
+  );
+  t.is(
+    read({ SPAM_SCANNER_MONITOR_ONLY: 'true', SPAM_SCANNER_MX_PERCENT: '' }),
+    10
+  );
+});
+
 test('email addresses and links in a logged subject are reduced to their domain and host', (t) => {
   t.is(
     spamScanner.redactSecrets('Your account bob.smith@Example.com was created'),
@@ -4681,6 +4722,10 @@ test('which inbound messages are scanned', (t) => {
   t.true(spamScanner.shouldScanInbound(rcpt(abuse)));
   t.true(spamScanner.shouldScanInbound(rcpt(abuse.toUpperCase(), abuse)));
   t.true(spamScanner.isAbuseAddress(abuse.toUpperCase()));
+  // (and its plus-addressed forms, not another address starting alike)
+  const [local, host] = abuse.split('@');
+  t.true(spamScanner.isAbuseAddress(`${local}+phishing@${host}`));
+  t.false(spamScanner.isAbuseAddress(`${local}team@${host}`));
   t.false(spamScanner.isAbuseAddress(`abuse@another.example`));
   t.false(spamScanner.isAbuseAddress(config.supportEmail));
   // (as is mail to our other addresses from anyone else, or to our abuse
@@ -7450,4 +7495,39 @@ test('an error whose stack has a long run of line breaks is written at once', (t
   t.true(Date.now() - started < 200, `${Date.now() - started}ms`);
   t.is(warnings.length, 1);
   t.is(warnings[0][2], 'error');
+});
+
+test('what blocks inbound mail for a recipient is a virus, a program attachment unless turned off, and an adult link when turned on: not a phishing link or GTUBE, which count toward the score', (t) => {
+  const summary = {
+    findings: {
+      viruses: [{ message: 'Virus found: Eicar-Test-Signature' }],
+      executables: [],
+      phishing: [
+        { type: 'adult_domain', message: 'Adult link: adult.example' },
+        { type: 'malicious_domain', message: 'Malware link: bad.example' }
+      ],
+      arbitrary: [{ name: 'GTUBE', message: 'GTUBE' }]
+    },
+    attachments: [{ filename: 'setup.exe', extension: 'exe' }],
+    contentTypes: []
+  };
+  const blocked = (protection) =>
+    spamScanner.getInboundBlockingMessages(summary, protection);
+  // (the defaults: executable protection on, adult content off)
+  t.deepEqual(blocked(), [
+    'Virus found: Eicar-Test-Signature',
+    'Attachment "setup.exe" is a file type that is not allowed (.exe)'
+  ]);
+  t.deepEqual(blocked({ executable: false }), [
+    'Virus found: Eicar-Test-Signature'
+  ]);
+  t.deepEqual(blocked({ adult: true, executable: false }), [
+    'Virus found: Eicar-Test-Signature',
+    'Adult link: adult.example'
+  ]);
+  t.deepEqual(
+    spamScanner.getInboundBlockingMessages({ findings: {} }, { adult: true }),
+    []
+  );
+  t.deepEqual(spamScanner.getInboundBlockingMessages(null), []);
 });

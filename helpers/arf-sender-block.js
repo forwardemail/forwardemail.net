@@ -77,6 +77,8 @@
 
 const crypto = require('node:crypto');
 
+const { encode } = require('html-entities');
+
 const Domains = require('#models/domains');
 const Users = require('#models/users');
 const config = require('#config');
@@ -96,6 +98,24 @@ const {
 } = require('#helpers/arf-recipient-block');
 
 const META = { arf: true, ignore_hook: true };
+
+//
+// An error acting on a report, which must not pass unseen: stored as a code
+// bug, so the admins are emailed of it (see `Logs`)
+//
+function fail(err) {
+  if (err && typeof err === 'object') err.isCodeBug = true;
+  logger.fatal(err, { arf: true });
+}
+
+// (an email to the admins, not waited for)
+function alert(subject, message) {
+  emailHelper({
+    template: 'alert',
+    message: { to: config.alertsEmail, subject },
+    locals: { message }
+  }).catch((err) => fail(err));
+}
 
 function getKeys(name) {
   return [
@@ -257,20 +277,16 @@ async function list(client, name, duration, why) {
   const days = Math.round(duration / 86_400_000);
   logger.info(`${name} was denylisted for ${days} days: ${why}`, META);
   // (not waited for, and the sender stays listed if it cannot be sent)
-  emailHelper({
-    template: 'alert',
-    message: {
-      to: config.alertsEmail,
-      subject: `Sender denylisted for ${days} days: ${name}`
-    },
-    locals: {
-      message: `<code>${name}</code> was put on the denylist for ${days} days: ${why}. <a href="${
-        config.urls.web
-      }/admin/denylist?key=${encodeURIComponent(
-        name
-      )}" target="_blank" rel="noopener noreferrer">Review or remove it</a>.`
-    }
-  }).catch((err) => logger.fatal(err, META));
+  alert(
+    `Sender denylisted for ${days} days: ${name}`,
+    `<code>${encode(
+      name
+    )}</code> was put on the denylist for ${days} days: ${encode(
+      why
+    )}. <a href="${config.urls.web}/admin/denylist?key=${encodeURIComponent(
+      name
+    )}" target="_blank" rel="noopener noreferrer">Review or remove it</a>.`
+  );
 }
 
 //
@@ -359,7 +375,7 @@ async function countRecipients(client, session) {
         )
     );
   } catch (err) {
-    logger.fatal(err, META);
+    fail(err);
   }
 }
 
@@ -429,12 +445,61 @@ async function countTraps(client, resolver, session, catchAll) {
       return;
     }
   } catch (err) {
-    logger.fatal(err, META);
+    fail(err);
   }
+}
+
+//
+// A sender one of our own mailboxes (at WEB_HOST) reported, e.g. with Report
+// spam in our webmail: put on the denylist at once, for
+// `config.arf.senderBlockDuration`, by the name it is counted by (see
+// `getName`: the address when its domain is on the allowlist or a truth
+// source, else its domain; never anything on the allowlist itself, nor our
+// own), for mail a DKIM signature of its From domain passed for (as
+// `recordReport` counts: else the From address may be someone else's).  The
+// admins are told either way, of why nothing was done when it was not.
+// Returns the name put on the denylist, if any, in a list.
+//
+async function blockReportedByUs(
+  client,
+  resolver,
+  { sender, dkim, ours, onBehalf },
+  reporter
+) {
+  let why;
+  if (ours) why = 'it is mail our own SMTP servers sent';
+  else if (onBehalf)
+    why =
+      "it was sent on someone else's behalf (its Reply-To is at another domain than its From address), e.g. through a document signing or invoicing platform whose every user's mail has that From address: report the account to the platform, or put its Reply-To address on the denylist";
+  else if (!sender || dkim !== true)
+    why =
+      'its From address did not pass DMARC with a DKIM signature of its own domain, so it may not be its sender';
+  const name = why ? null : await getName(client, resolver, sender);
+  if (!why && !name) why = 'its sender is ours, or on the allowlist';
+  if (why) {
+    alert(
+      `Spam report not acted on: ${sender || 'unknown sender'}`,
+      `${encode(reporter)} reported mail from <code>${encode(
+        sender || 'an unknown sender'
+      )}</code> as spam, and nothing was put on the denylist: ${encode(why)}.`
+    );
+    return [];
+  }
+
+  await list(
+    client,
+    name,
+    config.arf.senderBlockDuration,
+    `${reporter} reported its mail as spam`
+  );
+  return [name];
 }
 
 module.exports = {
   recordReport,
+  blockReportedByUs,
+  fail,
+  alert,
   countRecipients,
   countTraps,
   getKeys,

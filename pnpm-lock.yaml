@@ -912,8 +912,8 @@ importers:
         specifier: 7.3.3
         version: 7.3.3(@emnapi/core@1.10.0)(@emnapi/runtime@1.11.3)
       spamscanner:
-        specifier: 7.0.28
-        version: 7.0.28
+        specifier: 7.0.30
+        version: 7.0.30
       speakingurl:
         specifier: 14.0.1
         version: 14.0.1
@@ -15300,8 +15300,8 @@ packages:
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
 
-  spamscanner@7.0.28:
-    resolution: {integrity: sha512-2QpB9jwTwrp/jDS3J9M9PFUJPFpsr6cyQKAGT8nO/6sx54wWlsUJwE4QN+HR12QKeJPcNUdfrsFTmEyTXDK2BQ==}
+  spamscanner@7.0.30:
+    resolution: {integrity: sha512-MMVXuBf6+uoV9IxatBRKXj6v37uaUCOTjeqGjtH8lVNEezFVVUFIlP3Y4HikkNOjJufuBGtmmfwKLHJeddv5PQ==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -35767,7 +35767,7 @@ snapshots:
 
   space-separated-tokens@2.0.2: {}
 
-  spamscanner@7.0.28:
+  spamscanner@7.0.30:
     dependencies:
       franc: 6.2.0
       mailauth: 8.2.0

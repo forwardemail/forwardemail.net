@@ -67,6 +67,45 @@ async function wasRelayed(session, address) {
   return (await this.client.exists(getFingerprintKey(session, address))) === 1;
 }
 
+//
+// A domain's settings (see `helpers/get-settings.js`), cached for an hour,
+// or undefined when they cannot be had
+//
+async function getDomainSettings(domain) {
+  let value = false;
+  try {
+    value = await this.client.get(`v1_settings:${domain}`);
+    if (value) value = JSON.parse(value);
+  } catch (err) {
+    value = false;
+    logger.fatal(err);
+  }
+
+  if (value) return value;
+  try {
+    const body = await getSettings(domain, this.resolver);
+    this.client
+      .set(`v1_settings:${domain}`, safeStringify(body), 'PX', ms('1h'))
+      .then()
+      .catch((err) => logger.fatal(err));
+    return body;
+  } catch (err) {
+    logger.debug(err);
+  }
+}
+
+//
+// The Spam Scanner settings of a domain's settings (see `protectionOf` in
+// `helpers/spam-scanner.js`: the defaults without them)
+//
+function protectionOfSettings(body) {
+  return {
+    adult: body?.has_adult_content_protection === true,
+    phishing: true,
+    executable: body?.has_executable_protection !== false
+  };
+}
+
 async function getRecipients(session) {
   const bounces = [];
   const normalized = [];
@@ -87,32 +126,7 @@ async function getRecipients(session) {
         let webhookKey;
         // lookup the port (e.g. if `forward-email-port=` or custom set on the domain)
         const domain = parseHostFromDomainOrAddress(to.address);
-
-        // attempt to get cached value for domain
-        let value = false;
-        try {
-          value = await this.client.get(`v1_settings:${domain}`);
-          if (value) value = JSON.parse(value);
-        } catch (err) {
-          value = false;
-          logger.fatal(err);
-        }
-
-        let body;
-        if (value) {
-          body = value;
-        } else {
-          try {
-            body = await getSettings(domain, this.resolver);
-
-            this.client
-              .set(`v1_settings:${domain}`, safeStringify(body), 'PX', ms('1h'))
-              .then()
-              .catch((err) => logger.fatal(err));
-          } catch (err) {
-            logger.debug(err);
-          }
-        }
+        const body = await getDomainSettings.call(this, domain);
 
         // body is an Object
         if (_.isObject(body)) {
@@ -289,7 +303,10 @@ async function getRecipients(session) {
           aliasIds,
           webhookKey,
           hasTunnel,
-          tunnelId
+          tunnelId,
+          // (what Spam Scanner blocks for it, see `isBlockedInbound` in
+          //  `helpers/on-data-mx.js`)
+          protection: protectionOfSettings(body)
         };
       } catch (err) {
         //
@@ -612,7 +629,8 @@ async function getRecipients(session) {
         imap.push({
           address: recipient.address,
           id: aliasId,
-          vacationResponder: recipient.vacationResponder
+          vacationResponder: recipient.vacationResponder,
+          protection: recipient.protection
         });
       }
     }
@@ -640,6 +658,7 @@ async function getRecipients(session) {
             aliasHasWkdDisabled: recipient.aliasHasWkdDisabled,
             vacationResponder: recipient.vacationResponder,
             webhookKey: recipient.webhookKey,
+            protection: recipient.protection,
             webhook: address.to,
             to: [address.to],
             recipient: recipient.address,
@@ -672,6 +691,7 @@ async function getRecipients(session) {
         aliasSmimeCertificate: recipient.aliasSmimeCertificate,
         aliasHasWkdDisabled: recipient.aliasHasWkdDisabled,
         vacationResponder: recipient.vacationResponder,
+        protection: recipient.protection,
         host: address.host,
         port: recipient.port,
         recipient: recipient.address,
@@ -704,3 +724,5 @@ async function getRecipients(session) {
 }
 
 module.exports = getRecipients;
+module.exports.getDomainSettings = getDomainSettings;
+module.exports.protectionOfSettings = protectionOfSettings;
