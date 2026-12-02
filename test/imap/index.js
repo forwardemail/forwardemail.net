@@ -3301,6 +3301,25 @@ test('a sieve redirect cannot send a message as someone else of the domain', asy
   t.regex(headers, /^Reply-To: replies@example\.com\r$/m);
 });
 
+test('a sieve redirect names the sender by the From field as it was sent', async (t) => {
+  const { alias, domain } = t.context;
+  const address = `${alias.name}@${domain.name}`;
+  const to = `redirected-${randomUUID()}@example.net`;
+  const word = (text) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+  // (sent by sender@example.com: with its encoded-words decoded first, a
+  // comment hides that address and the field reads as the other one)
+  await deliverWithSieve(t, `require ["copy"];\nredirect :copy "${to}";`, 1, [
+    `From: ${word('ceo@example.org (')} <sender@example.com> (${word(')')})`
+  ]);
+  const { headers } = await getRedirected(t, to);
+  t.regex(
+    headers,
+    new RegExp(`^From: "sender@example\\.com" <${address}>\r$`, 'm')
+  );
+  t.regex(headers, /^X-Original-From: sender@example\.com\r$/m);
+  t.regex(headers, /^Reply-To: sender@example\.com\r$/m);
+});
+
 test('a sieve redirect that cannot be sent keeps the message', async (t) => {
   const { queue } = Emails;
   Emails.queue = async () => {

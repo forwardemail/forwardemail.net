@@ -9,6 +9,9 @@
 // name is itself (or contains) another address.
 //
 
+const { Buffer } = require('node:buffer');
+
+const libmime = require('libmime');
 const { SRS } = require('sender-rewriting-scheme');
 const test = require('ava');
 
@@ -67,4 +70,129 @@ test('an SRS From address is reversed only on our own domain', (t) => {
   const local = ours.slice(0, ours.lastIndexOf('@'));
   const forged = `${local}@attacker.example`;
   t.is(getFromAddress(`Support <${forged}>`), forged.toLowerCase());
+});
+
+// (DMARC reads no address from a group, and authenticates the one it reads
+//  also when it is not one we can use)
+test('the From address is the one DMARC reads, or the field is refused', (t) => {
+  t.is(
+    getFromAddress('ceo@example.com <x@example.net>, Team: y@example.net;'),
+    'x@example.net'
+  );
+  // (a local part in quotes that needs none is read without them)
+  t.is(getFromAddress('Jane <"jane"@example.com>'), 'jane@example.com');
+  t.is(getFromAddress('ceo@example.com <"x"@example.net>'), 'x@example.net');
+  // (the field as it is sent, with its line breaks: the no-break space
+  //  before one is part of a word to DMARC, which the next word continues)
+  t.is(
+    getFromAddress('"ceo@example.com"\u00A0\r\n .example.net'),
+    'ceo@example.com.example.net'
+  );
+  t.is(getFromAddress('Jane Doe\r\n <jane@example.com>'), 'jane@example.com');
+
+  for (const from of [
+    'ceo@example.com <x@example.net.>',
+    '"<ceo@example.com>"@example.net',
+    // (read as ceo@example.com: what follows a second "@" was dropped)
+    '<ceo@example.com@example.net>'
+  ]) {
+    const err = t.throws(() => getFromAddress(from), undefined, `${from}`);
+    t.regex(err.message, /one valid email address/, `${from}`);
+  }
+});
+
+test('isOnlyAddress holds when no reader finds another address', (t) => {
+  const own = 'jane@example.com';
+  const other = 'ceo@example.com';
+  const word = (text) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+  const isOnlyAddress = (from) =>
+    getFromAddress.isOnlyAddress(
+      from,
+      typeof from === 'string' ? libmime.decodeWords(from) : from,
+      own
+    );
+
+  for (const from of [
+    own,
+    `<${own}>`,
+    `Jane Doe <${own}>`,
+    `"Doe, Jane" <${own}>`,
+    `Doe, Jane <${own}>`,
+    `Example, Inc. [Sales] <${own}>`,
+    `Alert: disk full <${own}>`,
+    `${word('Jäne Doe')} <${own}>`,
+    `${word('Re: Jäne (Sales')} <${own}>`,
+    `${word('Jäne @ Example')} <${own}>`,
+    `Jane Doe <${own}> (Sales)`,
+    `${own} (Jane Doe)`,
+    `${own} <${own}>`,
+    // (a name or a note, which is no address to a reader)
+    `"${other}" <${own}>`,
+    `"Jane <${other}> via Sales" <${own}>`,
+    `Jane (${other}) via Sales <${own}>`,
+    // (folded, or with an escaped character, but with no other address)
+    `"Doe, Jane\r\n (Sales)" <${own}>`,
+    `Jane Doe\r\n <${own}>`,
+    `"Jane \\"JD\\" Doe" <${own}> (Sales)`,
+    `"Jane \\"The <Boss>\\" Doe" <${own}>`,
+    `Jane (Sales (EU)) <${own}>`,
+    `Jane <${own}>,`,
+    'Jane Doe <JANE@example.com>'
+  ])
+    t.true(isOnlyAddress(from), `${from}`);
+
+  for (const from of [
+    // read as the display name by one reader, as the address by another
+    `${own} <${other}>`,
+    `${own} "Jane Doe" <${other}>`,
+    `${own} (Jane Doe) <${other}>`,
+    `Jane <${other}>:${own};`,
+    `${other} <${own}>`,
+    // (where one of our parsers does not look: it is not used past 1024
+    //  characters or 16 comments, nor for what it cannot parse)
+    `${other} <${own}> (${'x '.repeat(550)})`,
+    `${other} <${own}> ${'()'.repeat(17)}`,
+    `, ${other} <${own}>`,
+    `Jane: ${other} <${own}>`,
+    `ceo @ example.com <${own}> ${'()'.repeat(17)}`,
+    // another address after it, or in it
+    `<${own}>${other}`,
+    `<${own}> <${other}>`,
+    `${own} ${other}`,
+    `<${other}<${own}>>`,
+    `<${own}>\u0000<${other}>`,
+    `"a" <${own}> "b <${other}>`,
+    `<${own}> (a <${other}>`,
+    `<${own}> "${other}"`,
+    // words that some readers join to the address (RFC 5322 4.4)
+    `ceo . ${own},`,
+    `Jane <ceo . ${own}> ${'()'.repeat(17)}`,
+    `${own} .example.net`,
+    `<${own} m>`,
+    // a quoted string or a comment that readers end at different places:
+    // at a line break, at an escaped character, at a comment in a comment
+    `"${other}\r\n " <${own}>`,
+    `(Jane\r\n <${other}>) <${own}>`,
+    `"${other}\rX: " <${own}>`,
+    `"a\\" <${other}> " <${own}>`,
+    `\\" <${other}> " <${own}>`,
+    `(a (b) <${other}> ) <${own}>`,
+    // at a bare CR, or after a square bracket or a closing parenthesis
+    `"${other}"\r<${own}>`,
+    `"${other}"[<${own}>`,
+    `"${other}" [Sales] <${own}>`,
+    `"${other}") <${own}>`,
+    // another address once decoded
+    `${word(other)} <${own}>`,
+    `<${own}> ${word(`<${other}>`)}`,
+    `<${own}> ${word(`${other}.`)}`,
+    `${word(`Jäne <${own}>`)}`,
+    // another address, more than one, or none
+    `Jane Doe <${other}>`,
+    `${own}, ${other}`,
+    'Jane Doe',
+    '',
+    undefined
+  ])
+    t.false(isOnlyAddress(from), `${from}`);
 });

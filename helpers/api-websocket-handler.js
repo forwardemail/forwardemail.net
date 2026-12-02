@@ -152,6 +152,10 @@ const MAX_UNAUTHENTICATED_PER_IP = 3;
 // Maximum outbound send buffer before terminating slow consumers (1 MB)
 const MAX_SEND_BUFFER = 1024 * 1024;
 
+// Pongs still waiting to be sent before a connection is terminated (see
+// `_onConnection`; a client sends a ping every few seconds at most)
+const MAX_PENDING_PONGS = 100;
+
 // Authentication timeout (prevents hanging auth from blocking resources)
 const AUTH_TIMEOUT_MS = ms('10s');
 
@@ -243,7 +247,9 @@ class ApiWebSocketHandler {
       maxPayload: MAX_INCOMING_PAYLOAD,
       // Disable per-message deflate to prevent CRIME/BREACH-style attacks
       // and reduce memory usage per connection
-      perMessageDeflate: false
+      perMessageDeflate: false,
+      // (pings are answered in `_onConnection`)
+      autoPong: false
     });
 
     // Create a dedicated Redis subscriber for pub/sub
@@ -1038,6 +1044,22 @@ class ApiWebSocketHandler {
     // Handle pong for keep-alive
     ws.on('pong', () => {
       ws.isAlive = true;
+    });
+
+    //
+    // ws answers every ping with a pong, whatever is still waiting to be
+    // sent, so a client that sends pings and reads nothing had the pongs
+    // kept in memory until it ran out (GHSA-37g9-w4hg-h9qr, fixed in ws
+    // 8.23).  Pings are answered here, and a client that leaves this many
+    // pongs waiting to be sent is disconnected.
+    //
+    ws.pendingPongs = 0;
+    ws.on('ping', (data) => {
+      if (ws.pendingPongs >= MAX_PENDING_PONGS) return ws.terminate();
+      ws.pendingPongs++;
+      ws.pong(data, false, () => {
+        ws.pendingPongs--;
+      });
     });
 
     //

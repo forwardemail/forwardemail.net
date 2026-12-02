@@ -418,6 +418,55 @@ test('closes a connection that sends too many message fragments', async (t) => {
   t.is(await closed, 1008);
 });
 
+// A pong was sent for every ping, whatever was still waiting to be sent, so
+// a client that sent pings and read nothing had the server keep the pongs in
+// memory until it ran out (GHSA-37g9-w4hg-h9qr, fixed in ws 8.23).
+test('closes a connection that sends pings and reads no pongs', async (t) => {
+  const { apiURL } = t.context;
+  const wsURL = apiURL.replace(/^http/, 'ws') + '/v1/ws';
+
+  const ws = await connectWebSocket(wsURL, {});
+  t.context._openWebSockets.push(ws);
+  const msg = await waitForMessage(ws);
+  t.is(msg.event, 'connected');
+
+  const closed = waitForClose(ws, ms('30s'));
+  ws.on('error', () => {});
+  ws.pause();
+
+  // (about 40 MB of pings, far more than the pongs the socket buffers hold)
+  const data = Buffer.alloc(125);
+  let pings = 0;
+  (function ping() {
+    if (++pings > 300_000) return;
+    ws.ping(data, (err) => {
+      if (!err) ping();
+    });
+  })();
+
+  t.is(await closed, 1006);
+});
+
+// A client that reads its pongs is answered as before, however many it sends
+test('answers each ping of a client that reads its pongs', async (t) => {
+  const { apiURL } = t.context;
+  const wsURL = apiURL.replace(/^http/, 'ws') + '/v1/ws';
+
+  const ws = await connectWebSocket(wsURL, {});
+  t.context._openWebSockets.push(ws);
+  await waitForMessage(ws);
+
+  for (let i = 0; i < 300; i++) {
+    const pong = new Promise((resolve) => {
+      ws.once('pong', (data) => resolve(data.toString()));
+    });
+    ws.ping(`ping ${i}`);
+    t.is(await pong, `ping ${i}`);
+  }
+
+  t.is(ws.readyState, WebSocket.OPEN);
+});
+
 // A typed array reason other than a Buffer used to be copied into an
 // uninitialized buffer only partly, sending stale memory to the peer
 // (GHSA-58qx-3vcg-4xpx, fixed in ws 8.20.1).

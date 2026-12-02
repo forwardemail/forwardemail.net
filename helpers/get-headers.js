@@ -97,7 +97,7 @@ function unfoldLines(rawLines) {
   return result;
 }
 
-function parseHeaders(headers, specificKey, repeated) {
+function parseHeaders(headers, specificKey, repeated, isDecoded = true) {
   const _headers = {};
 
   //
@@ -143,10 +143,10 @@ function parseHeaders(headers, specificKey, repeated) {
     // NOTE: a pattern like `/\s*\r?\n\s*/g` backtracks quadratically on long
     //       whitespace runs without a newline (e.g. 100k spaces took ~12s),
     //       so we match each maximal run once and decide in the callback
-    let value = line
-      .slice(index + 1)
-      .trim()
-      .replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws));
+    // (a header as it is sent keeps its line breaks, see `getHeaderAsSent`)
+    let value = line.slice(index + 1).trim();
+    if (isDecoded)
+      value = value.replace(/\s+/g, (ws) => (ws.includes('\n') ? ' ' : ws));
 
     //
     // NOTE: it's recommended but we don't decode certain keys, we decode all
@@ -156,9 +156,11 @@ function parseHeaders(headers, specificKey, repeated) {
     //       https://github.com/nodemailer/wildduck/blob/7daa0e35d5462c46ff4228638f2e9e5f30ed880d/lib/message-handler.js#L1271-L1274
     //
     // if (ENCODED_HEADERS.has(lc)) {
-    try {
-      value = headers.libmime.decodeWords(value);
-    } catch {}
+    if (isDecoded) {
+      try {
+        value = headers.libmime.decodeWords(value);
+      } catch {}
+    }
     // }
 
     if (repeated && key && key !== '__proto__' && !UNREPEATED_KEYS.has(lc)) {
@@ -194,5 +196,25 @@ function getHeadersWithRepeats(headers) {
   return { headers: parseHeaders(headers, null, repeated), repeated };
 }
 
+//
+// A header as it is sent: its folded lines joined with CR LF, and its
+// encoded-words left as they are.
+//
+// An address is read from this value: RFC 2047 has a structured field parsed
+// before its encoded-words are decoded (section 6.2), which is how receivers
+// and DMARC read it.  Decoded first, the words can hold what changes the
+// address: `=?utf-8?Q?a=40example.com_=28?= <b@example.com> (=?utf-8?Q?=29?=)`
+// is sent by b@example.com, and reads as a@example.com with a comment.
+//
+// (its line breaks are kept: unfolded as above, the white space next to a
+//  line break is lost, e.g. a no-break space that mailauth reads as part of
+//  a word, and so is the place of the line break, where some readers end a
+//  quoted string)
+//
+function getHeaderAsSent(headers, key) {
+  return parseHeaders(headers, key, undefined, false);
+}
+
 module.exports = getHeaders;
 module.exports.getHeadersWithRepeats = getHeadersWithRepeats;
+module.exports.getHeaderAsSent = getHeaderAsSent;

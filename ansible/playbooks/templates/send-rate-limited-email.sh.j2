@@ -83,6 +83,26 @@ RECIPIENTS="{{ alert_email_recipients }}"
 FROM_ADDRESS="{{ alert_email_sender }}"
 HOST_NAME="$(hostname -f 2>/dev/null || hostname)"
 HOST_ID="$(printf '%s' "$HOST_NAME" | tr -c 'A-Za-z0-9.-' '_')"
+HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+[[ "$HOST_IP" =~ ^[0-9A-Fa-f:.]+$ ]] || HOST_IP=''
+
+# Every alert shows the server's IP address with its name: after the first
+# place the subject and the body name the server, and at the end of a subject
+# that does not name it (unless they show the address already).
+if [[ -n "$HOST_IP" ]]; then
+  for name in "$HOST_NAME" "$(hostname 2>/dev/null)"; do
+    [[ -n "$name" ]] || continue
+    if [[ "$SUBJECT" != *"$HOST_IP"* && "$SUBJECT" == *"$name"* ]]; then
+      SUBJECT=${SUBJECT/"$name"/$name ($HOST_IP)}
+    fi
+    if [[ "$BODY" != *"$HOST_IP"* && "$BODY" == *"$name"* ]]; then
+      BODY=${BODY/"$name"/$name ($HOST_IP)}
+    fi
+  done
+  if [[ "$SUBJECT" != *"$HOST_IP"* ]]; then
+    SUBJECT="$SUBJECT - $HOST_NAME ($HOST_IP)"
+  fi
+fi
 RATE_LIMIT_KEY="$(printf '%s' "$ALERT_KEY" | tr -c 'A-Za-z0-9_.@-' '_')"
 
 if [[ -z "$RATE_LIMIT_KEY" ]]; then

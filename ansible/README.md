@@ -339,7 +339,7 @@ Comprehensive automated monitoring with email notifications for:
 * 📝 **Comprehensive logs** - All events logged to `/var/log/*-monitor.log`
 
 > \[!NOTE]
-> All monitoring submits through `/usr/local/bin/send-rate-limited-email.sh` to the root-only, send-only local Postfix queue.
+> All monitoring submits through `/usr/local/bin/send-rate-limited-email.sh` to the root-only, send-only local Postfix queue. Each alert email and text message shows the server's IP address with its name.
 
 **Testing Guide**: See [MONITORING\_TESTING.md](docs/MONITORING_TESTING.md) for comprehensive testing procedures.
 

@@ -154,3 +154,21 @@ test('getHeadersWithRepeats never repeats Bcc', (t) => {
   t.is(headers.Bcc, 'two@example.com');
   t.false(Object.hasOwn(repeated, 'Bcc'));
 });
+
+test('getHeaderAsSent leaves encoded-words and line breaks as they are', (t) => {
+  const headers = parse(
+    [
+      'From: =?utf-8?Q?J=C3=A4ne_Doe?=\u00A0',
+      ' <jane@example.com>',
+      'Subject: =?utf-8?Q?h=C3=A9llo?=',
+      '',
+      ''
+    ].join('\r\n')
+  );
+  t.is(getHeaders(headers, 'from'), 'Jäne Doe <jane@example.com>');
+  t.is(
+    getHeaders.getHeaderAsSent(headers, 'From'),
+    '=?utf-8?Q?J=C3=A4ne_Doe?=\u00A0\r\n <jane@example.com>'
+  );
+  t.is(getHeaders.getHeaderAsSent(headers, 'to'), undefined);
+});

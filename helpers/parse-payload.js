@@ -155,9 +155,11 @@ async function getRedirectMessage(raw, aliasAddress) {
     if (data.type !== 'node' || data.root !== true) return;
     const { headers } = data;
     headers.remove('Sender');
-    const [from] = addressParser(getHeaders(headers, 'from') || '', {
-      flatten: true
-    });
+    // (the From field as it was sent, see `getHeaderAsSent`)
+    const [from] = addressParser(
+      getHeaders.getHeaderAsSent(headers, 'from') || '',
+      { flatten: true }
+    );
     // (an address in a quoted name, so no quote, backslash or line break)
     const original =
       typeof from?.address === 'string'

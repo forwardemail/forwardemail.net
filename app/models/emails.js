@@ -54,13 +54,15 @@ const sendSmtpPreventedEmail = require('#helpers/send-smtp-prevented-email');
 const spamScanner = require('#helpers/spam-scanner');
 const {
   checkHeaderLimits,
-  checkFromLimits
+  checkFromLimits,
+  countFields
 } = require('#helpers/header-limits');
 const env = require('#config/env');
 const getBlockedHashes = require('#helpers/get-blocked-hashes');
 const getEmailDeliveryTime = require('#helpers/get-email-delivery-time');
 const getErrorCode = require('#helpers/get-error-code');
 const getHeaders = require('#helpers/get-headers');
+const { isOnlyAddress } = require('#helpers/get-from-address');
 const getUnsafeAddressHeader = require('#helpers/get-unsafe-address-header');
 const getEmailMessageStream = require('#helpers/get-email-message-stream');
 const i18n = require('#helpers/i18n');
@@ -1684,13 +1686,17 @@ Emails.statics.queue = async function (
   // (the lines are counted here, since the header parser drops a first
   // line starting with "From " as an mbox separator, but it is still sent)
   //
+  // (and the fields as mailauth and mailparser read them, to which
+  // "From\xa0:" is one too)
+  //
   if (
     headers.headers
       .toString()
       .split(/\r\n|\r|\n/)
       .filter((line, i) =>
         (i === 0 ? /^\s*from\s*:/i : /^from\s*:/i).test(line)
-      ).length > 1
+      ).length > 1 ||
+    countFields(headers.headers, 'from') > 1
   )
     throw Boom.forbidden('The email sent contains multiple From headers');
 
@@ -1716,7 +1722,18 @@ Emails.statics.queue = async function (
     if (!_.isArray(addresses) || _.isEmpty(addresses)) continue;
 
     // there should only be one value in From header
-    if (lc === 'from' && addresses.length === 1) {
+    // (and no other in the field as it decodes nor as it is sent, which is
+    // what recipients and DMARC read: read by one parser alone, a field
+    // could name the alias here and another address to them)
+    if (
+      lc === 'from' &&
+      addresses.length === 1 &&
+      isOnlyAddress(
+        getHeaders.getHeaderAsSent(headers, key),
+        obj[key],
+        addresses[0]
+      )
+    ) {
       //
       // rewrite from header to be without "+" symbol
       // so that users can send with "+" address filtering

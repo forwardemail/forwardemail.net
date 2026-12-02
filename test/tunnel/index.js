@@ -682,6 +682,62 @@ test('an app that floods the connection is ignored or disconnected, and mail sti
   t.is(ctx.received.length, 1);
 });
 
+// (a pong was sent for every ping, whatever was still waiting to be sent:
+//  GHSA-37g9-w4hg-h9qr, fixed in ws 8.23)
+test('an app that sends pings and reads no pongs is disconnected', async (t) => {
+  const ctx = await setup(t);
+  const socket = new WebSocket(
+    `${ctx.apiUrl.replace('http', 'ws')}/v1/tunnel`,
+    {
+      headers: {
+        Authorization: `Basic ${Buffer.from(
+          `${ctx.admin[config.userFields.apiToken]}:`
+        ).toString('base64')}`
+      }
+    }
+  );
+  const messages = [];
+  socket.on('message', (data) => messages.push(JSON.parse(data.toString())));
+  socket.on('error', () => {});
+  await new Promise((resolve) => {
+    socket.on('open', resolve);
+  });
+  socket.send(
+    JSON.stringify({ event: 'hello', protocol: 1, domains: [ctx.domain.name] })
+  );
+  await pWaitFor(() => messages.some((m) => m.event === 'ready'), {
+    timeout: ms('10s')
+  });
+
+  let isClosed = false;
+  socket.on('close', () => {
+    isClosed = true;
+  });
+  socket.pause();
+
+  // (about 40 MB of pings, far more than the pongs the socket buffers hold)
+  const data = Buffer.alloc(125);
+  let pings = 0;
+  (function ping() {
+    if (++pings > 300_000) return;
+    socket.ping(data, (err) => {
+      if (!err) ping();
+    });
+  })();
+
+  await pWaitFor(() => isClosed, { timeout: ms('30s') });
+  await pWaitFor(
+    async () => !(await tunnel.isOnline(t.context.client, ctx.domain.id)),
+    { timeout: ms('10s') }
+  );
+
+  // the owner's real app connects and receives mail as usual
+  const app = await ctx.startApp();
+  await pWaitFor(() => ctx.isConnected(app), { timeout: ms('10s') });
+  const info = await ctx.send(['hello']);
+  t.deepEqual(info.accepted, [`hello@${ctx.domain.name}`]);
+});
+
 test('a rejection worded by the app reaches the sender as one line of plain text', async (t) => {
   const ctx = await setup(t);
   const socket = new WebSocket(

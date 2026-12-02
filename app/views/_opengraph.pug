@@ -87,6 +87,18 @@ if video
   meta(property="og:video:type", content="text/html")
   meta(property="og:video:width", content="1280")
   meta(property="og:video:height", content="720")
+else if ctx.pathWithoutLocale === "/"
+  //- The home page's video is its two-minute tour (see _fe-video.pug), named
+  //- as a file: Messages and other apps play a file in the preview of a
+  //- link, with the page's image as its still, and play no player page. It
+  //- is a 720p copy of its own, as Messages loads at most 10 MB for a
+  //- preview, its image and icons included.
+  - const tourVideo = manifest("img/video/forward-email-720.mp4");
+  meta(property="og:video", content=tourVideo)
+  meta(property="og:video:secure_url", content=tourVideo)
+  meta(property="og:video:type", content="video/mp4")
+  meta(property="og:video:width", content="1280")
+  meta(property="og:video:height", content="720")
 
 //- Enhanced Twitter Card tags
 meta(name="twitter:card", content="summary_large_image")

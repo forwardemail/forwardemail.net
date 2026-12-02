@@ -32,7 +32,9 @@ async function updateSession(body, headers, session) {
   else delete session.repeatedHeaders;
 
   // <https://github.com/andris9/mailsplit/issues/21>
-  const from = getHeaders(headers, 'from');
+  // (as it is sent, which is what DMARC authenticates: decoded first, its
+  // encoded-words could name another address, see `getHeaderAsSent`)
+  const from = getHeaders.getHeaderAsSent(headers, 'from');
 
   // getFromAddress will thrown an error if it's not RFC 5322 compliant
   session.originalFromAddress = getFromAddress(from);

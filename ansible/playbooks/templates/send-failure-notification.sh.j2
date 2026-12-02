@@ -68,6 +68,9 @@ RATE_LIMIT_KEY=$(printf '%s' "$ALERT_KEY" | tr -c 'A-Za-z0-9_.@-' '_')
 HOST_NAME=$(hostname 2>/dev/null || true)
 HOST_NAME=$(printf '%s' "$HOST_NAME" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
 [[ -n "$HOST_NAME" ]] || HOST_NAME='unknown'
+# (the email sender adds it to the subject and the body itself)
+HOST_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+[[ "$HOST_IP" =~ ^[0-9A-Fa-f:.]+$ ]] || HOST_IP=''
 TIMESTAMP=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
 
 SMS_POLICY_HOST=${FORWARDEMAIL_SMS_HOST:-}
@@ -376,7 +379,7 @@ if (( sms_success_at != 0 && now - sms_success_at < SMS_COOLDOWN_SECONDS )); the
   exit 0
 fi
 
-sms_body="[SYSTEMD FAILURE] Unit=$UNIT_NAME Host=$HOST_NAME Time=$TIMESTAMP Result=$MONITOR_RESULT_VALUE ExitCode=${MONITOR_EXIT_CODE_VALUE:-unavailable} ExitStatus=${MONITOR_EXIT_STATUS_VALUE:-unavailable} EmailQueue=$EMAIL_DELIVERY_STATUS"
+sms_body="[SYSTEMD FAILURE] Unit=$UNIT_NAME Host=$HOST_NAME${HOST_IP:+ IP=$HOST_IP} Time=$TIMESTAMP Result=$MONITOR_RESULT_VALUE ExitCode=${MONITOR_EXIT_CODE_VALUE:-unavailable} ExitStatus=${MONITOR_EXIT_STATUS_VALUE:-unavailable} EmailQueue=$EMAIL_DELIVERY_STATUS"
 sms_body=$(printf '%s' "$sms_body" | cut -c1-320)
 
 form_body=$(jq -rn \

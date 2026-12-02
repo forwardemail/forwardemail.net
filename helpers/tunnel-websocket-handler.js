@@ -55,6 +55,9 @@ const { MAX_IN_FLIGHT } = tunnel;
 // a message still waiting in the socket's buffer this large means the app
 // cannot keep up
 const MAX_SEND_BUFFER = 128 * 1024 * 1024;
+// pongs still waiting to be sent before an app is disconnected (see
+// `_onConnection`; the app sends a ping every few seconds at most)
+const MAX_PENDING_PONGS = 100;
 // status messages an app may send in a window (see `_onMessage`)
 const STATUS_WINDOW = ms('1m');
 const MAX_STATUS_PER_WINDOW = 30;
@@ -103,7 +106,9 @@ class TunnelWebSocketHandler {
     this.wss = new WebSocket.WebSocketServer({
       noServer: true,
       maxPayload: MAX_IMAP_RESULT,
-      perMessageDeflate: false
+      perMessageDeflate: false,
+      // (pings are answered in `_onConnection`)
+      autoPong: false
     });
 
     this.subscriber = this.client.duplicate();
@@ -281,6 +286,21 @@ class TunnelWebSocketHandler {
 
     ws.on('pong', () => {
       ws.isAlive = true;
+    });
+    //
+    // ws answers every ping with a pong, whatever is still waiting to be
+    // sent, so an app that sends pings and reads nothing had the pongs kept
+    // in memory until it ran out (GHSA-37g9-w4hg-h9qr, fixed in ws 8.23).
+    // Pings are answered here, and an app that leaves this many pongs
+    // waiting to be sent is disconnected.
+    //
+    ws.pendingPongs = 0;
+    ws.on('ping', (data) => {
+      if (ws.pendingPongs >= MAX_PENDING_PONGS) return ws.terminate();
+      ws.pendingPongs++;
+      ws.pong(data, false, () => {
+        ws.pendingPongs--;
+      });
     });
     ws.on('error', (err) => logger.debug(err));
     ws.on('close', () => {

@@ -1345,6 +1345,94 @@ test('a raw message with a second From header is rejected', async (t) => {
   t.is(await Emails.countDocuments({ domain: domain._id }), 1);
 });
 
+test('a From field that recipients read as another address is rejected', async (t) => {
+  const { member, domain, adminAlias, memberAlias } =
+    await createDomainWithMember(t);
+
+  const own = `${memberAlias.name}@${domain.name}`;
+  const word = (text) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+  const sendRaw = (from) =>
+    t.context.api
+      .post('/v1/emails')
+      .auth(member[config.userFields.apiToken])
+      .set('Accept', 'application/json')
+      .send({
+        raw: `From: ${from}\r\nTo: foo@bar.com\r\nSubject: test\r\n\r\ntest`
+      });
+
+  for (const other of [`${adminAlias.name}@${domain.name}`, 'ceo@example.org'])
+    for (const from of [
+      // the member's own alias is the display name, the address is not
+      `${own} <${other}>`,
+      `${own} "Jane Doe" <${other}>`,
+      `${own} (alias) <${other}>`,
+      // comments made of encoded-words hide the address once decoded
+      `(${word(`) ${own} ((`)}) "Jane Doe" <${other}> (${word(')')})`,
+      `${word(`${own} (`)} <${other}> (${word(')')})`,
+      `${word('(')} <${other}>, ${word(')')} <${own}>`,
+      `${word(`<${own}>`)} ${other}`,
+      `"${word(`" <${own}>,`)}" <${other}>`,
+      // the address is the member's own alias, with another one next to it,
+      // which some readers take: before it (where one of our parsers does
+      // not look past 1024 characters or 16 comments, nor in what it cannot
+      // parse), after it, around it, or once the field is decoded
+      `${other} <${own}> (${'x '.repeat(550)})`,
+      `${other} <${own}> ${'()'.repeat(17)}`,
+      `, ${other} <${own}>`,
+      `Jane: ${other} <${own}>`,
+      `<${own}>${other}`,
+      `<${own}> <${other}>`,
+      `${own} ${other}`,
+      `<${other}<${own}>>`,
+      `"a" <${own}> "b <${other}>`,
+      `<${own}> "${other}"`,
+      `<${own}> ${word(other)}`,
+      // in a quoted name or a comment that some readers end at its line
+      // break, at an escaped character or at a comment of its own
+      `"${other}\r\n " <${own}>`,
+      `(Jane\r\n <${other}>) <${own}>`,
+      `"a\\" <${other}> " <${own}>`,
+      `(a (b) <${other}> ) <${own}>`,
+      `"${other}"[<${own}>`,
+      `"${other}") <${own}>`,
+      // or made of the alias's address and the words next to it, which some
+      // readers join to it (RFC 5322 4.4)
+      `ceo . ${own},`,
+      `${own} .example.org`
+    ]) {
+      const res = await sendRaw(from);
+      t.is(res.status, 403, `${from}`);
+      t.regex(res.body.message, /From header must be equal to/, `${from}`);
+    }
+
+  t.is(await Emails.countDocuments({ domain: domain._id }), 0);
+
+  // a name that is an encoded-word, a comment or the alias itself still
+  // works, and so does another address in a quoted name or a comment, which
+  // is no address to a reader
+  let count = 0;
+  for (const from of [
+    own,
+    `<${own}>`,
+    `"Doe, Jane" <${own}>`,
+    `Doe, Jane <${own}>`,
+    `${word('Jäne Doe, Sales (EU)')} <${own}>`,
+    `${word('Jäne @ Sales')} <${own}>`,
+    `${word(`Jäne <${own}>`)} <${own}>`,
+    `Jane Doe <${own}> (Sales)`,
+    `${own} (Jane Doe)`,
+    `${own} <${own}>`,
+    `"jane@example.org via Sales" <${own}>`,
+    `Jane (jane@example.org) via Sales <${own}>`,
+    `"Doe, Jane\r\n (Sales)" <${own}> (Sales)`,
+    `"Jane \\"JD\\" Doe" [Sales] <${own}>`
+  ]) {
+    const res = await sendRaw(from);
+    t.is(res.status, 200, `${from}`);
+    t.is(await Emails.countDocuments({ domain: domain._id }), ++count);
+  }
+});
+
 // multipart/form-data
 test('creates email with binary attachment', async (t) => {
   const user = await t.context.userFactory

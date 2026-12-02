@@ -205,6 +205,41 @@ test('the home page loads its scripts as one file', async (t) => {
     t.true(body.includes(marker), `home.js includes ${name}`);
 });
 
+// Messages and other apps play a video in the preview of a link to a page
+// that names a file of it (Messages loads at most 10 MB for a preview, its
+// image and icons included)
+test('the home page names the tour as a video file for link previews', async (t) => {
+  const getMeta = (document, property) =>
+    document
+      .querySelector(`meta[property="${property}"]`)
+      ?.getAttribute('content');
+
+  for (const url of ['/en', '/de']) {
+    const { document } = await getPage(t, url);
+    const video = getMeta(document, 'og:video');
+    t.regex(video, /\/img\/video\/forward-email-720(-[\da-f]+)?\.mp4$/);
+    t.is(getMeta(document, 'og:video:secure_url'), video);
+    t.is(getMeta(document, 'og:video:type'), 'video/mp4');
+    t.is(getMeta(document, 'og:video:width'), '1280');
+    t.is(getMeta(document, 'og:video:height'), '720');
+    // (its still in the preview)
+    t.truthy(getMeta(document, 'og:image'));
+
+    // the file is there, and small enough with its ranges offered
+    const res = await t.context.web
+      .get(new URL(video, 'http://localhost').pathname)
+      .set({ Range: 'bytes=0-1' });
+    t.is(res.status, 206);
+    t.is(res.headers['content-type'], 'video/mp4');
+    const size = Number(res.headers['content-range'].split('/')[1]);
+    t.true(size > 0 && size < 9 * 1024 * 1024, `${size} bytes`);
+  }
+
+  // a page without a video of its own names none
+  const { document } = await getPage(t, '/en/about');
+  t.is(getMeta(document, 'og:video'), undefined);
+});
+
 test('the first images load eagerly and offer smaller files', async (t) => {
   const { document } = await getPage(t, '/en');
   const images = [...document.querySelectorAll('img')];

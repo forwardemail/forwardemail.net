@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The failure notifier emails a failed unit with or without the MONITOR_*
 # context (systemd passes it only from version 251, and only to a handler that
-# one unit triggers), and ignores a unit that did not fail.
+# one unit triggers), and ignores a unit that did not fail.  Its text message
+# names the server and its IP address.
 set -Eeuo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -64,25 +65,44 @@ cat > "$MOCK_BIN/logger" <<'EOF_LOGGER'
 printf '%s\n' "${@: -1}" >> "$MOCK_ROOT/alert-log"
 EOF_LOGGER
 
+# The server's name, and its addresses for `hostname -I`
 cat > "$MOCK_BIN/hostname" <<'EOF_HOSTNAME'
 #!/usr/bin/env bash
-printf '%s\n' 'mx1.example.test'
+if [[ "${1:-}" == '-I' ]]; then
+  printf '%s\n' '192.0.2.10 2001:db8::10'
+else
+  printf '%s\n' 'mx1.example.test'
+fi
 EOF_HOSTNAME
+
+# Twilio: records the request and accepts the message
+cat > "$MOCK_BIN/curl" <<'EOF_CURL'
+#!/usr/bin/env bash
+cat > /dev/null
+while [[ "$#" -gt 0 ]]; do
+  case "$1" in
+    --data-binary) cp "${2#@}" "$MOCK_ROOT/sms-request" ;;
+    --output) printf '%s\n' '{"sid":"SM00000000000000000000000000000000"}' > "$2" ;;
+  esac
+  shift
+done
+printf '201'
+EOF_CURL
 chmod 0755 "$MOCK_BIN"/*
 
-# Runs the notifier for example-monitor.service with the unit state
-# and the environment given (as NAME=value arguments)
+# Runs the notifier for example-monitor.service (or NOTIFIER_UNIT) with the
+# unit state and the environment given (as NAME=value arguments)
 run_notifier() {
   local state=$1
   shift
   rm -f "$MOCK_ROOT/sent" "$MOCK_ROOT/body" "$MOCK_ROOT/alert-log" \
-    "$MOCK_ROOT/journalctl-args"
+    "$MOCK_ROOT/journalctl-args" "$MOCK_ROOT/sms-request"
   printf '%s\n' "$state" > "$MOCK_ROOT/unit-state"
   env -i \
     PATH="$MOCK_BIN:/usr/bin:/bin" \
     MOCK_ROOT="$MOCK_ROOT" \
     "$@" \
-    "$NOTIFIER" example-monitor.service
+    "$NOTIFIER" "${NOTIFIER_UNIT:-example-monitor.service}"
 }
 
 FAILED_STATE='Result=exit-code
@@ -136,5 +156,30 @@ run_notifier "$FAILED_STATE" \
   MONITOR_UNIT=other.service MONITOR_SERVICE_RESULT=exit-code
 [[ ! -e "$MOCK_ROOT/sent" ]] || fail 'context for another unit is emailed'
 
+# No text message is sent for a unit that is not in the server's policy
+[[ ! -e "$MOCK_ROOT/sms-request" ]] || fail 'a text message is sent outside the policy'
+
+# The text message of a unit in it names the server and its IP address
+cat > "$MOCK_ROOT/twilio.env" <<'EOF_TWILIO'
+TWILIO_ACCOUNT_SID=AC00000000000000000000000000000000
+TWILIO_AUTH_TOKEN=00000000000000000000000000000000
+TWILIO_FROM_NUMBER=+15005550006
+TWILIO_TO_NUMBER=+15005550009
+EOF_TWILIO
+NOTIFIER_UNIT=disk-encryption-monitor.service run_notifier "$FAILED_STATE" \
+  MONITOR_UNIT=disk-encryption-monitor.service \
+  MONITOR_SERVICE_RESULT=exit-code \
+  MONITOR_EXIT_CODE=exited \
+  MONITOR_EXIT_STATUS=1 \
+  MONITOR_INVOCATION_ID=0123456789abcdef0123456789abcdef \
+  FORWARDEMAIL_SMS_HOST=mx1.example.test \
+  FORWARDEMAIL_SMS_SERVICES=disk-encryption-monitor.service
+grep -Fxq '[ALERT] Service Failure: disk-encryption-monitor.service on mx1.example.test' \
+  "$MOCK_ROOT/sent" || fail 'a failure in the text message policy is not emailed'
+[[ -s "$MOCK_ROOT/sms-request" ]] || fail 'no text message is sent for a unit in the policy'
+grep -Fq 'Body=%5BSYSTEMD%20FAILURE%5D%20Unit%3Ddisk-encryption-monitor.service%20Host%3Dmx1.example.test%20IP%3D192.0.2.10%20Time%3D' \
+  "$MOCK_ROOT/sms-request" ||
+  fail 'the text message does not name the server and its IP address'
+
 printf '%s\n' \
-  'PASS: failure notifier emails failed units with or without systemd MONITOR_* context and ignores units that did not fail'
+  'PASS: failure notifier emails failed units with or without systemd MONITOR_* context and ignores units that did not fail; its text message names the server and its IP address'

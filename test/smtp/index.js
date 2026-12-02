@@ -614,6 +614,26 @@ Test`.trim()
     );
     t.is(err2.responseCode, 550);
     t.regex(err2.message, /multiple From headers/);
+
+    // nor does one whose name ends with a no-break space (a single 0xA0
+    // byte), which mailauth and mailparser read as a From field too
+    const err3 = await t.throwsAsync(
+      transporter.sendMail({
+        envelope: {
+          from: `${noReplyAlias.name}@${domain.name}`,
+          to: 'test@test.com'
+        },
+        raw: Buffer.concat([
+          Buffer.from(
+            `To: test@test.com\r\nFrom: ${noReplyAlias.name}@${domain.name}\r\nFrom`
+          ),
+          Buffer.from([0xa0]),
+          Buffer.from(': test@test.com\r\nSubject: test\r\n\r\nTest')
+        ])
+      })
+    );
+    t.is(err3.responseCode, 550);
+    t.regex(err3.message, /multiple From headers/);
   }
 
   await smtp.close();

@@ -495,6 +495,61 @@ test('accepts a From header whose display name is another address', async (t) =>
   t.pass();
 });
 
+test('the sender is the From address as it is sent and as DMARC reads it', async (t) => {
+  const { domain, received, send } = await setupForwarding(t);
+
+  // (only this sender may write to the domain)
+  const allowed = 'ceo@beta-corp.net';
+  await domain.constructor.updateOne(
+    { _id: domain._id },
+    { $set: { allowlist: [allowed] } }
+  );
+
+  const word = (text) => `=?utf-8?B?${Buffer.from(text).toString('base64')}?=`;
+
+  // (each is sent by x@acme-mail.net, which is what recipients and DMARC
+  //  read; with its encoded-words decoded first, a comment or a quoted string
+  //  hides that address and the field reads as the allowed one; so does the
+  //  one with a group, whose member DMARC does not read, the one whose local
+  //  part is in quotes, and the last one unfolded, which DMARC reads with
+  //  its line break, as one word after the no-break space)
+  for (const from of [
+    `(${word(`) ${allowed} ((`)}) "Jane Doe" <x@acme-mail.net> (${word(')')})`,
+    `${word(`${allowed} (`)} <x@acme-mail.net> (${word(')')})`,
+    `${word(`<${allowed}>`)} x@acme-mail.net`,
+    `"${word(`" <${allowed}>,`)}" <x@acme-mail.net>`,
+    `${allowed} <x@acme-mail.net>, Team: y@acme-mail.net;`,
+    `${allowed} <"x"@acme-mail.net>`,
+    `"${allowed}"\u00A0\r\n .acme-mail.net`
+  ]) {
+    const err = await t.throwsAsync(send(message(domain, { from })));
+    t.regex(err.message, /not yet allowlisted/, `${from}`);
+  }
+
+  // a field that has an address only once it is decoded names no sender, nor
+  // does one whose address, as DMARC reads it, is not one we can use: the
+  // allowed one in its name is not the sender
+  for (const from of [
+    word(`<${allowed}>`),
+    `${allowed} <"x y"@acme-mail.net>`,
+    `${allowed} <x@acme-mail.net.>`,
+    `"<${allowed}>"@acme-mail.net`,
+    `<${allowed}@acme-mail.net>`
+  ]) {
+    const err = await t.throwsAsync(send(message(domain, { from })));
+    t.regex(err.message, /one valid email address/, `${from}`);
+  }
+
+  t.is(received.length, 0);
+
+  // the allowed sender is delivered, with a name in encoded-words too
+  await send(message(domain, { from: allowed }));
+  await send(
+    message(domain, { from: `${word('Jäne Doe, Sales (EU)')} <${allowed}>` })
+  );
+  await pWaitFor(() => received.length === 2, { timeout: ms('20s') });
+});
+
 test.serial(
   'a message that takes long is logged with how long each stage took',
   async (t) => {

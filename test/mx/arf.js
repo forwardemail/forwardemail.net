@@ -2167,6 +2167,19 @@ test.serial(
       .reverse()
       .join('.')}.in-addr.arpa`;
     const smtpHost = `smtp.${env.WEB_HOST}`;
+    // (the name the hosts file has for this address is read before its PTR
+    //  record, see `reverse` in tangerine: a CI runner has one, so no report
+    //  below came from our SMTP servers there, and none was read)
+    const { HOSTS } = resolver.constructor;
+    const hosts = [...HOSTS];
+    HOSTS.splice(
+      0,
+      HOSTS.length,
+      ...hosts.filter((rule) => rule.ip !== IP_ADDRESS)
+    );
+    t.teardown(() => {
+      HOSTS.splice(0, HOSTS.length, ...hosts);
+    });
     await resolver.options.cache.mset(
       new Map([
         [

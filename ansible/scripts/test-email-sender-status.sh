@@ -51,7 +51,16 @@ if [[ -e "$mock_root/sendmail-hold" ]]; then
 fi
 [[ ! -e "$mock_root/sendmail-failed" ]] || exit 75
 EOF_SENDMAIL
-chmod 0755 "$MOCK_BIN/mv" "$MOCK_BIN/sendmail"
+# The server's name, and its addresses for `hostname -I`
+cat > "$MOCK_BIN/hostname" <<'EOF_HOSTNAME'
+#!/bin/bash
+if [[ "${1:-}" == '-I' ]]; then
+  [[ -e "${MOCK_ROOT:?}/no-address" ]] || printf '%s\n' '192.0.2.10 2001:db8::10'
+else
+  printf '%s\n' 'mx1.example.test'
+fi
+EOF_HOSTNAME
+chmod 0755 "$MOCK_BIN/mv" "$MOCK_BIN/sendmail" "$MOCK_BIN/hostname"
 export MOCK_ROOT
 PATH="$MOCK_BIN:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
@@ -183,5 +192,46 @@ wait "$sender_pid"
 [[ "$(count_sendmail)" -eq 6 ]]
 grep -Fq "$PRIVATE_BODY_MARKER" "$MOCK_ROOT/sendmail.message.6"
 
+# The server's IP address is shown with its name: after the first place the
+# subject and the body name it, and at the end of a subject that does not.
+run_sender host-ip-named '[ALERT] Check failed on mx1.example.test' \
+  'Check failed on mx1.example.test at noon.
+Server: mx1.example.test'
+[[ "$LAST_RC" -eq 0 ]]
+[[ "$(count_sendmail)" -eq 7 ]]
+grep -Fxq 'Subject: [ALERT] Check failed on mx1.example.test (192.0.2.10)' \
+  "$MOCK_ROOT/sendmail.message.7"
+grep -Fxq 'Check failed on mx1.example.test (192.0.2.10) at noon.' \
+  "$MOCK_ROOT/sendmail.message.7"
+grep -Fxq 'Server: mx1.example.test' "$MOCK_ROOT/sendmail.message.7"
+
+run_sender host-ip-unnamed '[ALERT] Check failed' 'The check failed.'
+[[ "$LAST_RC" -eq 0 ]]
+[[ "$(count_sendmail)" -eq 8 ]]
+grep -Fxq 'Subject: [ALERT] Check failed - mx1.example.test (192.0.2.10)' \
+  "$MOCK_ROOT/sendmail.message.8"
+grep -Fxq 'The check failed.' "$MOCK_ROOT/sendmail.message.8"
+
+# One that shows the address already is sent as it is
+run_sender host-ip-shown '[ALERT] Check failed - mx1.example.test (192.0.2.10)' \
+  '<p><strong>Server:</strong> mx1.example.test (192.0.2.10)</p>'
+[[ "$LAST_RC" -eq 0 ]]
+[[ "$(count_sendmail)" -eq 9 ]]
+grep -Fxq 'Subject: [ALERT] Check failed - mx1.example.test (192.0.2.10)' \
+  "$MOCK_ROOT/sendmail.message.9"
+grep -Fxq '<p><strong>Server:</strong> mx1.example.test (192.0.2.10)</p>' \
+  "$MOCK_ROOT/sendmail.message.9"
+
+# And so is every alert of a server whose address is not known
+touch "$MOCK_ROOT/no-address"
+run_sender host-ip-unknown '[ALERT] Check failed on mx1.example.test' \
+  'Server: mx1.example.test'
+[[ "$LAST_RC" -eq 0 ]]
+[[ "$(count_sendmail)" -eq 10 ]]
+grep -Fxq 'Subject: [ALERT] Check failed on mx1.example.test' \
+  "$MOCK_ROOT/sendmail.message.10"
+grep -Fxq 'Server: mx1.example.test' "$MOCK_ROOT/sendmail.message.10"
+rm -f "$MOCK_ROOT/no-address"
+
 printf '%s\n' \
-  'PASS: email sender preserves legacy callers and reports queued, suppressed, and failed outcomes; rich bodies use bounded private files without process-argument exposure'
+  'PASS: email sender preserves legacy callers and reports queued, suppressed, and failed outcomes; rich bodies use bounded private files without process-argument exposure; alerts show the server IP address with its name'
