@@ -185,7 +185,7 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
       {
         // temporary on purpose, so this can be relaxed without bouncing mail
         responseCode: 421,
-        ignore_hook: true
+        bounceCategory: 'message'
       }
     );
 
@@ -195,7 +195,7 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
   if (fromTooComplex)
     throw new SMTPError(fromTooComplex, {
       responseCode: 421,
-      ignore_hook: true
+      bounceCategory: 'message'
     });
 
   const options = {

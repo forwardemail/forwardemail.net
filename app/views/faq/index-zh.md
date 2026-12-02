@@ -6112,7 +6112,7 @@ Forward Email 通过开源开发、高效基础设施和支持服务的可选付
 截至2023年2月，我们存储 `4xx` 和 `5xx` SMTP 响应代码的错误日志，保存期限为7天——日志包含 SMTP 错误、信封和邮件头（我们**不**存储邮件正文和附件）。
 错误日志允许您检查是否有重要邮件丢失，并减少针对[您的域名](/my-account/domains)的垃圾邮件误判。它们也是调试[email webhooks](#do-you-support-webhooks)问题的极好资源（因为错误日志包含 webhook 端点的响应）。
 
-由于连接会提前结束（例如在 `RCPT TO` 和 `MAIL FROM` 命令传输之前），[速率限制](#do-you-have-rate-limiting)和[灰名单](#do-you-have-a-greylist)的错误日志无法访问。
+[灰名单](#do-you-have-a-greylist)、Spam Scanner 作为垃圾邮件延迟的邮件以及外发 SMTP 限制的错误日志也会被存储。只有在指定收件人之前被拒绝的连接（例如入站[速率限制](#do-you-have-rate-limiting)）无法访问，因为它们无法与您的域名关联。
 
 有关更多信息，请参阅我们的[隐私政策](/privacy)。
 

@@ -143,10 +143,7 @@ async function getRecipients(session) {
           if (body.require_tls_inbound === true && !session.secure) {
             throw new SMTPError(
               `Domain ${domain} requires TLS for inbound connections. Please use STARTTLS or connect to port 465.`,
-              {
-                responseCode: 530,
-                ignoreHook: true
-              }
+              { responseCode: 530, bounceCategory: 'policy' }
             );
           }
         }
@@ -585,7 +582,7 @@ async function getRecipients(session) {
         address: recipient.address,
         err: new SMTPError('Mailbox is disabled, try again later', {
           responseCode: 421,
-          ignore_hook: true
+          bounceCategory: 'recipient'
         })
       });
       continue;

@@ -6115,7 +6115,7 @@ Minden memóriában történik, és [a forráskódunk elérhető a GitHubon](htt
 2023 februárjától a `4xx` és `5xx` SMTP válaszkódokra vonatkozó hibanaplókat 7 napig tároljuk – amelyek tartalmazzák az SMTP hibát, borítékot és az email fejlécet (az email törzsét és csatolmányokat **nem** tároljuk).
 A hibanaplók lehetővé teszik, hogy ellenőrizze a hiányzó fontos e-maileket, és csökkentse a spam hamis pozitív eredményeit a [domainjeihez](/my-account/domains). Emellett nagyszerű források a [e-mail webhookok] (#do-you-support-webhooks) hibakereséséhez (mivel a hibanaplók tartalmazzák a webhook végpont válaszát).
 
-A [sebességkorlátozás] (#do-you-have-rate-limiting) és a [szürkelista] (#do-you-have-a-greylist) hibanaplói nem elérhetők, mivel a kapcsolat korán megszakad (pl. mielőtt az `RCPT TO` és `MAIL FROM` parancsok továbbíthatók lennének).
+A [szürkelistázás](#do-you-have-a-greylist), a Spam Scanner által spamként elhalasztott üzenetek és a kimenő SMTP-korlátok hibanaplói is tárolódnak. Csak a címzett megadása előtt elutasított kapcsolatok (pl. bejövő [sebességkorlátozás](#do-you-have-rate-limiting)) nem érhetők el, mivel ezek nem kapcsolhatók a domainjéhez.
 
 További információért lásd az [Adatvédelmi irányelveinket](/privacy).
 

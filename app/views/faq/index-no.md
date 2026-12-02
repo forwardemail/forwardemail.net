@@ -6116,7 +6116,7 @@ Alt gjøres i minnet, og [vår kildekode er på GitHub](https://github.com/forwa
 Fra og med februar 2023 lagrer vi feillogger for `4xx` og `5xx` SMTP-responskoder i en periode på 7 dager – som inneholder SMTP-feilen, konvolutten og e-postoverskriftene (vi **lagrer ikke** e-postens innhold eller vedlegg).
 Feillogger lar deg sjekke etter manglende viktige e-poster og redusere falske positive spam for [dine domener](/my-account/domains). De er også en flott ressurs for feilsøking av problemer med [e-post webhooks](#do-you-support-webhooks) (siden feilloggene inneholder webhook-endepunktets respons).
 
-Feillogger for [ratebegrensning](#do-you-have-rate-limiting) og [greylisting](#do-you-have-a-greylist) er ikke tilgjengelige siden tilkoblingen avsluttes tidlig (f.eks. før `RCPT TO` og `MAIL FROM`-kommandoer kan sendes).
+Feillogger for [greylisting](#do-you-have-a-greylist), meldinger som Spam Scanner utsatte som spam, og grenser for utgående SMTP lagres også. Bare tilkoblinger som avvises før en mottaker er oppgitt (f.eks. innkommende [ratebegrensning](#do-you-have-rate-limiting)), er ikke tilgjengelige, siden de ikke kan knyttes til domenet ditt.
 
 Se vår [Personvernerklæring](/privacy) for mer innsikt.
 

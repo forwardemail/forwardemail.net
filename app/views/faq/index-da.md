@@ -6116,7 +6116,7 @@ Alt foregår i hukommelsen, og [vores kildekode er på GitHub](https://github.co
 Fra februar 2023 gemmer vi fejl-logfiler for `4xx` og `5xx` SMTP-svarskoder i en periode på 7 dage – som indeholder SMTP-fejlen, konvolutten og e-mailheaders (vi **gemmer ikke** e-mailens indhold eller vedhæftede filer).
 Fejllogs giver dig mulighed for at tjekke for manglende vigtige e-mails og mindske spam falske positiver for [dine domæner](/my-account/domains). De er også en fremragende ressource til fejlfinding af problemer med [email webhooks](#do-you-support-webhooks) (da fejllogs indeholder webhook-endpointets svar).
 
-Fejllogs for [ratebegrænsning](#do-you-have-rate-limiting) og [greylisting](#do-you-have-a-greylist) er ikke tilgængelige, da forbindelsen afsluttes tidligt (f.eks. før `RCPT TO` og `MAIL FROM` kommandoer kan sendes).
+Fejllogs for [greylisting](#do-you-have-a-greylist), beskeder som Spam Scanner udsatte som spam, og grænser for udgående SMTP gemmes også. Kun forbindelser, der afvises, før en modtager er angivet (f.eks. indgående [ratebegrænsning](#do-you-have-rate-limiting)), er ikke tilgængelige, da de ikke kan knyttes til dit domæne.
 
 Se vores [Privatlivspolitik](/privacy) for mere indsigt.
 

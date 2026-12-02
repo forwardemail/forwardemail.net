@@ -171,7 +171,7 @@ function isArbitrary(session, headers) {
 
   // rudimentary blocking
   if (subject && REGEX_BLOCKED_PHRASES.test(subject)) {
-    throw new SMTPError('Spam', { responseCode: 421 });
+    throw new SMTPError('Spam', { responseCode: 421, bounceCategory: 'spam' });
   }
 
   // Until adobe responds
@@ -240,7 +240,7 @@ function isArbitrary(session, headers) {
     (from.toLowerCase().includes('cnn health news') ||
       from.toLowerCase().includes('cnn news health'))
   ) {
-    throw new SMTPError('Spam', { responseCode: 421 });
+    throw new SMTPError('Spam', { responseCode: 421, bounceCategory: 'spam' });
   }
 
   //
@@ -1109,7 +1109,8 @@ if (
 
       if (!isAuthenticatedAsUs) {
         throw new SMTPError(
-          `Blocked spoofing, please forward this to ${config.abuseEmail}`
+          `Blocked spoofing, please forward this to ${config.abuseEmail}`,
+          { bounceCategory: 'spam' }
         );
       }
     }
@@ -1185,7 +1186,8 @@ if (
 
           if (!isAuthenticatedAsUs) {
             throw new SMTPError(
-              `Blocked display name spoofing, please forward this to ${config.abuseEmail}`
+              `Blocked display name spoofing, please forward this to ${config.abuseEmail}`,
+              { bounceCategory: 'spam' }
             );
           }
         }
@@ -1245,7 +1247,8 @@ if (
       !(subject && REGEX_SYSADMIN_SUBJECT.test(subject))
     ) {
       throw new SMTPError(
-        'Message likely to be spoofing attack and was rejected due to lack of SPF alignment with From header'
+        'Message likely to be spoofing attack and was rejected due to lack of SPF alignment with From header',
+        { bounceCategory: 'spam' }
       );
     }
   }

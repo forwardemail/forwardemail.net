@@ -6115,7 +6115,7 @@ Alles wird im Arbeitsspeicher verarbeitet und [unser Quellcode ist auf GitHub](h
 Seit Februar 2023 speichern wir Fehlerprotokolle für `4xx` und `5xx` SMTP-Antwortcodes für einen Zeitraum von 7 Tagen – diese enthalten den SMTP-Fehler, Umschlag und E-Mail-Header (wir speichern **nicht** den E-Mail-Text oder Anhänge).
 Fehlerprotokolle ermöglichen es Ihnen, nach fehlenden wichtigen E-Mails zu suchen und Spam-Falschmeldungen für [Ihre Domains](/my-account/domains) zu reduzieren. Sie sind auch eine großartige Ressource zur Fehlerbehebung bei Problemen mit [E-Mail-Webhooks](#do-you-support-webhooks) (da die Fehlerprotokolle die Antwort des Webhook-Endpunkts enthalten).
 
-Fehlerprotokolle für [Rate Limiting](#do-you-have-rate-limiting) und [Greylisting](#do-you-have-a-greylist) sind nicht zugänglich, da die Verbindung frühzeitig endet (z. B. bevor `RCPT TO` und `MAIL FROM` Befehle übertragen werden können).
+Fehlerprotokolle für [Greylisting](#do-you-have-a-greylist), von Spam Scanner als Spam zurückgestellte Nachrichten und ausgehende SMTP-Limits werden ebenfalls gespeichert. Nur Verbindungen, die abgelehnt werden, bevor ein Empfänger angegeben ist (z. B. eingehendes [Rate Limiting](#do-you-have-rate-limiting)), sind nicht abrufbar, da sie Ihrer Domain nicht zugeordnet werden können.
 
 Siehe unsere [Datenschutzerklärung](/privacy) für weitere Einblicke.
 

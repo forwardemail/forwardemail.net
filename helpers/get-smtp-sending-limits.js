@@ -514,7 +514,7 @@ async function enforceSmtpSendingLimits(options) {
   if (limits.isBlocked)
     throw new SMTPError(
       'System administrators cannot send from customer domains',
-      { responseCode: 550, ignoreHook: true }
+      { responseCode: 550, bounceCategory: 'policy' }
     );
 
   if (limits.isExempt) return limits;
@@ -528,7 +528,7 @@ async function enforceSmtpSendingLimits(options) {
     if (!limits.isHistoryPending) alertThresholdReached(options);
     throw new SMTPError('Rate limit exceeded', {
       responseCode: 421,
-      ignoreHook: true
+      bounceCategory: 'rate'
     });
   }
 

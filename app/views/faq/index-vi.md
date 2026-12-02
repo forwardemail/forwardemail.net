@@ -6114,7 +6114,7 @@ Mọi thứ được xử lý trong bộ nhớ và [mã nguồn của chúng tô
 Từ tháng 2 năm 2023, chúng tôi lưu trữ nhật ký lỗi cho các mã phản hồi SMTP `4xx` và `5xx` trong vòng 7 ngày – bao gồm lỗi SMTP, phong bì và tiêu đề email (chúng tôi **không** lưu trữ nội dung email hay tệp đính kèm).
 Các nhật ký lỗi cho phép bạn kiểm tra các email quan trọng bị thiếu và giảm thiểu các trường hợp nhận diện nhầm spam cho [các tên miền của bạn](/my-account/domains). Chúng cũng là một nguồn tài nguyên tuyệt vời để gỡ lỗi các vấn đề với [webhook email](#do-you-support-webhooks) (vì nhật ký lỗi chứa phản hồi từ điểm cuối webhook).
 
-Nhật ký lỗi cho [giới hạn tần suất] (#do-you-have-rate-limiting) và [danh sách xám] (#do-you-have-a-greylist) không thể truy cập được vì kết nối kết thúc sớm (ví dụ: trước khi các lệnh `RCPT TO` và `MAIL FROM` có thể được truyền).
+Nhật ký lỗi cho [danh sách xám](#do-you-have-a-greylist), các thư mà Spam Scanner hoãn lại vì là thư rác và các giới hạn SMTP gửi đi cũng được lưu trữ. Chỉ các kết nối bị từ chối trước khi người nhận được chỉ định (ví dụ: [giới hạn tần suất](#do-you-have-rate-limiting) đến) là không thể truy cập, vì chúng không thể được liên kết với tên miền của bạn.
 
 Xem [Chính sách Bảo mật](/privacy) của chúng tôi để hiểu thêm.
 

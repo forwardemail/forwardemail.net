@@ -229,7 +229,7 @@ async function onDataSMTP(session, date, headers, body) {
           `Domain is pending admin approval for outbound SMTP access. Approval typically takes less than 24 hours; please check your inbox soon as we may be requesting additional information`,
           {
             responseCode: 535,
-            ignoreHook: true
+            bounceCategory: 'policy'
           }
         );
 
@@ -241,7 +241,7 @@ async function onDataSMTP(session, date, headers, body) {
         )}/verify-smtp and click "Verify"`,
         {
           responseCode: 535,
-          ignoreHook: true
+          bounceCategory: 'policy'
         }
       );
     }
@@ -274,7 +274,7 @@ async function onDataSMTP(session, date, headers, body) {
   )
     throw new SMTPError(
       `Envelope MAIL FROM of ${envelope.from} is not allowed, use an address on ${domain.name}`,
-      { responseCode: 550, ignoreHook: true }
+      { responseCode: 550, bounceCategory: 'envelope' }
     );
 
   // TODO: envelope FROM needs to match From address of sending domain
@@ -472,7 +472,7 @@ async function onDataSMTP(session, date, headers, body) {
       getBandwidthLimitMessage(
         user?.[config.lastLocaleField] || i18n.config.defaultLocale
       ),
-      { responseCode: 452, ignoreHook: true }
+      { responseCode: 452, bounceCategory: 'rate' }
     );
   }
 

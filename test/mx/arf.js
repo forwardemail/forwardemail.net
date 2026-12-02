@@ -2211,6 +2211,13 @@ test.serial(
     let unread = 0;
     const learns = async (make, version) => {
       for (let i = 0; i < 5; i++) {
+        // (once the scans of the mail sent before it are done: a report is
+        //  read only while no scan waits for a worker, see `analyzeArf`,
+        //  and in CI each of those takes long enough to leave one waiting)
+        await pWaitFor(() => spamScanner.getPool().queueSize === 0, {
+          timeout: ms('30s'),
+          interval: 100
+        });
         const report = await make();
         const count = received.length;
         await send(report, { from: dave.address });

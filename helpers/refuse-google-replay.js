@@ -294,7 +294,7 @@ async function refuseGoogleReplay(session, headers, data) {
       address: alias,
       err: new SMTPError(
         `Mail from Google is forwarded by ${alias} or its domain to too many addresses (DKIM replay protection). Forward it to fewer addresses or store it in a mailbox, or contact us to verify your account.`,
-        { responseCode: 421, ignore_hook: true }
+        { responseCode: 421, bounceCategory: 'spam' }
       )
     });
     alertAdmins(client, session, alias, destinations.get(alias).size);

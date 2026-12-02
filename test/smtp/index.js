@@ -34,7 +34,7 @@ const env = require('#config/env');
 const isValidPassword = require('#helpers/is-valid-password');
 const logger = require('#helpers/logger');
 const processEmail = require('#helpers/process-email');
-const { Aliases, Emails } = require('#models');
+const { Aliases, Emails, Logs } = require('#models');
 const { acquireRekeyLock, releaseRekeyLock } = require('#helpers/rekey-lock');
 const { DAILY_LIMIT } = require('#helpers/bandwidth-limiter');
 
@@ -2544,6 +2544,22 @@ Test`.trim()
       t.deepEqual(info.accepted, ['test@foo.com']);
     }
   }
+
+  // (the messages refused are stored in the logs, as rate limited, linked
+  //  to the sending domain by its envelope, see `parseLog` in
+  //  `app/models/logs.js`)
+  let logs;
+  await pWaitFor(
+    async () => {
+      logs = await Logs.find({
+        'err.message': 'Rate limit exceeded',
+        'meta.session.envelope.mailFrom.address': `${alias.name}@${domain.name}`
+      }).lean();
+      return logs.length > 0;
+    },
+    { timeout: ms('30s'), interval: 250 }
+  );
+  t.true(logs.every((log) => log.bounce_category === 'rate'));
 
   await smtp.close();
 });

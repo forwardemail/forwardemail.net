@@ -6114,7 +6114,7 @@ Kaikki tapahtuu muistissa ja [lähdekoodimme on GitHubissa](https://github.com/f
 Helmikuusta 2023 alkaen tallennamme virhelokit `4xx` ja `5xx` SMTP-vastauskoodeille 7 päivän ajaksi – jotka sisältävät SMTP-virheen, kirjekuoren ja sähköpostin otsikot (emme **tallenna** sähköpostin sisältöä emmekä liitteitä).
 Virhelokit antavat sinulle mahdollisuuden tarkistaa puuttuvat tärkeät sähköpostit ja lieventää roskapostin väärien positiivisten tunnistusten vaikutuksia [sinun domaineillasi](/my-account/domains). Ne ovat myös erinomainen resurssi [sähköpostin webhookien](#do-you-support-webhooks) ongelmien vianmääritykseen (koska virhelokit sisältävät webhook-päätepisteen vastauksen).
 
-Virhelokit [nopeusrajoituksille](#do-you-have-rate-limiting) ja [harmaalistaukselle](#do-you-have-a-greylist) eivät ole saatavilla, koska yhteys päättyy aikaisin (esim. ennen `RCPT TO` ja `MAIL FROM` -komentojen lähettämistä).
+Virhelokit [harmaalistaukselle](#do-you-have-a-greylist), viesteille, jotka Spam Scanner lykkäsi roskapostina, ja lähtevän SMTP:n rajoituksille tallennetaan myös. Vain yhteydet, jotka hylätään ennen kuin vastaanottaja on annettu (esim. saapuva [nopeusrajoitus](#do-you-have-rate-limiting)), eivät ole käytettävissä, koska niitä ei voi yhdistää verkkotunnukseesi.
 
 Katso lisätietoja [Tietosuojakäytännöstämme](/privacy).
 

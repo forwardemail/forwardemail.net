@@ -6115,7 +6115,7 @@ Vše probíhá v paměti a [náš zdrojový kód je na GitHubu](https://github.c
 Od února 2023 uchováváme záznamy chyb pro SMTP odpovědi s kódy `4xx` a `5xx` po dobu 7 dnů – které obsahují SMTP chybu, obálku a hlavičky e-mailu (neukládáme tělo e-mailu ani přílohy).
 Chybové záznamy vám umožňují zkontrolovat chybějící důležité e-maily a zmírnit falešně pozitivní označení spamu pro [vaše domény](/my-account/domains). Jsou také skvělým zdrojem pro ladění problémů s [email webhooks](#do-you-support-webhooks) (protože chybové záznamy obsahují odpověď webhook endpointu).
 
-Chybové záznamy pro [omezení rychlosti](#do-you-have-rate-limiting) a [greylisting](#do-you-have-a-greylist) nejsou přístupné, protože spojení končí dříve (např. před přenosem příkazů `RCPT TO` a `MAIL FROM`).
+Chybové záznamy pro [greylisting](#do-you-have-a-greylist), zprávy, které Spam Scanner odložil jako spam, a limity odchozího SMTP se ukládají také. Nedostupná jsou pouze spojení odmítnutá dříve, než je uveden příjemce (např. příchozí [omezení rychlosti](#do-you-have-rate-limiting)), protože je nelze přiřadit k vaší doméně.
 
 Pro více informací si přečtěte naši [Zásady ochrany osobních údajů](/privacy).
 

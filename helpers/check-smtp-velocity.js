@@ -451,7 +451,7 @@ async function reserveAliasMessage({ client, alias, count, now = new Date() }) {
   const error = () =>
     new SMTPError('Rate limit exceeded', {
       responseCode: 421,
-      ignoreHook: true
+      bounceCategory: 'rate'
     });
   if (count >= limit) throw error();
   if (!client) return noop;
@@ -633,7 +633,7 @@ async function checkSmtpVelocity({
     if (restrictedCount > restrictedRecipientsLimit)
       throw new SMTPError(
         `Too many recipients for your current daily sending threshold (at most ${restrictedRecipientsLimit} per day)`,
-        { responseCode: 550, ignoreHook: true }
+        { responseCode: 550, bounceCategory: 'rate' }
       );
     let reserved = null;
     try {
@@ -658,7 +658,7 @@ async function checkSmtpVelocity({
     if (reserved.result !== 0)
       throw new SMTPError('Rate limit exceeded', {
         responseCode: 421,
-        ignoreHook: true
+        bounceCategory: 'rate'
       });
     let isReleased = false;
     let restrictedCounted = null;
@@ -694,7 +694,7 @@ async function checkSmtpVelocity({
       releaseRestricted();
       throw new SMTPError('Rate limit exceeded', {
         responseCode: 421,
-        ignoreHook: true
+        bounceCategory: 'rate'
       });
     }
 
@@ -741,7 +741,7 @@ async function checkSmtpVelocity({
   if (count > recipientsLimit)
     throw new SMTPError(
       `Too many recipients for your current daily sending threshold (at most ${recipientsLimit} per day)`,
-      { responseCode: 550, ignoreHook: true }
+      { responseCode: 550, bounceCategory: 'rate' }
     );
 
   let reason;
@@ -804,7 +804,7 @@ async function checkSmtpVelocity({
     reserved = null;
     throw new SMTPError('Rate limit exceeded', {
       responseCode: 421,
-      ignoreHook: true
+      bounceCategory: 'rate'
     });
   }
 
@@ -1047,7 +1047,7 @@ async function checkSmtpVelocity({
 
   throw new SMTPError(
     'Unusual sending activity detected, please slow down and try again later',
-    { responseCode: 421, ignoreHook: true }
+    { responseCode: 421, bounceCategory: 'rate' }
   );
 }
 

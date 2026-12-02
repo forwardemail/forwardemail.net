@@ -6115,7 +6115,7 @@ Alles gebeurt in het geheugen en [onze broncode staat op GitHub](https://github.
 Vanaf februari 2023 slaan we foutlogs op voor `4xx` en `5xx` SMTP-responscodes gedurende een periode van 7 dagen – deze bevatten de SMTP-fout, envelop en e-mailheaders (we slaan **niet** de e-mailinhoud of bijlagen op).
 Foutlogboeken stellen je in staat om te controleren op ontbrekende belangrijke e-mails en om valse positieven van spam te verminderen voor [je domeinen](/my-account/domains). Ze zijn ook een geweldige bron voor het debuggen van problemen met [e-mail webhooks](#do-you-support-webhooks) (aangezien de foutlogboeken de webhook endpoint respons bevatten).
 
-Foutlogboeken voor [rate limiting](#do-you-have-rate-limiting) en [greylisting](#do-you-have-a-greylist) zijn niet toegankelijk omdat de verbinding vroegtijdig wordt beëindigd (bijv. voordat `RCPT TO` en `MAIL FROM` commando's kunnen worden verzonden).
+Foutlogboeken voor [greylisting](#do-you-have-a-greylist), berichten die Spam Scanner als spam heeft uitgesteld en limieten voor uitgaande SMTP worden ook opgeslagen. Alleen verbindingen die worden geweigerd voordat een ontvanger is opgegeven (bijv. inkomende [rate limiting](#do-you-have-rate-limiting)) zijn niet toegankelijk, omdat ze niet aan uw domein kunnen worden gekoppeld.
 
 Zie ons [Privacybeleid](/privacy) voor meer inzicht.
 

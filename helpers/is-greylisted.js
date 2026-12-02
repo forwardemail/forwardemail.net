@@ -22,7 +22,7 @@ async function isGreylisted(session, client) {
         verbose: true,
         secondsDecimalDigits: 0
       })}; see https://forwardemail.net/faq#do-you-have-a-greylist for more information`,
-      { responseCode: 450, ignoreHook: true }
+      { responseCode: 450, bounceCategory: 'greylist' }
     );
   }
 
@@ -51,7 +51,7 @@ async function isGreylisted(session, client) {
             verbose: true,
             secondsDecimalDigits: 0
           })}; see https://forwardemail.net/faq#do-you-have-a-greylist for more information`,
-          { responseCode: 450, ignoreHook: true }
+          { responseCode: 450, bounceCategory: 'greylist' }
         );
       }
     } else {
@@ -71,7 +71,7 @@ async function isGreylisted(session, client) {
           secondsDecimalDigits: 0
         }
       )}; see https://forwardemail.net/faq#do-you-have-a-greylist for more information`,
-      { responseCode: 450, ignoreHook: true }
+      { responseCode: 450, bounceCategory: 'greylist' }
     );
   }
 }

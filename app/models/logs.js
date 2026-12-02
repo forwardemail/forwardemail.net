@@ -900,8 +900,13 @@ function getQueryHash(log) {
 
     if (isSANB(log?.err?.address)) set.add(log.err.address);
 
-    if (typeof log?.err?.responseCode === 'number')
+    if (typeof log?.err?.responseCode === 'number') {
       set.add(log.err.responseCode);
+      // (each message refused or deferred has its log, not only the first
+      //  of the hour to its domains; its retries in the hour share it)
+      if (isSANB(log?.meta?.session?.fingerprint))
+        set.add(log.meta.session.fingerprint);
+    }
 
     // if it was not an HTTP request then include date query
     // (we don't want the server itself to pollute the db on its own)

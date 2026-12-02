@@ -39,6 +39,14 @@ function getErrorCode(err) {
   // if (isDaneError(err)) return 550;
   if (isDaneError(err)) return 421;
 
+  // (a refusal of our own that says what it is keeps the code it was given:
+  //  a message Spam Scanner deferred is spam, and still deferred, 421)
+  if (
+    typeof err.bounceCategory === 'string' &&
+    typeof err.responseCode === 'number'
+  )
+    return err.responseCode;
+
   if (err.bounceInfo.category === 'virus') return 554;
   if (err.bounceInfo.category === 'spam') return 550;
   // hard-coded denylist errors have 550 while others have 421

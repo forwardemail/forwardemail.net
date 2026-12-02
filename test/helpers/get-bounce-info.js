@@ -93,3 +93,49 @@ test('categorizes Apple [CS01] local policy rejection as spam', (t) => {
 
   t.is(bounceInfo.category, 'spam');
 });
+
+test('a refusal of our own is listed under the category it names, and keeps its code', (t) => {
+  const getErrorCode = require('#helpers/get-error-code');
+  const SMTPError = require('#helpers/smtp-error');
+  for (const [message, responseCode, category, action] of [
+    [
+      'The message was detected as spam by Spam Scanner, please try again later; for more information visit https://spamscanner.net',
+      421,
+      'spam',
+      'defer'
+    ],
+    [
+      'Message was greylisted, try again in 5 minutes; see https://forwardemail.net/faq#do-you-have-a-greylist for more information',
+      450,
+      'greylist',
+      'defer'
+    ],
+    ['Try again later', 421, 'block', 'defer'],
+    [
+      'Domain example.com requires TLS for inbound connections. Please use STARTTLS or connect to port 465.',
+      530,
+      'policy',
+      'reject'
+    ],
+    [
+      'Blocked spoofing, please forward this to abuse@example.com',
+      550,
+      'spam',
+      'reject'
+    ]
+  ]) {
+    // (as text alone, a 421 is a network error and spam is a 550)
+    const err = new SMTPError(message, {
+      responseCode,
+      bounceCategory: category
+    });
+    const bounceInfo = getBounceInfo(err);
+    t.is(bounceInfo.category, category, `${message}`);
+    t.is(bounceInfo.action, action, `${message}`);
+    t.is(getErrorCode(err), responseCode, `${message}`);
+  }
+
+  // (not a reply some other server gave, which is read as before)
+  const remote = new SMTPError('Try again later', { responseCode: 421 });
+  t.is(getBounceInfo(remote).category, 'network');
+});

@@ -6114,7 +6114,7 @@ Wszystko odbywa się w pamięci, a [nasz kod źródłowy jest na GitHub](https:/
 Od lutego 2023 przechowujemy logi błędów dla kodów odpowiedzi SMTP `4xx` i `5xx` przez okres 7 dni – zawierają one błąd SMTP, kopertę i nagłówki e-mail (nie przechowujemy treści e-maila ani załączników).
 Dzienniki błędów pozwalają sprawdzić brakujące ważne e-maile i ograniczyć fałszywe pozytywy spamu dla [Twoich domen](/my-account/domains). Są również świetnym źródłem do debugowania problemów z [webhookami e-mail](#do-you-support-webhooks) (ponieważ dzienniki błędów zawierają odpowiedź punktu końcowego webhooka).
 
-Dzienniki błędów dla [ograniczeń szybkości](#do-you-have-rate-limiting) i [szarej listy](#do-you-have-a-greylist) nie są dostępne, ponieważ połączenie kończy się wcześniej (np. przed przesłaniem poleceń `RCPT TO` i `MAIL FROM`).
+Dzienniki błędów dla [szarej listy](#do-you-have-a-greylist), wiadomości odroczonych przez Spam Scanner jako spam oraz limitów wychodzącego SMTP są również przechowywane. Niedostępne są tylko połączenia odrzucone przed podaniem odbiorcy (np. przychodzące [ograniczenia szybkości](#do-you-have-rate-limiting)), ponieważ nie można ich powiązać z Twoją domeną.
 
 Zobacz naszą [Politykę prywatności](/privacy) po więcej informacji.
 

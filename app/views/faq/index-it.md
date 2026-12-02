@@ -6116,7 +6116,7 @@ Tutto viene fatto in memoria e [il nostro codice sorgente è su GitHub](https://
 Da febbraio 2023, conserviamo i log degli errori per i codici di risposta SMTP `4xx` e `5xx` per un periodo di 7 giorni – che contengono l’errore SMTP, l’involucro e le intestazioni email (non conserviamo il corpo dell’email né gli allegati).
 I log degli errori ti permettono di controllare la mancanza di email importanti e di mitigare i falsi positivi dello spam per [i tuoi domini](/my-account/domains). Sono anche una grande risorsa per il debug dei problemi con gli [webhook email](#do-you-support-webhooks) (poiché i log degli errori contengono la risposta dell'endpoint webhook).
 
-I log degli errori per il [rate limiting](#do-you-have-rate-limiting) e il [greylisting](#do-you-have-a-greylist) non sono accessibili poiché la connessione termina anticipatamente (ad esempio prima che i comandi `RCPT TO` e `MAIL FROM` possano essere trasmessi).
+Vengono salvati anche i log degli errori del [greylisting](#do-you-have-a-greylist), dei messaggi che Spam Scanner ha rinviato come spam e dei limiti SMTP in uscita. Solo le connessioni rifiutate prima che venga indicato un destinatario (ad es. il [rate limiting](#do-you-have-rate-limiting) in entrata) non sono accessibili, poiché non possono essere collegate al tuo dominio.
 
 Consulta la nostra [Privacy Policy](/privacy) per maggiori informazioni.
 

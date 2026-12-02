@@ -33,10 +33,7 @@ async function onRcptTo(address, session, fn) {
     return setImmediate(() =>
       fn(
         refineAndLogError(
-          new SMTPError('Too many recipients', {
-            responseCode: 452,
-            ignoreHook: true
-          }),
+          new SMTPError('Too many recipients', { responseCode: 452 }),
           session,
           false,
           this
@@ -52,7 +49,7 @@ async function onRcptTo(address, session, fn) {
           refineAndLogError(
             new SMTPError('Address is not a valid RFC 5321 email address', {
               responseCode: 553,
-              ignoreHook: true
+              bounceCategory: 'envelope'
             }),
             session,
             false,
@@ -77,10 +74,7 @@ async function onRcptTo(address, session, fn) {
           refineAndLogError(
             new SMTPError(
               'You cannot send a message to a "no-reply" recipient; try sending to the "Reply-To" header if it exists',
-              {
-                responseCode: 553,
-                ignoreHook: true
-              }
+              { responseCode: 553, bounceCategory: 'recipient' }
             ),
             session,
             false,
@@ -115,6 +109,8 @@ async function onRcptTo(address, session, fn) {
               `${checkSRS(
                 address.address
               )} does not have any MX records configured on its domain ${domain}`,
+              // (not stored: a domain with no MX records receives no mail
+              //  here, so it is no account's, and no one would see its log)
               { ignoreHook: true }
             );
         }

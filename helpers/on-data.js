@@ -110,7 +110,7 @@ async function onData(stream, _session, fn) {
     if (tooLarge)
       throw new SMTPError(tooLarge, {
         responseCode: this.constructor.name === 'MX' ? 421 : 552,
-        ignore_hook: true
+        bounceCategory: 'message'
       });
 
     // (before anything parses an address, see helpers/get-unsafe-address-header.js)
@@ -122,7 +122,8 @@ async function onData(stream, _session, fn) {
       throw new SMTPError(`The "${unsafe.key}" header ${unsafe.reason}`, {
         // (temporary on the MX server, as for every new rejection rule there,
         //  so a rollback loses no mail)
-        responseCode: this.constructor.name === 'MX' ? 421 : 552
+        responseCode: this.constructor.name === 'MX' ? 421 : 552,
+        bounceCategory: 'message'
       });
 
     // update session object with useful debug info for error logs

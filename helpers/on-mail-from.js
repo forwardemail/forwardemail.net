@@ -26,7 +26,7 @@ function onMailFrom(address, session, fn) {
           refineAndLogError(
             new SMTPError('Address is not a valid RFC 5321 email address', {
               responseCode: 553,
-              ignoreHook: true
+              bounceCategory: 'envelope'
             }),
             session,
             false,

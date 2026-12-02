@@ -599,6 +599,17 @@ function getBounceInfo(err) {
     bounceInfo.action = 'reject';
   }
 
+  //
+  // a refusal of our own says what it is (an SMTPError's
+  // `bounceCategory`): its text is ours, and a 421 is not a network error, e.g. a message Spam Scanner deferred is spam, so it is listed
+  // with the spam in the logs and Admin > Spam
+  //
+  if (typeof err.bounceCategory === 'string') {
+    bounceInfo.category = err.bounceCategory;
+    bounceInfo.action =
+      err.responseCode >= 400 && err.responseCode < 500 ? 'defer' : 'reject';
+  }
+
   return bounceInfo;
 }
 

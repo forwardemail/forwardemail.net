@@ -1636,7 +1636,7 @@ async function getForwardingAddresses(
   if (forwardingAddresses.length > maxForwardedAddresses) {
     throw new SMTPError(
       `The address ${address} is attempted to be forwarded to (${forwardingAddresses.length}) addresses which exceeds the maximum of (${maxForwardedAddresses})`,
-      { responseCode: 421 }
+      { responseCode: 421, bounceCategory: 'policy' }
     );
   }
 

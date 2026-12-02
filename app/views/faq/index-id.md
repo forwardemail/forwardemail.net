@@ -6115,7 +6115,7 @@ Semua dilakukan di memori dan [kode sumber kami ada di GitHub](https://github.co
 Sejak Februari 2023, kami menyimpan log kesalahan untuk kode respons SMTP `4xx` dan `5xx` selama 7 hari – yang berisi kesalahan SMTP, amplop, dan header email (kami **tidak** menyimpan isi email maupun lampiran).
 Log kesalahan memungkinkan Anda memeriksa email penting yang hilang dan mengurangi false positive spam untuk [domain Anda](/my-account/domains). Mereka juga merupakan sumber yang bagus untuk debugging masalah dengan [webhook email](#do-you-support-webhooks) (karena log kesalahan berisi respons endpoint webhook).
 
-Log kesalahan untuk [pembatasan laju](#do-you-have-rate-limiting) dan [greylisting](#do-you-have-a-greylist) tidak dapat diakses karena koneksi berakhir lebih awal (misalnya sebelum perintah `RCPT TO` dan `MAIL FROM` dapat dikirimkan).
+Log kesalahan untuk [greylisting](#do-you-have-a-greylist), pesan yang ditunda Spam Scanner sebagai spam, dan batas SMTP keluar juga disimpan. Hanya koneksi yang ditolak sebelum penerima diberikan (misalnya [pembatasan laju](#do-you-have-rate-limiting) masuk) yang tidak dapat diakses, karena tidak dapat dikaitkan dengan domain Anda.
 
 Lihat [Kebijakan Privasi](/privacy) kami untuk informasi lebih lanjut.
 

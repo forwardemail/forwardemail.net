@@ -6115,7 +6115,7 @@ Her şey bellekte yapılır ve [kaynak kodumuz GitHub'da](https://github.com/for
 Şubat 2023 itibarıyla, `4xx` ve `5xx` SMTP yanıt kodlarına ait hata günlüklerini 7 gün boyunca saklıyoruz – bunlar SMTP hatası, zarf ve e-posta başlıklarını içerir (e-posta gövdesi ve ekleri **saklanmaz**).
 Hata günlükleri, [alan adlarınız](/my-account/domains) için önemli e-postaların eksik olup olmadığını kontrol etmenize ve spam yanlış pozitiflerini azaltmanıza olanak tanır. Ayrıca, [e-posta webhookları](#do-you-support-webhooks) ile ilgili sorunları gidermek için harika bir kaynaktır (çünkü hata günlükleri webhook uç noktası yanıtını içerir).
 
-[Oran sınırlaması](#do-you-have-rate-limiting) ve [gri listeleme](#do-you-have-a-greylist) için hata günlüklerine erişilemez çünkü bağlantı erken sona erer (örneğin `RCPT TO` ve `MAIL FROM` komutları iletilemeden önce).
+[Gri listeleme](#do-you-have-a-greylist), Spam Scanner'ın spam olarak ertelediği iletiler ve giden SMTP sınırları için hata günlükleri de saklanır. Yalnızca bir alıcı belirtilmeden önce reddedilen bağlantılar (ör. gelen [oran sınırlaması](#do-you-have-rate-limiting)) alan adınızla ilişkilendirilemediği için erişilebilir değildir.
 
 Daha fazla bilgi için [Gizlilik Politikamıza](/privacy) bakınız.
 

@@ -38,6 +38,7 @@ const MX = require('../../mx-server');
 const SQLite = require('../../sqlite-server');
 
 const Domains = require('#models/domains');
+const Logs = require('#models/logs');
 const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const env = require('#config/env');
@@ -1021,6 +1022,32 @@ test.serial(
     t.is(received.length, 0);
     t.is(await box.count('INBOX'), 0);
     t.is(await box.count('Spam'), 0);
+
+    // (each is stored in the logs, as spam, for the domain's admins and
+    //  Admin > Spam to see, see `parseLog` in `app/models/logs.js`; without
+    //  its score)
+    let logs;
+    await pWaitFor(
+      async () => {
+        logs = await Logs.find({
+          'err.message': /detected as spam by Spam Scanner/,
+          'meta.session.envelope.rcptTo.address': {
+            $in: [box.address, `bob@${domain.name}`]
+          }
+        }).lean();
+        return logs.length === 2;
+      },
+      { timeout: ms('30s'), interval: 250 }
+    );
+    for (const log of logs) {
+      t.is(log.bounce_category, 'spam');
+      t.is(log.err.responseCode, 421);
+      t.false(
+        Object.keys(log.meta?.session?.headers || {}).some((key) =>
+          key.toLowerCase().startsWith('x-spam')
+        )
+      );
+    }
 
     config.spamScanner.monitorOnly = true;
     await send(spamLines(domain, randomUUID()));

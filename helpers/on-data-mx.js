@@ -2282,7 +2282,8 @@ async function forward(recipient, headers, session, body) {
     if (isReportBlocked)
       throw new SMTPError('Try again later', {
         responseCode: 421,
-        ignore_hook: true,
+        // (logged as the block it is, not as a network error for its 421)
+        bounceCategory: 'block',
         // (refused here at the recipient's request, see `checkBounceForSpam`,
         //  `getDeliveryOutcome` and `isDestinationIssue`)
         isRecipientBlock: true
@@ -3190,7 +3191,8 @@ async function handleData(session, headers, body) {
       const err = new SMTPError(
         'The email sent has no passing authentication aligned with the From address (SPF, DKIM, or DMARC) and was sent using a legacy HELO greeting from a host with a generic (provider-generated) reverse DNS hostname; configure SPF or DKIM for your sending domain and a custom PTR record for your mail server',
         {
-          responseCode: 421
+          responseCode: 421,
+          bounceCategory: 'spam'
         }
       );
 
@@ -3227,7 +3229,7 @@ async function handleData(session, headers, body) {
     //       sender's MTA keeps retrying if this rule ever has to be rolled back
     const err = new SMTPError(
       'The email sent has no passing authentication aligned with the From address (DKIM or DMARC), the SPF record of the sending domain does not authorize this server, and this server has neither a reverse DNS (PTR) record nor a HELO hostname that resolves back to its address; configure SPF or DKIM for your sending domain and a matching PTR record for your mail server',
-      { responseCode: 421 }
+      { responseCode: 421, bounceCategory: 'spam' }
     );
 
     if (config.unconfirmedRdnsSpamMonitorOnly) {
@@ -3257,7 +3259,7 @@ async function handleData(session, headers, body) {
     //       sender's MTA keeps retrying if this rule ever has to be rolled back
     const err = new SMTPError(
       'The email sent has no passing SPF or DKIM authentication, was submitted by the root user of the sending server, and its From domain is unrelated to that server and publishes no SPF record; send it as the server itself, or configure SPF or DKIM for the From domain',
-      { responseCode: 421 }
+      { responseCode: 421, bounceCategory: 'spam' }
     );
 
     if (config.rootScriptSpamMonitorOnly) {
@@ -3478,6 +3480,34 @@ async function handleData(session, headers, body) {
 
   mark(session, 'scan_wait');
 
+  //
+  // out of monitor mode, a message at Spam Scanner's reject threshold (15 by
+  // default) is deferred with a temporary error (421), for every recipient,
+  // so a legitimate sender retries and a wrong decision can be undone (it is
+  // scanned again then); it is never rejected outright, and the response has
+  // no score, which would help tune spam to pass
+  // (spam below it is delivered: in the spam folder of IMAP mailboxes, see
+  //  `imap()`, and forwarded with the X-Spam-* headers, so the destination
+  //  can file it as spam)
+  // (nor is a message to our abuse address, whose reports must arrive, see
+  //  `isAbuseAddress`; its other recipients' copies are filed as spam)
+  // (stored in the logs as spam, see `bounceCategory`, as the domain's
+  //  admins and Admin > Spam see it; before the headers below are added, so
+  //  its log does not show its score either)
+  //
+  if (
+    delivered &&
+    spamScanner.isRejectedInbound(spamScan) &&
+    !session.envelope.rcptTo.some((rcpt) =>
+      spamScanner.isAbuseAddress(rcpt?.address)
+    )
+  ) {
+    throw new SMTPError(
+      'The message was detected as spam by Spam Scanner, please try again later; for more information visit https://spamscanner.net',
+      { responseCode: 421, bounceCategory: 'spam' }
+    );
+  }
+
   // (a report to our abuse address alone, which carries the spam it reports,
   //  gets only the X-Spam-Scanner-* headers, which say what was found in it
   //  and the messages attached to it: not the standard ones, which would
@@ -3497,31 +3527,6 @@ async function handleData(session, headers, body) {
     spamScan,
     session.repeatedHeaders
   );
-
-  //
-  // out of monitor mode, a message at Spam Scanner's reject threshold (15 by
-  // default) is deferred with a temporary error (421), for every recipient,
-  // so a legitimate sender retries and a wrong decision can be undone (it is
-  // scanned again then); it is never rejected outright, and the response has
-  // no score, which would help tune spam to pass
-  // (spam below it is delivered: in the spam folder of IMAP mailboxes, see
-  //  `imap()`, and forwarded with the X-Spam-* headers, so the destination
-  //  can file it as spam)
-  // (nor is a message to our abuse address, whose reports must arrive, see
-  //  `isAbuseAddress`; its other recipients' copies are filed as spam)
-  //
-  if (
-    delivered &&
-    spamScanner.isRejectedInbound(spamScan) &&
-    !session.envelope.rcptTo.some((rcpt) =>
-      spamScanner.isAbuseAddress(rcpt?.address)
-    )
-  ) {
-    throw new SMTPError(
-      'The message was detected as spam by Spam Scanner, please try again later; for more information visit https://spamscanner.net',
-      { responseCode: 421, ignoreHook: true }
-    );
-  }
 
   //
   // a mailbox that more than one recipient reaches (e.g. an address and its
@@ -3911,6 +3916,10 @@ function combineBounceErrors(bounces, summary) {
 
   // preserve original bounce array
   err.bounces = bounces;
+
+  // (the reply to the message is logged for its domains, also when its one
+  //  refusal was not to be logged on its own, e.g. a mailbox being rekeyed)
+  err.ignoreHook = false;
 
   return err;
 }

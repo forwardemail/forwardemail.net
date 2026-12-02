@@ -6116,7 +6116,7 @@ Tout est fait en mémoire et [notre code source est sur GitHub](https://github.c
 Depuis février 2023, nous stockons les journaux d'erreurs pour les codes de réponse SMTP `4xx` et `5xx` pendant une période de 7 jours – qui contiennent l'erreur SMTP, l'enveloppe et les en-têtes d'e-mail (nous **ne stockons pas** le corps de l'e-mail ni les pièces jointes).
 Les journaux d'erreurs vous permettent de vérifier les emails importants manquants et de réduire les faux positifs de spam pour [vos domaines](/my-account/domains). Ils sont également une excellente ressource pour déboguer les problèmes avec les [webhooks email](#do-you-support-webhooks) (puisque les journaux d'erreurs contiennent la réponse du point de terminaison webhook).
 
-Les journaux d'erreurs pour la [limitation de débit](#do-you-have-rate-limiting) et la [liste grise](#do-you-have-a-greylist) ne sont pas accessibles car la connexion se termine prématurément (par exemple avant que les commandes `RCPT TO` et `MAIL FROM` puissent être transmises).
+Les journaux d'erreurs de la [liste grise](#do-you-have-a-greylist), des messages que Spam Scanner a différés comme spam et des limites SMTP sortantes sont également enregistrés. Seules les connexions refusées avant qu'un destinataire ne soit indiqué (par ex. la [limitation de débit](#do-you-have-rate-limiting) entrante) ne sont pas accessibles, car elles ne peuvent pas être associées à votre domaine.
 
 Consultez notre [Politique de confidentialité](/privacy) pour plus d'informations.
 

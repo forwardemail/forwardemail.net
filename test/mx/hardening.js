@@ -57,6 +57,9 @@ const utils = require('../utils');
 const MX = require('../../mx-server');
 const SQLite = require('../../sqlite-server');
 
+const Logs = require('#models/logs');
+const getErrorCode = require('#helpers/get-error-code');
+const isGreylisted = require('#helpers/is-greylisted');
 const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const logger = require('#helpers/logger');
@@ -240,6 +243,24 @@ async function setupForwarding(t) {
   };
 }
 
+// the log stored for a refusal of a message to a domain (saved in the
+// background, and linked to the domain by its recipients, see `parseLog`
+// in `app/models/logs.js`)
+async function findLog(domain, message) {
+  let log;
+  await pWaitFor(
+    async () => {
+      log = await Logs.findOne({
+        'err.message': message,
+        domains: domain._id
+      }).lean();
+      return Boolean(log);
+    },
+    { timeout: ms('30s'), interval: 250 }
+  );
+  return log;
+}
+
 // a signature with a body length of its own (so a body hash of its own),
 // unless `tags` are given in its place
 function dkimSignature(i, tags = `l=${100_000 + i};`) {
@@ -265,10 +286,35 @@ test('refuses a message with more DKIM-Signature headers than the limit', async 
     dkimSignature(i, '')
   );
 
-  const err = await t.throwsAsync(send(message(domain, { headers })));
+  // (from the domain itself, whose records are the only ones looked up to
+  //  link its log, see below)
+  const from = `sender@${domain.name}`;
+  const err = await t.throwsAsync(
+    send(message(domain, { headers, from }), from)
+  );
   t.is(err.responseCode, 421);
   t.regex(err.message, /more than 50 DKIM-Signature headers/);
   t.is(received.length, 0);
+
+  // (stored in the domain's logs, as a malformed message)
+  const log = await findLog(domain, /more than 50 DKIM-Signature headers/);
+  t.is(log.bounce_category, 'message');
+  t.is(log.err.responseCode, 421);
+});
+
+test('a greylisted message is refused with an error that is stored, as greylisted', async (t) => {
+  const session = {
+    fingerprint: crypto.randomUUID(),
+    remoteAddress: '203.0.113.9',
+    arrivalTime: Date.now()
+  };
+  const err = await t.throwsAsync(isGreylisted(session, t.context.client), {
+    message: /Message was greylisted/
+  });
+  // (not kept from the logs, see `hook` in `helpers/logger.js`)
+  t.not(err.ignoreHook, true);
+  t.is(getErrorCode(err), 450);
+  t.is(err.bounceInfo.category, 'greylist');
 });
 
 test('refuses a message whose DKIM-Signature headers need more body hashes than the limit', async (t) => {

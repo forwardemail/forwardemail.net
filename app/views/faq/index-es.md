@@ -6116,7 +6116,7 @@ Todo se hace en memoria y [nuestro código fuente está en GitHub](https://githu
 Desde febrero de 2023, almacenamos registros de errores para códigos de respuesta SMTP `4xx` y `5xx` por un período de 7 días – que contienen el error SMTP, el sobre y los encabezados del correo (no **almacenamos** el cuerpo del correo ni los archivos adjuntos).
 Los registros de errores le permiten verificar correos electrónicos importantes faltantes y mitigar falsos positivos de spam para [sus dominios](/my-account/domains). También son un gran recurso para depurar problemas con [webhooks de correo electrónico](#do-you-support-webhooks) (ya que los registros de errores contienen la respuesta del endpoint del webhook).
 
-Los registros de errores para [limitación de tasa](#do-you-have-rate-limiting) y [lista gris] (#do-you-have-a-greylist) no son accesibles ya que la conexión termina temprano (por ejemplo, antes de que se puedan transmitir los comandos `RCPT TO` y `MAIL FROM`).
+También se guardan los registros de errores de la [lista gris](#do-you-have-a-greylist), de los mensajes que Spam Scanner aplazó como spam y de los límites de SMTP saliente. Solo no se puede acceder a las conexiones rechazadas antes de indicar un destinatario (p. ej., la [limitación de tasa](#do-you-have-rate-limiting) entrante), ya que no se pueden vincular a su dominio.
 
 Consulte nuestra [Política de Privacidad](/privacy) para obtener más información.
 

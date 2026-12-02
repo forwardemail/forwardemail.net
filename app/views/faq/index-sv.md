@@ -6115,7 +6115,7 @@ Allt görs i minnet och [vår källkod finns på GitHub](https://github.com/forw
 Från och med februari 2023 sparar vi fel-loggar för `4xx` och `5xx` SMTP-svarskoder i 7 dagar – som innehåller SMTP-felet, kuvertet och e-postrubrikerna (vi **sparar inte** e-postens innehåll eller bilagor).
 Fel-loggar låter dig kontrollera om viktiga e-postmeddelanden saknas och minska falska positiva spam för [dina domäner](/my-account/domains). De är också en utmärkt resurs för att felsöka problem med [e-postwebhooks](#do-you-support-webhooks) (eftersom fel-loggarna innehåller webhook-endpointens svar).
 
-Fel-loggar för [rate limiting](#do-you-have-rate-limiting) och [greylisting](#do-you-have-a-greylist) är inte tillgängliga eftersom anslutningen avslutas tidigt (t.ex. innan `RCPT TO` och `MAIL FROM` kommandon kan skickas).
+Fel-loggar för [greylisting](#do-you-have-a-greylist), meddelanden som Spam Scanner sköt upp som skräppost och gränser för utgående SMTP sparas också. Endast anslutningar som avvisas innan en mottagare har angetts (t.ex. inkommande [rate limiting](#do-you-have-rate-limiting)) är inte tillgängliga, eftersom de inte kan kopplas till din domän.
 
 Se vår [Integritetspolicy](/privacy) för mer insikt.
 
