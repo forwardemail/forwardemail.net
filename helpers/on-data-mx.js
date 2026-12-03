@@ -3368,7 +3368,10 @@ async function handleData(session, headers, body) {
   //
   // (out of monitor mode, link hosts are also looked up for adult content
   //  when the domain of a recipient blocks it, see `isBlockedInbound`
-  //  below: its settings are read as `getRecipients` reads them, cached)
+  //  below: by its settings as `getRecipients` caches them, so the scan
+  //  starts at once, without waiting for DNS or the database; a domain
+  //  not cached yet has them looked up too, and each recipient is blocked
+  //  only by its own domain's settings all the same)
   //
   const settings =
     spamScanning && spamScanner.isEnforcing()
@@ -3377,11 +3380,16 @@ async function handleData(session, headers, body) {
             session.envelope.rcptTo.map((rcpt) =>
               parseHostFromDomainOrAddress(rcpt.address)
             )
-          ).map((domain) => getRecipients.getDomainSettings.call(this, domain))
+          ).map((domain) =>
+            this.client
+              .get(`v1_settings:${domain}`)
+              .then((value) => (value ? JSON.parse(value) : null))
+              .catch(() => null)
+          )
         )
       : [];
   const adult = settings.some(
-    (body) => getRecipients.protectionOfSettings(body).adult
+    (body) => !body || getRecipients.protectionOfSettings(body).adult
   );
   const spamScanPromise = spamScanning
     ? spamScanner.scan(raw, {

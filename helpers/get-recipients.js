@@ -724,5 +724,4 @@ async function getRecipients(session) {
 }
 
 module.exports = getRecipients;
-module.exports.getDomainSettings = getDomainSettings;
 module.exports.protectionOfSettings = protectionOfSettings;

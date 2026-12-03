@@ -671,6 +671,43 @@ test('only SPAM_SCANNER_MX_PERCENT of inbound mail is scanned, picked at random,
   t.is(stats.length, 1);
 });
 
+test('out of monitor mode a scan starts without waiting for a recipient domain’s settings, looking up adult links when they are not cached yet', async (t) => {
+  const { domain, received, send } = await setup(t);
+  const { monitorOnly } = config.spamScanner;
+  config.spamScanner.monitorOnly = false;
+  const adult = [];
+  const { scan } = spamScanner;
+  spamScanner.scan = (raw, options) => {
+    adult.push(options.protection?.adult === true);
+    return scan.call(spamScanner, raw, options);
+  };
+
+  t.teardown(() => {
+    config.spamScanner.monitorOnly = monitorOnly;
+    spamScanner.scan = scan;
+    return t.context.client.del(`v1_settings:${domain.name}`);
+  });
+  const message = () => [
+    `To: bob@${domain.name}`,
+    'From: sender@test.com',
+    'Subject: Lunch',
+    `Message-ID: <${randomUUID()}@test.com>`,
+    'Date: Sun, 11 Oct 2026 10:00:00 +0000',
+    '',
+    'Hello Bob, see you at noon.'
+  ];
+
+  // (not cached: looked up, as reading the settings would hold the scan up)
+  await t.context.client.del(`v1_settings:${domain.name}`);
+  await send(message());
+  await pWaitFor(() => received.length === 1, { timeout: ms('20s') });
+  // (then cached, by the recipient's lookup: by the domain's own setting)
+  t.truthy(await t.context.client.get(`v1_settings:${domain.name}`));
+  await send(message());
+  await pWaitFor(() => received.length === 2, { timeout: ms('20s') });
+  t.deepEqual(adult, [true, false]);
+});
+
 test('a report to our abuse address alone is scanned with the messages attached to it, and gets only our own headers', async (t) => {
   withColdStartTime(t);
   captureSpamScannerLog(t);

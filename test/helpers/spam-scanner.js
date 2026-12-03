@@ -3452,7 +3452,7 @@ test('a failed link lookup is remembered for a minute only, in this process only
     async resolve4(name) {
       const key = `${category} ${name}`;
       lookups[key] = (lookups[key] || 0) + 1;
-      if (name === 'missing.example.org') {
+      if (name === 'missing.example.com') {
         const err = new Error('not found');
         err.code = 'ENOTFOUND';
         throw err;
@@ -3481,7 +3481,7 @@ test('a failed link lookup is remembered for a minute only, in this process only
     'Subject: links',
     'Content-Type: text/html',
     '',
-    '<a href="https://outage.example.net/x">here</a> <a href="https://missing.example.org/">there</a>'
+    '<a href="https://outage.example.net/x">here</a> <a href="https://missing.example.com/">there</a>'
   ]);
 
   // the resolver fails: nothing is found
@@ -3523,7 +3523,7 @@ test('a failed link lookup is remembered for a minute only, in this process only
   t.is(lookups['malware outage.example.net'], 2);
 
   // a name that does not exist is an answer, and is not asked again
-  t.is(lookups['malware missing.example.org'], 1);
+  t.is(lookups['malware missing.example.com'], 1);
 });
 
 test('lookups of one name at the same time are made once', async (t) => {
