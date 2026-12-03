@@ -150,6 +150,46 @@ function click(window, element) {
   return event;
 }
 
+// Messages and other apps play a video in the preview of a link to a page
+// that names a file of it (Messages loads at most 10 MB for a preview, its
+// image and icons included)
+test.serial(
+  'the page names the apps video as a file for link previews',
+  async (t) => {
+    for (const [release, locale] of [
+      [releaseWithTerminal, 'en'],
+      [releaseWithoutTerminal, 'de']
+    ]) {
+      const html = await getDownloadPage(t, release, locale);
+      const { document } = new JSDOM(html).window;
+      const getMeta = (property) =>
+        document
+          .querySelector(`meta[property="${property}"]`)
+          ?.getAttribute('content');
+
+      // the page's main video, in a 720p copy of its own
+      const video = getMeta('og:video');
+      t.regex(video, videoFile('forward-email-apps-720', 'mp4'));
+      t.is(document.querySelectorAll('meta[property="og:video"]').length, 1);
+      t.is(getMeta('og:video:secure_url'), video);
+      t.is(getMeta('og:video:type'), 'video/mp4');
+      t.is(getMeta('og:video:width'), '1280');
+      t.is(getMeta('og:video:height'), '720');
+      // (its still in the preview)
+      t.truthy(getMeta('og:image'));
+
+      // the file is there, and small enough with its ranges offered
+      const res = await t.context.web
+        .get(new URL(video, 'http://localhost').pathname)
+        .set({ Range: 'bytes=0-1' });
+      t.is(res.status, 206);
+      t.is(res.headers['content-type'], 'video/mp4');
+      const size = Number(res.headers['content-range'].split('/')[1]);
+      t.true(size > 0 && size < 9 * 1024 * 1024, `${size} bytes`);
+    }
+  }
+);
+
 test.serial("the hero's Watch link plays the apps video", async (t) => {
   const html = await getDownloadPage(t, releaseWithTerminal);
   const { dom, window, calls } = openPage(
