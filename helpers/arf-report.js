@@ -880,8 +880,18 @@ function getUnreadReason({
     destination !== parsed.recipient
   )
     return 'the attached message was not delivered to the reporting mailbox';
-  if (parsed.body !== hashBody(attached.slice(end)))
+  if (parsed.body !== hashBody(attached.slice(end))) {
+    // (a mailbox with encryption on stores its mail encrypted, and a client
+    //  that attaches the stored copy sends no message we can compare)
+    if (
+      /^content-type:[ \t]*multipart\/encrypted\b/im.test(
+        attached.slice(0, end).replace(/\r?\n[ \t]+/g, ' ')
+      )
+    )
+      return 'the attached message is the encrypted copy its mailbox stores, not the message decrypted';
     return 'the attached message was changed';
+  }
+
   if (parsed.ours) return 'it is mail our own SMTP servers sent';
   return null;
 }
@@ -1081,6 +1091,7 @@ module.exports.getReporter = getReporter;
 module.exports.isOurSender = isOurSender;
 module.exports.isToAbuseOnly = isToAbuseOnly;
 module.exports.isSentOnBehalf = isSentOnBehalf;
+module.exports.getUnreadReason = getUnreadReason;
 module.exports.CLAIM = CLAIM;
 module.exports.RELEASE = RELEASE;
 module.exports.FINISH = FINISH;

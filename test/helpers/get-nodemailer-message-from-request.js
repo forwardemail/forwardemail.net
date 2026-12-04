@@ -3,9 +3,12 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { Buffer } = require('node:buffer');
+
 const MailComposer = require('nodemailer/lib/mail-composer');
 const test = require('ava');
 const { Libmime } = require('libmime');
+const { simpleParser } = require('mailparser');
 
 const getNodemailerMessageFromRequest = require('#helpers/get-nodemailer-message-from-request');
 
@@ -379,4 +382,53 @@ test('text that decodes to nothing is kept as it was', async (t) => {
     text: 'test'
   });
   t.is(headers.subject, '=?UTF-8?B?!!!?=');
+});
+
+// A message attached as a file (a spam report's original.eml): Nodemailer
+// marks message/rfc822 inline by default, so mail clients showed it in the
+// body and listed no attachment.
+async function builtRaw(body) {
+  const message = getNodemailerMessageFromRequest({
+    request: { body },
+    pathWithoutLocale: '/v1/emails'
+  });
+  return new Promise((resolve, reject) => {
+    new MailComposer(message).compile().build((err, buffer) => {
+      if (err) reject(err);
+      else resolve(buffer.toString());
+    });
+  });
+}
+
+test('an attached message is sent as an attachment unless the request says otherwise', async (t) => {
+  const original = Buffer.from(
+    'From: a@example.com\r\nSubject: Prize\r\n\r\nClaim it.\r\n'
+  ).toString('base64');
+  const attachment = {
+    filename: 'original.eml',
+    contentType: 'message/rfc822',
+    content: original,
+    encoding: 'base64'
+  };
+  const body = {
+    from: 'a@example.com',
+    to: 'abuse@example.com',
+    subject: 'Fwd: Prize',
+    text: 'Reported.'
+  };
+
+  const raw = await builtRaw({ ...body, attachments: [{ ...attachment }] });
+  t.regex(raw, /Content-Disposition: attachment; filename=original\.eml/);
+  const parsed = await simpleParser(raw);
+  t.deepEqual(
+    parsed.attachments.map((a) => [a.filename, a.contentType]),
+    [['original.eml', 'message/rfc822']]
+  );
+  t.is(parsed.text.trim(), 'Reported.');
+
+  const inline = await builtRaw({
+    ...body,
+    attachments: [{ ...attachment, contentDisposition: 'inline' }]
+  });
+  t.regex(inline, /Content-Disposition: inline; filename=original\.eml/);
 });

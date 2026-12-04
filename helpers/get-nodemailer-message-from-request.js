@@ -327,6 +327,23 @@ function getNodemailerMessageFromRequest(ctx) {
       '"attachments" cannot use "path" nor "href" properties, please use "content" instead; https://nodemailer.com/message/attachments/'
     );
 
+  //
+  // a message attached to another (message/rfc822, e.g. a spam report's
+  // original.eml) is an attachment unless the request says otherwise: by
+  // default Nodemailer marks it inline, and mail clients then show it in the
+  // body and list no attachment
+  //
+  if (Array.isArray(message.attachments))
+    for (const attachment of message.attachments) {
+      if (
+        typeof attachment.contentDisposition === 'undefined' &&
+        typeof attachment.contentType === 'string' &&
+        attachment.contentType.split(';')[0].trim().toLowerCase() ===
+          'message/rfc822'
+      )
+        attachment.contentDisposition = 'attachment';
+    }
+
   // safeguard to filter text/html from using "path" and "href" options
   if (_.isObject(message.text) && (message?.text?.path || message?.text?.href))
     throw Boom.badRequest(

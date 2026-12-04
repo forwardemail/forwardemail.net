@@ -28,6 +28,7 @@ const {
   FORGET,
   RELEASE,
   getReporter,
+  getUnreadReason,
   isOurSender,
   isSentOnBehalf,
   isToAbuseOnly,
@@ -423,6 +424,47 @@ test('reads an XARF report in every layout', async (t) => {
       ...json({ hello: 'world' })
     ]),
     null
+  );
+});
+
+//
+// A mailbox with encryption on stores its mail encrypted: a report that
+// attached the stored copy (as the webmail did) has no body to compare, and
+// the admins are told so, not that the message was changed
+//
+test('says a user report attached the encrypted copy a mailbox stores', (t) => {
+  const { parseHeader } = require('#helpers/arf-recipient-block');
+  const address = 'user@example.net';
+  const body = Buffer.from('\r\n\r\nClaim your prize now.\r\n');
+  const parsed = parseHeader(
+    makeHeader({
+      recipient: address,
+      destination: address,
+      sender: 'promo@example.com',
+      body
+    })
+  );
+  const reason = (attached) =>
+    getUnreadReason({
+      analysis: { features: new Uint32Array([1]) },
+      attached,
+      end: attached.search(/\r?\n\r?\n/),
+      parsed,
+      messageId: COPY,
+      reporter: { address, staff: false }
+    });
+  const fields = `Message-ID: ${COPY}\r\nSubject: Prize\r\n`;
+  // (as delivered, line endings aside)
+  t.is(reason(`${fields}\n\nClaim your prize now.\n`), null);
+  t.is(
+    reason(`${fields}\r\n\r\nClaim your prize later.\r\n`),
+    'the attached message was changed'
+  );
+  t.is(
+    reason(
+      `${fields}Content-Type: multipart/encrypted;\r\n protocol="application/pgp-encrypted"; boundary="b"\r\n\r\n--b\r\n-----BEGIN PGP MESSAGE-----\r\n`
+    ),
+    'the attached message is the encrypted copy its mailbox stores, not the message decrypted'
   );
 });
 
