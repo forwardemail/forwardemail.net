@@ -25,6 +25,40 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+# (as Ollama itself, see ollama-spamscanner.service.j2: it reaches only
+#  loopback, and sees nothing of this server's files but its script and the
+#  system's programs)
+PrivateDevices=true
+DevicePolicy=closed
+TemporaryFileSystem=/var:ro /opt:ro /srv:ro /mnt:ro /media:ro /usr/local:ro /etc:ro
+BindReadOnlyPaths=/usr/local/bin/ollama-spamscanner-warmup.sh
+BindReadOnlyPaths=-/etc/passwd -/etc/group -/etc/nsswitch.conf -/etc/hosts -/etc/ld.so.cache -/etc/ld.so.conf -/etc/ld.so.conf.d
+InaccessiblePaths=-/boot -/efi -/lost+found
+IPAddressDeny=any
+IPAddressAllow=localhost
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+PrivateUsers=true
+PrivateIPC=true
+KeyringMode=private
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ProtectProc=invisible
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+LimitCORE=0
 
 [Install]
 WantedBy=ollama-spamscanner.service

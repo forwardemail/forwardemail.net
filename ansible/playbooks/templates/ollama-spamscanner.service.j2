@@ -55,7 +55,28 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
+DevicePolicy=closed
 ReadWritePaths={{ spamscanner_llm_home }}
+# it sees nothing of this server's files but what it runs from: its binary,
+# its models and the system's libraries (/usr).  The app and its .env
+# (/var/www), every other service's data and settings, and the scripts of
+# /usr/local are not there to read: empty directories take their place.  Of
+# /etc only what a program needs to start, look up a name and (while the
+# playbook pulls the base model) verify a certificate
+TemporaryFileSystem=/var:ro /opt:ro /srv:ro /mnt:ro /media:ro /usr/local:ro /etc:ro
+BindPaths={{ spamscanner_llm_home }}
+BindReadOnlyPaths={{ spamscanner_llm_dir }}
+BindReadOnlyPaths=-/etc/passwd -/etc/group -/etc/nsswitch.conf -/etc/hosts -/etc/resolv.conf -/etc/host.conf -/etc/gai.conf
+BindReadOnlyPaths=-/etc/ld.so.cache -/etc/ld.so.conf -/etc/ld.so.conf.d -/etc/localtime -/etc/os-release
+BindReadOnlyPaths=-/etc/ssl/certs -/etc/ca-certificates -/etc/pki/tls/certs
+InaccessiblePaths=-/boot -/efi -/lost+found
+# (its own user is the only one it knows of, and it shares no memory,
+#  message queues or keys with other services)
+PrivateUsers=true
+PrivateIPC=true
+RemoveIPC=true
+KeyringMode=private
+LimitCORE=0
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectKernelLogs=true
@@ -73,6 +94,11 @@ RestrictRealtime=true
 RestrictSUIDSGID=true
 LockPersonality=true
 SystemCallArchitectures=native
+# (the system calls of an ordinary service: none to mount, load kernel code,
+#  trace a process, set the clock or reboot; one refused fails, it does not
+#  stop Ollama)
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 AmbientCapabilities=
 ProtectProc=invisible
