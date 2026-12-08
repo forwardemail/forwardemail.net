@@ -20,7 +20,7 @@ Forward Email là một công ty tập trung vào quyền riêng tư cam kết b
 
 Bất cứ lúc nào bạn cũng có thể chỉnh sửa thông tin cá nhân của mình trong [Tài khoản của tôi → Hồ sơ](/my-account/profile) và thậm chí xóa toàn bộ tài khoản cùng tất cả thông tin liên quan trong [Tài khoản của tôi → Bảo mật](/my-account/security). Vì **chúng tôi hoàn toàn mã nguồn mở** tại <https://github.com/forwardemail> – mã nguồn của chúng tôi cũng có thể được kiểm tra để đảm bảo tuân thủ các luật về quyền riêng tư bất cứ lúc nào.
 
-[Thỏa thuận xử lý dữ liệu](/dpa) của chúng tôi chi tiết việc tuân thủ GDPR cũng như các khung pháp lý EU-US và Swiss-US Privacy Shield, liên quan đến quyền riêng tư của dữ liệu được xử lý, lưu trữ và chuyển giao.
+[Thỏa thuận xử lý dữ liệu](/dpa) của chúng tôi chi tiết việc tuân thủ GDPR và UK GDPR, liên quan đến quyền riêng tư của dữ liệu được xử lý, lưu trữ và chuyển giao. Đối với việc chuyển dữ liệu cá nhân ra ngoài EEA, Vương quốc Anh và Thụy Sĩ, thỏa thuận bao gồm [các điều khoản hợp đồng chuẩn](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) của Ủy ban Châu Âu (Quyết định 2021/914) và phụ lục chuyển giao dữ liệu quốc tế của Vương quốc Anh (UK Addendum), như quy định tại [Mục 3 của thỏa thuận](/dpa#3-restricted-transfers).
 
 Bằng việc đồng ý với [Điều khoản dịch vụ](/terms), bạn tự động chấp nhận DPA của chúng tôi và không cần ký tài liệu riêng biệt. Chúng tôi sẽ nỗ lực hết sức để bảo vệ tất cả dữ liệu cá nhân của bạn phù hợp với [Chính sách quyền riêng tư](/privacy) – **bất kể vị trí** nơi dữ liệu được xử lý, lưu trữ và chuyển giao. Bạn cũng có thể tìm hiểu thêm bằng cách đọc [Điều khoản dịch vụ](/terms) và [Chính sách quyền riêng tư](/privacy).
 

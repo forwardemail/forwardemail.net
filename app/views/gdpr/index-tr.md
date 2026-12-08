@@ -20,7 +20,7 @@ Forward Email, verilerinizi korumaya kendini adamış gizlilik odaklı bir şirk
 
 **Her zaman** kişisel bilgilerinizi [Hesabım → Profil](/my-account/profile) altında değiştirebilir ve hatta tüm hesabınızı ve ilgili bilgileri [Hesabım → Güvenlik](/my-account/security) altında silebilirsiniz. **%100 açık kaynak** olduğumuz için <https://github.com/forwardemail> adresinde kaynak kodumuz gizlilik yasalarına uygunluk açısından her zaman denetlenebilir.
 
-[Veri İşleme Sözleşmemiz](/dpa), işlenen, depolanan ve aktarılan verilerin gizliliği açısından GDPR ile AB-ABD ve İsviçre-ABD Gizlilik Kalkanı çerçevelerine uyumumuzu detaylandırmaktadır.
+[Veri İşleme Sözleşmemiz](/dpa), işlenen, depolanan ve aktarılan verilerin gizliliği açısından GDPR ve Birleşik Krallık GDPR'sine (UK GDPR) uyumumuzu detaylandırmaktadır. Kişisel verilerin AEA, Birleşik Krallık ve İsviçre dışına aktarımları için, [sözleşmenin 3. bölümünde](/dpa#3-restricted-transfers) belirtildiği üzere Avrupa Komisyonu'nun [standart sözleşme maddelerini](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) (2021/914 sayılı Karar) ve Birleşik Krallık uluslararası veri aktarım ekini (UK Addendum) içerir.
 
 [Hizmet Şartlarımızı](/terms) kabul ederek, otomatik olarak Veri İşleme Sözleşmemizi de kabul etmiş olursunuz ve ayrı bir belge imzalamanıza gerek yoktur. Tüm kişisel verilerinizi, işlendiği, depolandığı ve aktarıldığı **konum ne olursa olsun**, [Gizlilik Politikamız](/privacy) doğrultusunda korumak için elimizden gelenin en iyisini yapacağız. Daha fazla bilgi için [Hizmet Şartlarımızı](/terms) ve [Gizlilik Politikamızı](/privacy) okuyabilirsiniz.
 

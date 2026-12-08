@@ -4276,7 +4276,7 @@ Forward Email 对其极少的 2-3 人工程团队访问实施了访问控制，�
 
 **DPA 详情：**
 
-* 涵盖 GDPR 合规及欧盟-美国/瑞士-美国隐私保护框架
+* 涵盖 GDPR 和英国 GDPR 合规，并纳入欧盟标准合同条款和英国附录（UK Addendum），用于国际数据传输
 * 同意我们的服务条款时自动接受
 * 标准 DPA 无需单独签署
 * 已对签的副本以及自定义的 DPA 安排可通过 [Enterprise License](#what-is-included-in-the-enterprise-license) 获取

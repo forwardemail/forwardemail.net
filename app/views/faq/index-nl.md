@@ -4279,7 +4279,7 @@ Ja, Forward Email biedt een uitgebreide Data Processing Agreement (DPA) die kan 
 
 **DPA-details:**
 
-* Omvat GDPR-compliance en EU-VS/Zwitserland-VS Privacy Shield-kaders
+* Omvat naleving van de GDPR en de UK GDPR, en bevat de EU-standaardcontractbepalingen en het Britse addendum (UK Addendum) voor internationale gegevensdoorgiften
 * Wordt automatisch geaccepteerd bij akkoord gaan met onze Servicevoorwaarden
 * Geen aparte handtekening vereist voor standaard DPA
 * Een medeondertekend exemplaar en maatwerk-DPA-regelingen zijn beschikbaar via de [Enterprise License](#what-is-included-in-the-enterprise-license)

@@ -4278,7 +4278,7 @@ Có, Forward Email cung cấp Thỏa thuận Xử lý Dữ liệu (DPA) có th�
 
 **Chi tiết DPA:**
 
-* Bao gồm tuân thủ GDPR và các khung bảo mật EU-Mỹ/Thụy Sĩ-Mỹ
+* Bao gồm tuân thủ GDPR và UK GDPR, cùng các điều khoản hợp đồng chuẩn của EU và phụ lục của Vương quốc Anh (UK Addendum) cho việc chuyển dữ liệu quốc tế
 * Tự động được chấp nhận khi đồng ý với Điều khoản Dịch vụ của chúng tôi
 * Không cần chữ ký riêng cho DPA tiêu chuẩn
 * Một bản sao đã ký đối ứng và các thỏa thuận DPA tùy chỉnh có sẵn thông qua [Enterprise License](#what-is-included-in-the-enterprise-license)

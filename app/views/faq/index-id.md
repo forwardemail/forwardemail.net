@@ -4279,7 +4279,7 @@ Ya, Forward Email menawarkan Perjanjian Pemrosesan Data (DPA) yang komprehensif 
 
 **Detail DPA:**
 
-* Mencakup kepatuhan GDPR dan kerangka kerja EU-AS/Swiss-AS Privacy Shield
+* Mencakup kepatuhan GDPR dan UK GDPR, serta memuat klausul kontraktual standar UE dan adendum Inggris Raya (UK Addendum) untuk transfer data internasional
 * Otomatis diterima saat menyetujui Ketentuan Layanan kami
 * Tidak diperlukan tanda tangan terpisah untuk DPA standar
 * Salinan yang ditandatangani bersama, dan pengaturan DPA khusus, tersedia melalui [Enterprise License](#what-is-included-in-the-enterprise-license)

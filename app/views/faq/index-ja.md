@@ -4280,7 +4280,7 @@ Sources:
 
 **DPAの詳細：**
 
-* GDPR準拠およびEU-US/スイス-USプライバシーシールドフレームワークをカバー
+* GDPRおよび英国GDPRへの準拠をカバーし、国際データ移転のためのEU標準契約条項と英国付属書（UK Addendum）を組み込んでいます
 * 利用規約に同意すると自動的に承認されます
 * 標準DPAには別途署名は不要
 * カウンターサイン済みの写しおよびカスタム DPA の取り決めは、[Enterprise License](#what-is-included-in-the-enterprise-license) を通じてご利用いただけます

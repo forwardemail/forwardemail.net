@@ -20,7 +20,7 @@ Forward Email je společnost zaměřená na ochranu soukromí, která se zavazuj
 
 Kdykoli můžete upravit své osobní údaje v [Můj účet → Profil](/my-account/profile) a dokonce smazat celý svůj účet a všechny související informace v [Můj účet → Zabezpečení](/my-account/security). Protože **jsme 100% open-source** na <https://github.com/forwardemail> – náš zdrojový kód může být kdykoli auditován z hlediska souladu s právními předpisy o ochraně soukromí.
 
-Naše [Smlouva o zpracování dat](/dpa) podrobně popisuje náš soulad s GDPR a také s rámci EU-US a Swiss-US Privacy Shield, pokud jde o ochranu dat, která jsou zpracovávána, ukládána a přenášena.
+Naše [Smlouva o zpracování dat](/dpa) podrobně popisuje náš soulad s GDPR a s britským GDPR (UK GDPR), pokud jde o ochranu dat, která jsou zpracovávána, ukládána a přenášena. Pro předávání osobních údajů mimo EHP, Spojené království a Švýcarsko zahrnuje [standardní smluvní doložky](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) Evropské komise (rozhodnutí 2021/914) a britský dodatek o mezinárodním předávání údajů (UK Addendum), jak stanoví [oddíl 3 této smlouvy](/dpa#3-restricted-transfers).
 
 Souhlasem s našimi [Podmínkami služby](/terms) automaticky přijímáte naši smlouvu o zpracování dat a není třeba podepisovat samostatný dokument. Budeme se maximálně snažit chránit všechna vaše osobní data v souladu s naší [Zásadou ochrany osobních údajů](/privacy) – **bez ohledu na místo**, kde jsou zpracovávána, ukládána a přenášena. Více se můžete dozvědět také přečtením našich [Podmínek služby](/terms) a [Zásady ochrany osobních údajů](/privacy).
 

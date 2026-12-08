@@ -4279,7 +4279,7 @@ Evet, Forward Email, kurumsal sözleşmemizle imzalanabilecek kapsamlı bir Veri
 
 **DPA Detayları:**
 
-* GDPR uyumluluğu ve AB-ABD/İsviçre-ABD Gizlilik Kalkanı çerçevelerini kapsar
+* GDPR ve Birleşik Krallık GDPR'sine (UK GDPR) uyumluluğu kapsar ve uluslararası veri aktarımları için AB standart sözleşme maddelerini ve Birleşik Krallık ekini (UK Addendum) içerir
 * Hizmet Şartlarımızı kabul ettiğinizde otomatik olarak kabul edilir
 * Standart DPA için ayrı imza gerekmez
 * Karşı imzalı bir kopya ve özel DPA düzenlemeleri, [Enterprise License](#what-is-included-in-the-enterprise-license) aracılığıyla mevcuttur

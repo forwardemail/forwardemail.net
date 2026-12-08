@@ -20,7 +20,7 @@ Forward Email er en privatlivsfokuseret virksomhed, der er forpligtet til at bes
 
 Når som helst kan du ændre dine personlige oplysninger under [Min konto → Profil](/my-account/profile) og endda slette din hele konto og alle relaterede oplysninger under [Min konto → Sikkerhed](/my-account/security). Da **vi er 100% open source** på <https://github.com/forwardemail> – kan vores kildekode også til enhver tid revideres for overholdelse af privatlivslovgivningen.
 
-Vores [Databehandleraftale](/dpa) beskriver vores overholdelse af GDPR samt EU-US og Swiss-US Privacy Shield-rammerne med hensyn til privatliv for data, der behandles, gemmes og overføres.
+Vores [Databehandleraftale](/dpa) beskriver vores overholdelse af GDPR og UK GDPR med hensyn til privatliv for data, der behandles, gemmes og overføres. For overførsler af personoplysninger ud af EØS, Storbritannien og Schweiz indeholder den Europa-Kommissionens [standardkontraktbestemmelser](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) (afgørelse 2021/914) og det britiske tillæg om internationale dataoverførsler (UK Addendum), som beskrevet i [afsnit 3 i aftalen](/dpa#3-restricted-transfers).
 
 Ved at acceptere vores [Servicevilkår](/terms) accepterer du automatisk vores DPA og behøver ikke at underskrive et separat dokument. Vi vil gøre vores bedste for at beskytte alle dine personlige data i overensstemmelse med vores [Privatlivspolitik](/privacy) – **uanset hvor** de behandles, gemmes og overføres. Du kan også lære mere ved at læse vores [Servicevilkår](/terms) og [Privatlivspolitik](/privacy).
 

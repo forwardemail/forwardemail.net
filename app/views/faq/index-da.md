@@ -4280,7 +4280,7 @@ Ja, Forward Email tilbyder en omfattende databehandleraftale (DPA), som kan unde
 
 **DPA-detaljer:**
 
-* Omfatter GDPR-overholdelse og EU-USA/Schweiz-USA Privacy Shield-rammer
+* Omfatter overholdelse af GDPR og UK GDPR og indeholder EU's standardkontraktbestemmelser og det britiske tillæg (UK Addendum) for internationale dataoverførsler
 * Accepteres automatisk ved accept af vores Servicevilkår
 * Ingen separat underskrift nødvendig for standard DPA
 * En modunderskrevet kopi og tilpassede DPA-aftaler er tilgængelige via [Enterprise License](#what-is-included-in-the-enterprise-license)

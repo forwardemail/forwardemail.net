@@ -4279,7 +4279,7 @@ Sim, o Forward Email oferece um Acordo de Processamento de Dados (DPA) abrangent
 
 **Detalhes do DPA:**
 
-* Cobre conformidade com GDPR e os frameworks EU-US/Swiss-US Privacy Shield
+* Cobre a conformidade com o GDPR e o GDPR do Reino Unido, e incorpora as cláusulas contratuais padrão da UE e o adendo do Reino Unido (UK Addendum) para transferências internacionais de dados
 * Aceito automaticamente ao concordar com nossos Termos de Serviço
 * Não requer assinatura separada para o DPA padrão
 * Uma cópia contrassinada e acordos DPA personalizados estão disponíveis através da [Enterprise License](#what-is-included-in-the-enterprise-license)

@@ -20,7 +20,7 @@ The [General Data Protection Regulation](https://en.wikipedia.org/wiki/General_D
 
 At **anytime** you can modify your personal information under [My Account → Profile](/my-account/profile) and even delete your entire account and all related information under [My Account → Security](/my-account/security).  Since **we are 100% open-source** at <https://github.com/forwardemail> – our source code can also be audited for compliance with privacy laws at anytime.
 
-Our [Data Processing Agreement](/dpa) details our compliance with the GDPR as well as the EU-US and Swiss-US Privacy Shield frameworks, with respect to privacy of data processed, stored, and transferred.
+Our [Data Processing Agreement](/dpa) details our compliance with the GDPR and the UK GDPR, with respect to privacy of data processed, stored, and transferred.  For transfers of personal data out of the EEA, the United Kingdom, and Switzerland, it incorporates the European Commission's [Standard Contractual Clauses](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) (Decision 2021/914) and the UK International Data Transfer Addendum, as set out in [Section 3 of the DPA](/dpa#3-restricted-transfers).
 
 By agreeing to our [Terms of Service](/terms), you are automatically accepting our DPA and do not need to sign a separate document.  We will make our best effort to protect all of your personal data in according with our [Privacy Policy](/privacy) – **no matter the location** in which it is processed, stored, and transferred.  You can also learn more by reading our [Terms of Service](/terms) and [Privacy Policy](/privacy).
 

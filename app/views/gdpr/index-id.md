@@ -20,7 +20,7 @@ Forward Email adalah perusahaan yang berfokus pada privasi yang berkomitmen untu
 
 Kapan saja Anda dapat mengubah informasi pribadi Anda di bawah [Akun Saya → Profil](/my-account/profile) dan bahkan menghapus seluruh akun Anda beserta semua informasi terkait di bawah [Akun Saya → Keamanan](/my-account/security). Karena **kami 100% open-source** di <https://github.com/forwardemail> – kode sumber kami juga dapat diaudit untuk kepatuhan terhadap undang-undang privasi kapan saja.
 
-[Perjanjian Pemrosesan Data](/dpa) kami merinci kepatuhan kami terhadap GDPR serta kerangka kerja Perisai Privasi UE-AS dan Swiss-AS, terkait privasi data yang diproses, disimpan, dan ditransfer.
+[Perjanjian Pemrosesan Data](/dpa) kami merinci kepatuhan kami terhadap GDPR dan UK GDPR, terkait privasi data yang diproses, disimpan, dan ditransfer. Untuk transfer data pribadi ke luar EEA, Inggris Raya, dan Swiss, perjanjian ini memuat [klausul kontraktual standar](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) Komisi Eropa (Keputusan 2021/914) dan adendum transfer data internasional Inggris Raya (UK Addendum), sebagaimana diatur dalam [Bagian 3 perjanjian tersebut](/dpa#3-restricted-transfers).
 
 Dengan menyetujui [Ketentuan Layanan](/terms) kami, Anda secara otomatis menerima DPA kami dan tidak perlu menandatangani dokumen terpisah. Kami akan berusaha sebaik mungkin untuk melindungi semua data pribadi Anda sesuai dengan [Kebijakan Privasi](/privacy) kami – **tidak peduli lokasi** di mana data tersebut diproses, disimpan, dan ditransfer. Anda juga dapat mempelajari lebih lanjut dengan membaca [Ketentuan Layanan](/terms) dan [Kebijakan Privasi](/privacy) kami.
 

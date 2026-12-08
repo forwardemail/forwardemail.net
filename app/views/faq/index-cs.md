@@ -4279,7 +4279,7 @@ Ano, Forward Email nabízí komplexní smlouvu o zpracování údajů (DPA), kte
 
 **Podrobnosti DPA:**
 
-* Pokrývá soulad s GDPR a rámce EU-USA/Švýcarsko-USA Privacy Shield
+* Pokrývá soulad s GDPR a UK GDPR a zahrnuje standardní smluvní doložky EU a britský dodatek (UK Addendum) pro mezinárodní předávání údajů
 * Automaticky přijímána při souhlasu s našimi Podmínkami služby
 * Pro standardní DPA není vyžadován samostatný podpis
 * Oboustranně podepsaná kopie a individuální ujednání DPA jsou k dispozici prostřednictvím [Enterprise License](#what-is-included-in-the-enterprise-license)

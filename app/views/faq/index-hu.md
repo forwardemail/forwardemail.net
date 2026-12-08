@@ -4279,7 +4279,7 @@ Igen, a Forward Email átfogó Adatfeldolgozási Megállapodást (DPA) kínál, 
 
 **DPA részletek:**
 
-* Lefedi a GDPR megfelelést és az EU-USA/Svájc-USA Privacy Shield keretrendszereket
+* Lefedi a GDPR és a UK GDPR megfelelést, és tartalmazza az EU szabványos szerződéses záradékait, valamint az Egyesült Királyság kiegészítését (UK Addendum) a nemzetközi adattovábbításokhoz
 * Automatikusan elfogadott a Szolgáltatási Feltételeink elfogadásakor
 * A szabványos DPA-hoz nincs szükség külön aláírásra
 * Ellenjegyzett példány, valamint egyedi DPA-megállapodások az [Enterprise License](#what-is-included-in-the-enterprise-license) keretében érhetők el

@@ -20,7 +20,7 @@ Forward Email on yksityisyyteen keskittyvä yritys, joka sitoutuu suojaamaan tie
 
 Voit **aina** muokata henkilötietojasi kohdassa [Oma tili → Profiili](/my-account/profile) ja jopa poistaa koko tilisi ja siihen liittyvät tiedot kohdassa [Oma tili → Turvallisuus](/my-account/security). Koska **olemme 100 % avoimen lähdekoodin** osoitteessa <https://github.com/forwardemail> – lähdekoodimme voidaan myös tarkastaa milloin tahansa yksityisyydensuojalainsäädännön noudattamisen varmistamiseksi.
 
-[Tietojenkäsittelysopimuksemme](/dpa) kuvaa GDPR:n sekä EU-US- ja Swiss-US Privacy Shield -kehysten noudattamista koskien käsiteltyjen, tallennettujen ja siirrettyjen tietojen yksityisyyttä.
+[Tietojenkäsittelysopimuksemme](/dpa) kuvaa GDPR:n ja Yhdistyneen kuningaskunnan GDPR:n noudattamista koskien käsiteltyjen, tallennettujen ja siirrettyjen tietojen yksityisyyttä. Henkilötietojen siirtoja varten ETA-alueen, Yhdistyneen kuningaskunnan ja Sveitsin ulkopuolelle se sisältää Euroopan komission [vakiosopimuslausekkeet](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) (päätös 2021/914) ja Yhdistyneen kuningaskunnan kansainvälisiä tiedonsiirtoja koskevan lisäyksen (UK Addendum), kuten [sopimuksen kohdassa 3](/dpa#3-restricted-transfers) määrätään.
 
 Hyväksymällä [käyttöehdot](/terms) hyväksyt automaattisesti myös tietojenkäsittelysopimuksemme, eikä erillistä asiakirjaa tarvitse allekirjoittaa. Teemme parhaamme suojataksemme kaikki henkilötietosi [Tietosuojakäytäntömme](/privacy) mukaisesti – **riippumatta siitä, missä niitä käsitellään, tallennetaan tai siirretään**. Voit myös oppia lisää lukemalla [käyttöehdot](/terms) ja [tietosuojakäytännön](/privacy).
 

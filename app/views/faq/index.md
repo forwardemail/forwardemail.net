@@ -4345,7 +4345,7 @@ Yes, Forward Email offers a Data Processing Agreement (DPA) that can be signed w
 
 **DPA Details:**
 
-* Covers GDPR compliance and EU-US/Swiss-US Privacy Shield frameworks
+* Covers GDPR and UK GDPR compliance, and incorporates the EU Standard Contractual Clauses and the UK Addendum for international data transfers
 * Automatically accepted when agreeing to our Terms of Service
 * No separate signature required for standard DPA
 * A countersigned copy, and custom DPA arrangements, are available through the [Enterprise License](#what-is-included-in-the-enterprise-license)

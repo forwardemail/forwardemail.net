@@ -4279,7 +4279,7 @@ Ja, Forward Email bietet eine umfassende Datenverarbeitungsvereinbarung (DPA) an
 
 **DPA-Details:**
 
-* Deckt GDPR-Compliance sowie EU-US/Schweiz-US Privacy Shield Rahmenwerke ab
+* Deckt die Einhaltung der DSGVO und der UK-DSGVO ab und enthält die EU-Standardvertragsklauseln sowie den britischen Zusatz (UK Addendum) für internationale Datenübermittlungen
 * Wird automatisch akzeptiert, wenn den Nutzungsbedingungen zugestimmt wird
 * Keine separate Unterschrift für Standard-DPA erforderlich
 * Eine gegengezeichnete Kopie und maßgeschneiderte DPA-Vereinbarungen sind über die [Enterprise License](#what-is-included-in-the-enterprise-license) verfügbar

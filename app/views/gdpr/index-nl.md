@@ -20,7 +20,7 @@ De [Algemene Verordening Gegevensbescherming](https://en.wikipedia.org/wiki/Gene
 
 Te allen tijde kunt u uw persoonlijke gegevens wijzigen onder [Mijn Account → Profiel](/my-account/profile) en zelfs uw hele account en alle gerelateerde informatie verwijderen onder [Mijn Account → Beveiliging](/my-account/security). Omdat **wij 100% open-source zijn** op <https://github.com/forwardemail> – kan onze broncode ook te allen tijde worden gecontroleerd op naleving van privacywetten.
 
-Onze [Verwerkersovereenkomst](/dpa) beschrijft onze naleving van de GDPR evenals de EU-US en Zwitserland-US Privacy Shield-kaders, met betrekking tot de privacy van verwerkte, opgeslagen en overgedragen gegevens.
+Onze [Verwerkersovereenkomst](/dpa) beschrijft onze naleving van de GDPR en de UK GDPR, met betrekking tot de privacy van verwerkte, opgeslagen en overgedragen gegevens. Voor doorgiften van persoonsgegevens naar landen buiten de EER, het Verenigd Koninkrijk en Zwitserland bevat zij de [standaardcontractbepalingen](https://eur-lex.europa.eu/eli/dec_impl/2021/914/oj) van de Europese Commissie (Besluit 2021/914) en het Britse addendum voor internationale gegevensdoorgifte (UK Addendum), zoals vastgelegd in [sectie 3 van de overeenkomst](/dpa#3-restricted-transfers).
 
 Door akkoord te gaan met onze [Servicevoorwaarden](/terms), accepteert u automatisch onze DPA en hoeft u geen apart document te ondertekenen. Wij zullen ons best doen om al uw persoonlijke gegevens te beschermen in overeenstemming met ons [Privacybeleid](/privacy) – **ongeacht de locatie** waar deze worden verwerkt, opgeslagen en overgedragen. U kunt ook meer leren door onze [Servicevoorwaarden](/terms) en [Privacybeleid](/privacy) te lezen.
 

@@ -4279,7 +4279,7 @@ Sources:
 
 **DPA 세부사항:**
 
-* GDPR 준수 및 EU-US/Swiss-US 프라이버시 실드 프레임워크 포함
+* GDPR 및 영국 GDPR 준수를 다루며, 국제 데이터 이전을 위한 EU 표준 계약 조항과 영국 부속서(UK Addendum)를 포함
 * 서비스 약관 동의 시 자동 수락
 * 표준 DPA는 별도의 서명 필요 없음
 * 상호 서명된 사본 및 맞춤형 DPA 약정은 [Enterprise License](#what-is-included-in-the-enterprise-license)를 통해 이용할 수 있습니다
