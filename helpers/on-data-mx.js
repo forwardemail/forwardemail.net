@@ -3233,7 +3233,11 @@ async function handleData(session, headers, body) {
   // reverse DNS when the sending domain's own SPF does not authorize it and the
   // HELO name cannot be checked either.
   //
-  if (await isHighConfidenceUnconfirmedRdnsSpam(session, this.resolver)) {
+  const isUnconfirmedRdnsSpam = await isHighConfidenceUnconfirmedRdnsSpam(
+    session,
+    this.resolver
+  );
+  if (isUnconfirmedRdnsSpam) {
     // NOTE: a temporary rejection (rather than 550) so that a legitimate
     //       sender's MTA keeps retrying if this rule ever has to be rolled back
     const err = new SMTPError(
@@ -3251,6 +3255,40 @@ async function handleData(session, headers, body) {
     } else {
       this.client
         .incr(`unconfirmed_rdns_spam_prevented:${session.arrivalDateFormatted}`)
+        .then()
+        .catch((err) => logger.fatal(err));
+
+      throw err;
+    }
+  }
+
+  //
+  // Defer mail from an address without forward-confirmed reverse DNS,
+  // whatever its authentication (in monitor-only mode unless
+  // `MISSING_RDNS_MONITOR_ONLY=false`; not what the rule above matched in
+  // its monitor mode, which it logged and counted).
+  //
+  if (
+    !isUnconfirmedRdnsSpam &&
+    isHighConfidenceUnconfirmedRdnsSpam.isMissingRdnsMail(session)
+  ) {
+    // NOTE: a temporary rejection (rather than 550) so that a legitimate
+    //       sender's MTA keeps retrying once its reverse DNS is set up
+    const err = new SMTPError(
+      'The server that sent this email has no reverse DNS (PTR) record that resolves back to its address; configure a PTR record for your mail server whose hostname resolves to the same address',
+      { responseCode: 421, bounceCategory: 'spam' }
+    );
+
+    if (config.missingRdnsMonitorOnly) {
+      this.client
+        .incr(`missing_rdns_monitored:${session.arrivalDateFormatted}`)
+        .then()
+        .catch((err) => logger.fatal(err));
+
+      logger.warn(err, { session });
+    } else {
+      this.client
+        .incr(`missing_rdns_prevented:${session.arrivalDateFormatted}`)
         .then()
         .catch((err) => logger.fatal(err));
 

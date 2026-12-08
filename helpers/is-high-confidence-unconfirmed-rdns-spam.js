@@ -236,7 +236,62 @@ async function isHighConfidenceUnconfirmedRdnsSpam(session, resolver) {
   return false;
 }
 
+/**
+ * Whether the envelope sender's domain is a recipient's own and SPF passes
+ * for it: a server its owner listed in that domain's SPF record, writing to
+ * that domain (a server's notices, a website's forms).
+ */
+function isRecipientsOwnServer(session) {
+  const domain = session.envelope.mailFrom.address.split('@')[1];
+  if (!domain || !hasMeaningfulSpfPass(session.spf)) return false;
+  const root = parseRootDomain(domain.toLowerCase());
+  return (session.envelope.rcptTo || []).some(
+    (rcpt) =>
+      isSANB(rcpt?.address) &&
+      parseRootDomain((rcpt.address.split('@')[1] || '').toLowerCase()) === root
+  );
+}
+
+/**
+ * Detects mail from an address without forward-confirmed reverse DNS,
+ * whatever its authentication: no mailing service, mailbox provider or
+ * company's mail server sends from one, and Gmail and other large providers
+ * refuse such mail. Most of it that passes DMARC is from a domain registered
+ * to send it, on a rented server nobody named.
+ *
+ * Not judged (see also `isHighConfidenceUnconfirmedRdnsSpam` for when
+ * `session.hasNoConfirmedReverseHostname` is set, and why only IPv4):
+ *
+ * - bounces (null MAIL FROM), which a small server sends too
+ * - an allowlisted connection, and a From address on the allowlist that the
+ *   message authenticates as
+ * - a DNS error during authentication (fail open)
+ * - a recipient's own server (see `isRecipientsOwnServer`)
+ * - a From domain under no public suffix ("root@proxmox.home"), which is a
+ *   machine's own notice and no domain anyone could be taken for
+ *
+ * @param {object} session - as for `isHighConfidenceUnconfirmedRdnsSpam`
+ * @returns {boolean}
+ */
+function isMissingRdnsMail(session) {
+  return (
+    session?.hasNoConfirmedReverseHostname === true &&
+    isIPv4(session.remoteAddress || '') &&
+    isSANB(session.envelope?.mailFrom?.address) &&
+    !session.isAllowlisted &&
+    !(
+      session.isOriginalFromAddressAllowlisted &&
+      hasTrustedSenderIdentity(session)
+    ) &&
+    !hasInconclusiveAuthentication(session) &&
+    !isRecipientsOwnServer(session) &&
+    isSANB(session.originalFromAddressDomain) &&
+    isPublicHostname(session.originalFromAddressDomain)
+  );
+}
+
 module.exports = isHighConfidenceUnconfirmedRdnsSpam;
+module.exports.isMissingRdnsMail = isMissingRdnsMail;
 module.exports.hasUnverifiedHelo = hasUnverifiedHelo;
 module.exports.isPermerrorAtFinalTerm = isPermerrorAtFinalTerm;
 module.exports.isPublicHostname = isPublicHostname;

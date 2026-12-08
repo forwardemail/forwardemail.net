@@ -5488,8 +5488,10 @@ async function ollama(t, { verdicts, delay = 0, port = 0, loaded = true }) {
 
 // (the language model set, once Ollama says it is ready, see
 //  `checkLanguageModel`)
+// (its verdict counting, as the tests below read its points, unless a test
+//  sets it log-only, as it is by default)
 async function useModel(settings) {
-  Object.assign(config.spamScanner.llm, settings);
+  Object.assign(config.spamScanner.llm, { logOnly: false, ...settings });
   return spamScanner.checkLanguageModel();
 }
 
@@ -5529,6 +5531,83 @@ test('the language model is asked about close calls and its verdict goes into a 
     headers['X-Spam-Scanner-LLM'],
     /^verdict=phishing; confidence=0\.9\d; model=test-model; time=\d+ms$/
   );
+});
+
+test('log-only, the language model is asked and its verdict logged, with no points for it', async (t) => {
+  const { url, requests } = await ollama(t, {
+    verdicts: { phishing: 0.95, ham: 0.05 }
+  });
+  // (log-only unless set to false)
+  t.true(DEFAULTS.llm.logOnly);
+  const settings = { url, model: 'test-model', mode: 'always', timeout: 1000 };
+  const lines = captureSpamScannerLog(t);
+
+  // (counting: the verdict's points are in the score)
+  t.true(await useModel(settings));
+  const counted = await spamScanner.scan(HAM, { session, client });
+  t.is(requests.length, 1);
+  const points = counted.tests.find((item) => item.name === 'LLM_PHISHING');
+  t.true(points.score > 0);
+
+  // (log-only: asked all the same, and the score is the one without it)
+  // (another message: the model's verdict is kept for its message)
+  t.true(await useModel({ ...settings, logOnly: true }));
+  const other = Buffer.from(HAM.toString().replace('noon', 'one'));
+  const without = await spamScanner.scan(other, {
+    session,
+    client,
+    llm: false
+  });
+  lines.length = 0;
+  const logged = await spamScanner.scan(other, { session, client });
+  t.is(requests.length, 2);
+  t.is(logged.llm.verdict, 'phishing');
+  t.false(logged.tests.some((item) => item.name.startsWith('LLM_')));
+  t.is(logged.score, without.score);
+  t.is(lines.length, 1);
+  const line = JSON.parse(lines[0].slice(lines[0].indexOf('{')));
+  t.is(line.llm.verdict, 'phishing');
+  t.true(line.llm.log_only);
+  t.regex(
+    Object.fromEntries(spamScanner.getHeaders(logged))['X-Spam-Scanner-LLM'],
+    /^verdict=phishing; /
+  );
+  // (and no kept outbound scan is scanned again for it)
+  t.false(spamScanner.needsLanguageModel(stored({ score: 12 })));
+});
+
+test('the language model is not asked about a sender on the allowlist that passes DMARC', async (t) => {
+  const { url, requests } = await ollama(t, {
+    verdicts: { phishing: 0.95, ham: 0.05 }
+  });
+  t.true(
+    await useModel({ url, model: 'test-model', mode: 'always', timeout: 1000 })
+  );
+  captureSpamScannerLog(t);
+  await client.set('allowlist:bigstore-example.com', 'true', 'PX', 60000);
+  t.teardown(() => client.del('allowlist:bigstore-example.com'));
+  const raw = message([
+    'From: Big Store <orders@mail.bigstore-example.com>',
+    'To: bob@example.org',
+    'Subject: Your order has shipped',
+    'Message-ID: <order@mail.bigstore-example.com>',
+    'Date: Sun, 11 Oct 2026 10:00:00 +0000',
+    '',
+    'Your order is on its way and arrives on Tuesday.'
+  ]);
+  const known = await spamScanner.scan(raw, {
+    session: { ...session, ...authenticated('bigstore-example.com') },
+    client
+  });
+  t.is(requests.length, 0);
+  t.is(known.llm, null);
+  // (any other sender that passes DMARC is)
+  const other = await spamScanner.scan(raw, {
+    session: { ...session, ...authenticated('smallstore-example.com') },
+    client
+  });
+  t.is(requests.length, 1);
+  t.is(other.llm.verdict, 'phishing');
 });
 
 test('a language model that is too slow is cut off and the scan goes on', async (t) => {

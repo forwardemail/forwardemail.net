@@ -326,3 +326,84 @@ test('does not judge a HELO name that is not a public hostname', async (t) => {
     t.false(await matches({ hostNameAppearsAs: helo }), `HELO ${helo}`);
   }
 });
+
+//
+// Mail from an address without forward-confirmed reverse DNS, whatever its
+// authentication (see `isMissingRdnsMail`)
+//
+const { isMissingRdnsMail } = isHighConfidenceUnconfirmedRdnsSpam;
+const PASSING = {
+  originalFromAddressDomain: 'shop.example.org',
+  hadAlignedAndPassingDKIM: true,
+  spf: { status: { result: 'pass' }, rr: 'v=spf1 ip4:192.0.2.25 -all' },
+  spfFromHeader: {
+    status: { result: 'pass' },
+    rr: 'v=spf1 ip4:192.0.2.25 -all'
+  },
+  dmarc: { status: { result: 'pass' }, policy: 'none' },
+  dkim: { results: [{ status: { result: 'pass' } }] }
+};
+const missing = (overrides) =>
+  isMissingRdnsMail(createSession({ ...PASSING, ...overrides }));
+
+test('matches mail from a host without confirmed reverse DNS, also one that passes DMARC', (t) => {
+  t.true(missing());
+  // (and one that authenticates as nothing)
+  t.true(
+    isMissingRdnsMail(
+      createSession({ originalFromAddressDomain: 'shop.example.org' })
+    )
+  );
+  // (a From address on the allowlist that the message does not pass as)
+  t.true(
+    isMissingRdnsMail(
+      createSession({
+        originalFromAddressDomain: 'shop.example.org',
+        isOriginalFromAddressAllowlisted: true
+      })
+    )
+  );
+  // (the recipient's own domain as the envelope sender, without SPF for it)
+  t.true(
+    missing({
+      spf: { status: { result: 'softfail' } },
+      envelope: {
+        mailFrom: { address: 'root@example.com' },
+        rcptTo: [{ address: 'user@example.com' }]
+      }
+    })
+  );
+});
+
+test("does not judge reverse DNS that confirmed or could not be looked up, IPv6, bounces, the allowlist, DNS errors, a recipient's own server or a machine's own name", (t) => {
+  t.false(missing({ hasNoConfirmedReverseHostname: undefined }));
+  t.false(isMissingRdnsMail());
+  t.false(missing({ remoteAddress: '2001:db8::25' }));
+  t.false(missing({ envelope: { mailFrom: { address: '' }, rcptTo: [] } }));
+  t.false(missing({ envelope: { mailFrom: false, rcptTo: [] } }));
+  t.false(missing({ isAllowlisted: true }));
+  t.false(missing({ isOriginalFromAddressAllowlisted: true }));
+  t.false(
+    missing({ dmarc: { status: { result: 'temperror' }, policy: 'none' } })
+  );
+  // (a server its owner listed in the SPF record of the domain it writes to)
+  for (const address of ['user@shop.example.org', 'user@example.org'])
+    t.false(
+      missing({
+        envelope: { ...createSession().envelope, rcptTo: [{ address }] }
+      }),
+      `to ${address}`
+    );
+  // (not one whose SPF record lets anyone send)
+  t.true(
+    missing({
+      spf: { status: { result: 'pass' }, rr: 'v=spf1 +all' },
+      envelope: {
+        ...createSession().envelope,
+        rcptTo: [{ address: 'user@example.org' }]
+      }
+    })
+  );
+  for (const domain of ['proxmox.home', 'pve.lan', 'web1', undefined])
+    t.false(missing({ originalFromAddressDomain: domain }), `${domain}`);
+});

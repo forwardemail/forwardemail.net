@@ -369,6 +369,17 @@ function getLlmConfig() {
   };
 }
 
+//
+// The scan options of an inbound message for the language model log-only
+// (see `config.spamScanner.llm.logOnly`): its verdict is kept with the scan,
+// and logged, with no points for it either way
+//
+function llmLogOnly() {
+  return config.spamScanner.llm.logOnly
+    ? { scores: { llmSpam: 0, llmHam: 0 } }
+    : {};
+}
+
 function getSettings() {
   return {
     clamav: config.spamScanner.clamav,
@@ -1414,6 +1425,7 @@ function logResult(summary, session = {}, blocking = [], options = {}) {
           confidence: summary.llm.confidence,
           model: printable(summary.llm.model, 100),
           time: summary.llm.time,
+          ...(config.spamScanner.llm.logOnly ? { log_only: true } : {}),
           ...(summary.llm.error
             ? { error: llmErrorKind(summary.llm.error) }
             : {})
@@ -2135,6 +2147,7 @@ async function scan(raw, options = {}) {
             }
           : authenticationResults
           ? {
+              ...llmLogOnly(),
               authenticationResults,
               ...(knownSenders.length > 0
                 ? { phishing: { knownSenders } }
@@ -2147,14 +2160,16 @@ async function scan(raw, options = {}) {
                   }
                 : {})
             }
-          : {},
+          : llmLogOnly(),
       outbound: direction === 'outbound',
       // (the language model: for inbound mail, and for outbound mail as it is
-      //  sent, see `checkOutbound`)
+      //  sent, see `checkOutbound`; not for inbound mail of a sender on the
+      //  allowlist that passes DMARC, which is the mail it would be wrong
+      //  about and the most of what arrives)
       llm:
         typeof options.llm === 'boolean'
           ? options.llm
-          : direction !== 'outbound',
+          : direction !== 'outbound' && !knownSender,
       // (which link hosts are looked up, none with both link settings off;
       //  and whether program attachments count, see the worker)
       protection,
@@ -2273,10 +2288,15 @@ async function scan(raw, options = {}) {
           });
           // (a line that cannot be written does not lose the result, nor
           //  count it again as failed)
+          // (and, log-only, what the language model would have counted
+          //  against a message: the line is all that comes of its verdict)
           if (
             summary.isSpam ||
             blocking.length > 0 ||
-            config.spamScanner.logAll
+            config.spamScanner.logAll ||
+            (config.spamScanner.llm.logOnly &&
+              Boolean(summary.llm?.verdict) &&
+              summary.llm.verdict !== 'ham')
           ) {
             try {
               logResult(summary, session, blocking, {
@@ -3236,7 +3256,15 @@ function needsLanguageModel(stored) {
   if (!config.spamScanner.enabled) return false;
   const llm = getLlmConfig();
   // (nor while it cannot be reached, see `LLM_BACKOFF`)
-  if (!llm || !isKept(stored) || stored.llm || isLlmPaused()) return false;
+  // (nor log-only, which changes no score)
+  if (
+    !llm ||
+    config.spamScanner.llm.logOnly ||
+    !isKept(stored) ||
+    stored.llm ||
+    isLlmPaused()
+  )
+    return false;
   return (
     stored.score >= stored.reject_threshold - LLM_SPAM_WEIGHT &&
     stored.score < stored.reject_threshold

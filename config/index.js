@@ -1313,6 +1313,11 @@ const config = {
   unconfirmedRdnsSpamMonitorOnly: boolean(
     env.UNCONFIRMED_RDNS_SPAM_MONITOR_ONLY
   ),
+  // only log and count (rather than defer) mail from an address without
+  // forward-confirmed reverse DNS, whatever its authentication: on unless
+  // set to false, so what it would defer can be read from the logs first
+  // (see `isMissingRdnsMail` in that helper)
+  missingRdnsMonitorOnly: unlessFalse(env.MISSING_RDNS_MONITOR_ONLY),
   // only log and count (rather than reject) unauthenticated mail submitted by
   // root on the sending server under an unrelated From domain
   // (see `helpers/is-high-confidence-root-script-spam.js`)
@@ -1467,6 +1472,10 @@ const config = {
           ? 'always'
           : 'auto'
         : 'off',
+      // its verdict is only logged, and counts toward no score, unless set
+      // to false: so its verdicts can be read against the mail they are of
+      // before they decide anything
+      logOnly: unlessFalse(env.SPAM_SCANNER_LLM_LOG_ONLY),
       timeout: toMilliseconds(env.SPAM_SCANNER_LLM_TIMEOUT, ms('3s')),
       maxInputChars: toCount(env.SPAM_SCANNER_LLM_MAX_INPUT_CHARS, 1500),
       // (empty: remove personal data unless the server is this machine)

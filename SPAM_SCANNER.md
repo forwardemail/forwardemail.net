@@ -177,6 +177,10 @@ The app checks in the background whether the model is ready (`GET /api/ps`). It 
 
 The model is asked only about close calls (`SPAM_SCANNER_LLM_MODE=auto`): inbound mail whose score is near the threshold, and outbound mail as it is sent. It reads at most `SPAM_SCANNER_LLM_MAX_INPUT_CHARS` of a message and answers within `SPAM_SCANNER_LLM_TIMEOUT` (3 seconds), or is not waited for.
 
+It is log-only unless `SPAM_SCANNER_LLM_LOG_ONLY=false`: the model is asked as above, and its verdict is in the `llm` field of the message's `[SPAM_SCANNER]` line (with `log_only`) and in the `X-Spam-Scanner-LLM` header, but counts toward no score. A message is logged for a verdict other than ham alone, so what the model would have caught can be read from the logs. Log-only, outbound mail is not scanned again with the model as it is sent.
+
+The model is not asked about inbound mail from a sender on the allowlist that passes DMARC (`known_sender` in the log).
+
 
 ## Environment variables
 
@@ -205,6 +209,7 @@ All are in `.env.defaults` and `.env.schema`. A duration under 100 ms (such as `
 | `SPAM_SCANNER_CLOUDFLARE`               | (empty: on, except tests)                                                       | Look link hosts up with Cloudflare's malware (1.1.1.2) and family (1.1.1.3) resolvers.                                                                           |
 | `SPAM_SCANNER_CLAMAV`                   | `false`                                                                         | Scan attachments with clamd on its default socket (Ansible does not install ClamAV).                                                                             |
 | `SPAM_SCANNER_LLM_MODE`                 | `auto`                                                                          | `auto` (close calls only), `always`, or `off` (also `false`, `0`, `no`).                                                                                         |
+| `SPAM_SCANNER_LLM_LOG_ONLY`             | `true`                                                                          | The model's verdict is only logged; `false`: it counts toward the score.                                                                                         |
 | `SPAM_SCANNER_LLM_PORT`                 | `11436`                                                                         | Port of the local Ollama.                                                                                                                                        |
 | `SPAM_SCANNER_LLM_URL`                  | (empty: local Ollama)                                                           | Another model server. One on the server itself must be `127.0.0.1` or `localhost` on `SPAM_SCANNER_LLM_PORT`.                                                    |
 | `SPAM_SCANNER_LLM_API_KEY`              | (empty)                                                                         | Only for a server that requires one.                                                                                                                             |
@@ -283,6 +288,7 @@ In monitor mode, unchecked outbound mail is held at most an hour after it was qu
 
 * **Not ready:** check the health check's journal. Common causes are too little memory (the playbook skipped it), the model not pulled yet (run the playbook again; a pull that stalled goes on from where it stopped), or Ollama stopped by its start limit (the health check starts it again within 30 minutes).
 * **A new base model:** set `SPAM_SCANNER_LLM_BASE_MODEL` (or `SPAM_SCANNER_LLM_PULL=true` to pull the same tag again) and run the playbooks.
+* **No verdicts in the logs:** a `[SPAM_SCANNER]` line with `"llm":null` and a stats line with `"llm_paused":false` mean the model is off (`SPAM_SCANNER_LLM_MODE`) or was not asked (the score was not close, or the sender is on the allowlist). `"llm_paused":true` means it is not ready or not answering.
 * **Slow answers:** the model is asked for close calls only, with a 3-second limit. Answers that time out are not waited for; the stats show how long they took.
 
 ### Recipient blocks
