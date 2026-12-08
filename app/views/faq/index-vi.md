@@ -3175,8 +3175,9 @@ Hoặc có thể bạn muốn tất cả email gửi đến `example.com` đư�
     * Tính toán và so sánh giá trị `X-Webhook-Signature` từ yêu cầu webhook của chúng tôi với giá trị thân đã tính toán sử dụng khóa này. Ví dụ về cách làm điều này có tại [bài đăng Stack Overflow này](https://stackoverflow.com/a/68885281).
   * Xem thảo luận tại <https://github.com/forwardemail/free-email-forwarding/issues/235> để biết thêm thông tin.
 * Nếu webhook không phản hồi với mã trạng thái `200`, thì chúng tôi sẽ lưu phản hồi đó vào [nhật ký lỗi được tạo](#do-you-store-error-logs) – điều này hữu ích cho việc gỡ lỗi.
-* Các yêu cầu HTTP webhook sẽ thử lại tối đa 3 lần trong mỗi lần kết nối SMTP, với thời gian chờ tối đa 60 giây cho mỗi yêu cầu POST đến điểm cuối. **Lưu ý rằng điều này không có nghĩa là nó chỉ thử lại 3 lần**, nó sẽ thử lại liên tục theo thời gian bằng cách gửi mã SMTP 421 (báo cho người gửi thử lại sau) sau lần thử POST HTTP thứ 3 thất bại. Điều này có nghĩa email sẽ thử lại liên tục trong nhiều ngày cho đến khi đạt mã trạng thái 200.
-* Chúng tôi sẽ tự động thử lại dựa trên các mã trạng thái và lỗi mặc định được sử dụng trong [phương thức retry của superagent](https://ladjs.github.io/superagent/#retrying-requests) (chúng tôi là người duy trì).
+* Các yêu cầu HTTP webhook sẽ thử lại tối đa 1 lần trong mỗi lần kết nối SMTP, với thời gian chờ tối đa 30 giây cho mỗi yêu cầu POST đến điểm cuối. **Lưu ý rằng điều này không có nghĩa là nó chỉ thử lại 1 lần**, nó sẽ thử lại liên tục theo thời gian bằng cách gửi mã SMTP 421 (báo cho người gửi thử lại sau) sau khi yêu cầu thất bại. Điều này có nghĩa email sẽ thử lại liên tục trong nhiều ngày cho đến khi đạt mã trạng thái 200.
+* Một yêu cầu được thử lại khi hết thời gian chờ, khi kết nối thất bại, hoặc khi phản hồi có mã trạng thái `408`, `413` hoặc `429`.
+* Để từ chối vĩnh viễn một thư, hãy phản hồi bằng mã trạng thái `403` hoặc `404`. Thư sẽ không được gửi lại đến webhook của bạn, và người gửi nhận được lỗi vĩnh viễn `550` (thư trả lại), trừ khi thư đã được chuyển đến một người nhận khác của thư đó. Mọi mã trạng thái `4xx` hoặc `5xx` khác, hoặc hết thời gian chờ, sẽ được thử lại như mô tả ở trên.
 * Chúng tôi gom nhóm các yêu cầu HTTP webhook đến cùng một điểm cuối thành một yêu cầu thay vì nhiều yêu cầu để tiết kiệm tài nguyên và tăng tốc độ phản hồi. Ví dụ, nếu bạn gửi email đến <webhook1@example.com>, <webhook2@example.com>, và <webhook3@example.com>, và tất cả đều được cấu hình để gọi cùng một URL điểm cuối *chính xác*, thì chỉ có một yêu cầu được gửi. Chúng tôi gom nhóm dựa trên sự trùng khớp chính xác của điểm cuối với so sánh nghiêm ngặt.
 * Lưu ý rằng chúng tôi sử dụng phương thức "simpleParser" của thư viện [mailparser](https://nodemailer.com/extras/mailparser/) để phân tích thông điệp thành đối tượng thân thiện với JSON.
 * Giá trị email thô dưới dạng Chuỗi được cung cấp dưới thuộc tính "raw".
@@ -4556,7 +4557,7 @@ Chúng tôi cũng sử dụng phân tích thông minh các thông báo lỗi ở
 
 Logic của chúng tôi rất dễ hiểu và cũng sẽ thử lại với các lỗi SSL/TLS, sự cố kết nối, và nhiều hơn nữa. Mục tiêu của việc làm cho logic dễ hiểu là tối đa hóa khả năng gửi thành công đến tất cả người nhận cho cấu hình chuyển tiếp.
 
-Nếu người nhận là webhook, thì chúng tôi sẽ cho phép thời gian chờ 60 giây để yêu cầu hoàn thành với tối đa 3 lần thử lại (tổng cộng 4 yêu cầu trước khi thất bại). Lưu ý rằng chúng tôi phân tích đúng các mã lỗi 408, 413, và 429 và ánh xạ chúng thành mã phản hồi SMTP 421.
+Nếu người nhận là webhook, thì chúng tôi sẽ cho phép thời gian chờ 30 giây để yêu cầu hoàn thành với tối đa 1 lần thử lại (tổng cộng 2 yêu cầu trước khi thất bại). Lưu ý rằng chúng tôi phân tích đúng các mã lỗi 408, 413, và 429 và ánh xạ chúng thành mã phản hồi SMTP 421.
 
 Nếu người nhận là địa chỉ email, thì chúng tôi sẽ cố gắng gửi email với TLS cơ hội (chúng tôi cố gắng sử dụng STARTTLS nếu có trên máy chủ thư người nhận). Nếu xảy ra lỗi SSL/TLS khi cố gắng gửi email, thì chúng tôi sẽ cố gắng gửi email mà không dùng TLS (không sử dụng STARTTLS).
 

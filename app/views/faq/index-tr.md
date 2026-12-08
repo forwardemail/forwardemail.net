@@ -3176,8 +3176,9 @@ Ya da belki `example.com` adresine giden tüm e-postaların bu uç noktaya yönl
     * Webhook isteğimizden gelen `X-Webhook-Signature` değerini, bu anahtarı kullanarak hesaplanan gövde değeri ile karşılaştırın. Bunu nasıl yapacağınızla ilgili bir örnek [bu Stack Overflow gönderisinde](https://stackoverflow.com/a/68885281) mevcuttur.
   * Daha fazla bilgi için <https://github.com/forwardemail/free-email-forwarding/issues/235> tartışmasına bakabilirsiniz.
 * Bir webhook `200` durum kodu ile yanıt vermezse, yanıtı [oluşturulan hata günlüğünde](#do-you-store-error-logs) saklanır – bu hata ayıklama için faydalıdır.
-* Webhook HTTP istekleri, her SMTP bağlantı denemesinde en fazla 3 kez yeniden denenir ve her uç nokta POST isteği için maksimum 60 saniye zaman aşımı vardır. **Bu, sadece 3 kez deneneceği anlamına gelmez**, aslında 3. başarısız HTTP POST isteğinden sonra göndericiye daha sonra tekrar denemesi gerektiğini belirten 421 SMTP kodu göndererek sürekli olarak yeniden denenecektir. Bu, e-postanın 200 durum kodu alınana kadar günlerce sürekli yeniden deneneceği anlamına gelir.
-* Yeniden denemeler, [superagent'ın retry yöntemi](https://ladjs.github.io/superagent/#retrying-requests) tarafından kullanılan varsayılan durum ve hata kodlarına göre otomatik olarak yapılır (biz bu kütüphanenin bakımcılarıyız).
+* Webhook HTTP istekleri, her SMTP bağlantı denemesinde en fazla 1 kez yeniden denenir ve her uç nokta POST isteği için maksimum 30 saniye zaman aşımı vardır. **Bu, sadece 1 kez yeniden deneneceği anlamına gelmez**, aslında istek başarısız olduktan sonra göndericiye daha sonra tekrar denemesi gerektiğini belirten 421 SMTP kodu göndererek sürekli olarak yeniden denenecektir. Bu, e-postanın 200 durum kodu alınana kadar günlerce sürekli yeniden deneneceği anlamına gelir.
+* Bir istek; zaman aşımına uğradığında, bağlantı başarısız olduğunda veya yanıt `408`, `413` ya da `429` durum koduna sahip olduğunda yeniden denenir.
+* Bir iletiyi kalıcı olarak reddetmek için `403` veya `404` durum koduyla yanıt verin. İleti webhook'unuza yeniden gönderilmez ve ileti başka bir alıcısına teslim edilmediyse gönderen kalıcı bir `550` hatası (geri dönen ileti) alır. Diğer tüm `4xx` veya `5xx` durum kodları ya da zaman aşımı, yukarıda açıklandığı gibi yeniden denenir.
 * Aynı uç noktaya yapılan webhook HTTP isteklerini kaynakları korumak ve yanıt süresini hızlandırmak için tek bir istekte toplarız (birden fazla yerine). Örneğin, <webhook1@example.com>, <webhook2@example.com> ve <webhook3@example.com> adreslerine e-posta gönderirseniz ve bunların hepsi tam olarak aynı uç nokta URL'sine yapılandırılmışsa, sadece bir istek yapılır. Gruplama tam eşleşme ile yapılır.
 * Mesajı JSON dostu bir nesneye ayrıştırmak için [mailparser](https://nodemailer.com/extras/mailparser/) kütüphanesinin "simpleParser" metodunu kullanıyoruz.
 * Ham e-posta değeri String olarak "raw" özelliğiyle verilir.
@@ -4557,7 +4558,7 @@ Ayrıca, yığınımızın her seviyesinde hata mesajlarını akıllıca ayrış
 
 Mantığımız aptal korumalıdır ve SSL/TLS hataları, bağlantı sorunları ve daha fazlası için de yeniden deneme yapar. Aptal koruma ile amaç, bir yönlendirme yapılandırması için tüm alıcılara teslim edilebilirliği en üst düzeye çıkarmaktır.
 
-Alıcı bir webhook ise, isteğin tamamlanması için 60 saniyelik zaman aşımına ve 3 yeniden denemeye izin veririz (yani başarısızlık öncesi toplam 4 istek). 408, 413 ve 429 hata kodlarını doğru şekilde ayrıştırdığımızı ve bunları SMTP yanıt kodu 421'e eşlediğimizi unutmayın.
+Alıcı bir webhook ise, isteğin tamamlanması için 30 saniyelik zaman aşımına ve en fazla 1 yeniden denemeye izin veririz (yani başarısızlık öncesi toplam 2 istek). 408, 413 ve 429 hata kodlarını doğru şekilde ayrıştırdığımızı ve bunları SMTP yanıt kodu 421'e eşlediğimizi unutmayın.
 
 Alıcı bir e-posta adresi ise, e-postayı fırsatçı TLS ile göndermeye çalışırız (alıcı posta sunucusunda STARTTLS varsa kullanmaya çalışırız). E-posta gönderilirken bir SSL/TLS hatası oluşursa, TLS olmadan (STARTTLS kullanmadan) göndermeyi deneriz.
 

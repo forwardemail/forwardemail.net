@@ -564,7 +564,10 @@ test('the home page reads as text: one name per heading, sentences with their fa
       'Calendars, contacts and tasks use the open CalDAV and CardDAV standards. We added calendars in 2024 and contacts in 2025. Sign in with the same address and password as your mailbox.'
     )
   );
-  t.regex(text(document.querySelector('#api')), /retry up to 3 times/);
+  t.regex(
+    text(document.querySelector('#api')),
+    /retry once on each delivery attempt/
+  );
   t.regex(
     text(plans[3].querySelector('.fe-plan__proof')),
     /^Two case studies: /

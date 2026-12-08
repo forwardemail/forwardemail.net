@@ -3175,8 +3175,9 @@ Tai ehkä haluat, että kaikki sähköpostit, jotka menevät osoitteeseen `examp
     * Laske ja vertaa `X-Webhook-Signature` -arvoa webhook-pyynnöstämme laskettuun kehon arvoon tämän avaimen avulla. Esimerkki tästä löytyy [tästä Stack Overflow -vastauksesta](https://stackoverflow.com/a/68885281).
   * Katso keskustelua osoitteessa <https://github.com/forwardemail/free-email-forwarding/issues/235> saadaksesi lisätietoa.
 * Jos webhook ei vastaa `200`-tilakoodilla, tallennamme sen vastauksen [virhelokiin](#do-you-store-error-logs) – mikä on hyödyllistä virheenkorjauksessa.
-* Webhook HTTP -pyynnöt yritetään uudelleen enintään 3 kertaa joka SMTP-yhteyden yrityksessä, ja jokaisella POST-pyynnöllä on 60 sekunnin maksimiaikakatkaisu. **Huomaa, että tämä ei tarkoita, että yritämme vain 3 kertaa**, vaan yritämme jatkuvasti ajan myötä lähettämällä SMTP-koodin 421 (joka tarkoittaa lähettäjälle "yritä myöhemmin") kolmannen epäonnistuneen HTTP POST -yrityksen jälkeen. Tämä tarkoittaa, että sähköpostia yritetään uudelleen jatkuvasti päivien ajan, kunnes saavutetaan 200-tilakoodi.
-* Yritämme automaattisesti uudelleen oletustilakoodien ja virhekoodejen perusteella, joita käytetään [superagentin retry-menetelmässä](https://ladjs.github.io/superagent/#retrying-requests) (olemme ylläpitäjiä).
+* Webhook HTTP -pyynnöt yritetään uudelleen enintään 1 kerran joka SMTP-yhteyden yrityksessä, ja jokaisella POST-pyynnöllä on 30 sekunnin maksimiaikakatkaisu. **Huomaa, että tämä ei tarkoita, että yritämme uudelleen vain 1 kerran**, vaan yritämme jatkuvasti ajan myötä lähettämällä SMTP-koodin 421 (joka tarkoittaa lähettäjälle "yritä myöhemmin") epäonnistuneen pyynnön jälkeen. Tämä tarkoittaa, että sähköpostia yritetään uudelleen jatkuvasti päivien ajan, kunnes saavutetaan 200-tilakoodi.
+* Pyyntö yritetään uudelleen, kun se aikakatkaistaan, kun yhteys epäonnistuu tai kun vastauksen tilakoodi on `408`, `413` tai `429`.
+* Jos haluat hylätä viestin pysyvästi, vastaa tilakoodilla `403` tai `404`. Viestiä ei lähetetä webhookiisi uudelleen, ja lähettäjä saa pysyvän `550`-virheen (palautusviestin), ellei viestiä toimitettu jollekin toiselle sen vastaanottajista. Kaikki muut `4xx`- tai `5xx`-tilakoodit sekä aikakatkaisut yritetään uudelleen yllä kuvatulla tavalla.
 * Ryhmittelemme webhook HTTP -pyynnöt samaan päätepisteeseen yhdeksi pyynnöksi useiden sijaan resurssien säästämiseksi ja vasteajan nopeuttamiseksi. Esimerkiksi, jos lähetät sähköpostin osoitteisiin <webhook1@example.com>, <webhook2@example.com> ja <webhook3@example.com>, ja kaikki on konfiguroitu osumaan täsmälleen samaan päätepisteen URL-osoitteeseen, tehdään vain yksi pyyntö. Ryhmittely tehdään täsmällisen päätepisteen vastaavuuden perusteella.
 * Huomaa, että käytämme [mailparser](https://nodemailer.com/extras/mailparser/) -kirjaston "simpleParser"-menetelmää viestin jäsentämiseen JSON-yhteensopivaksi objektiksi.
 * Raaka sähköpostiarvo String-muodossa annetaan ominaisuutena "raw".
@@ -4556,7 +4557,7 @@ Käytämme myös älykästä virheilmoitusten jäsentämistä kaikilla pinon tas
 
 Logiikkamme on helppokäyttöinen ja se yrittää uudelleen myös SSL/TLS-virheiden, yhteysongelmien ja muiden tilanteiden kohdalla. Tavoitteena on maksimoida toimitettavuus kaikille vastaanottajille edelleenlähetyskonfiguraatiossa.
 
-Jos vastaanottaja on webhook, sallimme 60 sekunnin aikakatkaisun pyynnön suorittamiselle ja enintään 3 uudelleenyritystä (eli yhteensä 4 pyyntöä ennen epäonnistumista). Huomaa, että jäsennämme oikein virhekoodit 408, 413 ja 429 ja kartoitamme ne SMTP-vastaukseksi 421.
+Jos vastaanottaja on webhook, sallimme 30 sekunnin aikakatkaisun pyynnön suorittamiselle ja enintään 1 uudelleenyrityksen (eli yhteensä 2 pyyntöä ennen epäonnistumista). Huomaa, että jäsennämme oikein virhekoodit 408, 413 ja 429 ja kartoitamme ne SMTP-vastaukseksi 421.
 
 Jos vastaanottaja on sähköpostiosoite, yritämme lähettää sähköpostin opportunistisen TLS:n avulla (yritämme käyttää STARTTLS:ää, jos se on vastaanottajan sähköpostipalvelimella saatavilla). Jos SSL/TLS-virhe tapahtuu lähetyksen aikana, yritämme lähettää sähköpostin ilman TLS:ää (ilman STARTTLS:ää).
 

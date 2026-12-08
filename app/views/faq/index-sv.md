@@ -3176,8 +3176,9 @@ Eller kanske vill du att alla e-postmeddelanden som går till `example.com` ska 
     * Beräkna och jämför värdet `X-Webhook-Signature` från vår webhook-förfrågan med det beräknade kroppsvärdet med hjälp av denna nyckel. Ett exempel på hur man gör detta finns i [detta Stack Overflow-inlägg](https://stackoverflow.com/a/68885281).
   * Se diskussionen på <https://github.com/forwardemail/free-email-forwarding/issues/235> för mer insikt.
 * Om en webhook inte svarar med statuskod `200`, kommer vi att lagra dess svar i [felloggen som skapas](#do-you-store-error-logs) – vilket är användbart för felsökning.
-* Webhook HTTP-förfrågningar kommer att försöka igen upp till 3 gånger vid varje SMTP-anslutningsförsök, med en max timeout på 60 sekunder per endpoint POST-förfrågan. **Observera att detta inte betyder att det bara försöker 3 gånger**, det kommer faktiskt att försöka kontinuerligt över tid genom att skicka en SMTP-kod 421 (vilket indikerar för avsändaren att försöka senare) efter det tredje misslyckade HTTP POST-försöket. Detta betyder att e-posten kommer att försöka kontinuerligt i dagar tills en 200-statuskod uppnås.
-* Vi försöker automatiskt igen baserat på standardstatus- och felkoder som används i [superagents retry-metod](https://ladjs.github.io/superagent/#retrying-requests) (vi är underhållare).
+* Webhook HTTP-förfrågningar kommer att försöka igen högst 1 gång vid varje SMTP-anslutningsförsök, med en max timeout på 30 sekunder per endpoint POST-förfrågan. **Observera att detta inte betyder att det bara försöker igen 1 gång**, det kommer faktiskt att försöka kontinuerligt över tid genom att skicka en SMTP-kod 421 (vilket indikerar för avsändaren att försöka senare) efter att förfrågan har misslyckats. Detta betyder att e-posten kommer att försöka kontinuerligt i dagar tills en 200-statuskod uppnås.
+* En förfrågan försöker igen när den får timeout, när anslutningen misslyckas eller när svaret har statuskoden `408`, `413` eller `429`.
+* För att avvisa ett meddelande permanent, svara med statuskoden `403` eller `404`. Meddelandet skickas inte till din webhook igen, och avsändaren får ett permanent `550`-fel (en studs), såvida inte meddelandet levererades till en annan av dess mottagare. Alla andra `4xx`- eller `5xx`-statuskoder, eller en timeout, försöker igen enligt beskrivningen ovan.
 * Vi grupperar ihop webhook HTTP-förfrågningar till samma endpoint i en förfrågan istället för flera för att spara resurser och snabba upp svarstiden. Till exempel, om du skickar ett e-postmeddelande till <webhook1@example.com>, <webhook2@example.com> och <webhook3@example.com>, och alla är konfigurerade att träffa samma *exakta* endpoint-URL, görs endast en förfrågan. Vi grupperar ihop efter exakt endpoint-matchning med strikt likhet.
 * Observera att vi använder [mailparser](https://nodemailer.com/extras/mailparser/)-bibliotekets "simpleParser"-metod för att parsa meddelandet till ett JSON-vänligt objekt.
 * Rå e-postvärde som en Sträng ges som egenskapen "raw".
@@ -4557,7 +4558,7 @@ Vi använder också smart tolkning av felmeddelanden på alla nivåer i vår sta
 
 Vår logik är idiot-säker och den försöker också igen vid SSL/TLS-fel, anslutningsproblem och mer. Målet med idiot-säkerheten är att maximera leveransbarheten till alla mottagare för en vidarebefordringskonfiguration.
 
-Om mottagaren är en webhook tillåter vi en timeout på 60 sekunder för att förfrågan ska slutföras med upp till 3 försök (alltså totalt 4 förfrågningar innan ett fel). Observera att vi korrekt tolkar felkoderna 408, 413 och 429 och mappar dem till SMTP-svarskoden 421.
+Om mottagaren är en webhook tillåter vi en timeout på 30 sekunder för att förfrågan ska slutföras med högst 1 nytt försök (alltså totalt 2 förfrågningar innan ett fel). Observera att vi korrekt tolkar felkoderna 408, 413 och 429 och mappar dem till SMTP-svarskoden 421.
 
 Om mottagaren istället är en e-postadress försöker vi skicka e-post med opportunistisk TLS (vi försöker använda STARTTLS om det finns tillgängligt på mottagarens e-postserver). Om ett SSL/TLS-fel uppstår vid försök att skicka e-post, försöker vi skicka e-post utan TLS (utan att använda STARTTLS).
 

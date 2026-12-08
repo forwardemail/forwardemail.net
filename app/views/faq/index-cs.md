@@ -3176,8 +3176,9 @@ Nebo chcete, aby všechny e-maily směřující na `example.com` byly přeposíl
     * Vypočítejte a porovnejte hodnotu `X-Webhook-Signature` z našeho webhook požadavku s vypočtenou hodnotou těla pomocí tohoto klíče. Příklad, jak to udělat, je dostupný na [tomto příspěvku na Stack Overflow](https://stackoverflow.com/a/68885281).
   * Více informací najdete v diskuzi na <https://github.com/forwardemail/free-email-forwarding/issues/235>.
 * Pokud webhook neodpoví s kódem stavu `200`, uložíme jeho odpověď do [vytvořeného chybového logu](#do-you-store-error-logs) – což je užitečné pro ladění.
-* HTTP požadavky webhooku se budou opakovat až 3x při každém pokusu o SMTP připojení, s maximálním timeoutem 60 sekund na POST požadavek na endpoint. **Poznámka: to neznamená, že se opakuje pouze 3x**, ve skutečnosti se bude opakovat kontinuálně v čase zasíláním SMTP kódu 421 (což odesílateli říká, aby to zkusil později) po 3. neúspěšném HTTP POST pokusu. To znamená, že e-mail se bude opakovaně pokoušet doručit dny, dokud nebude dosaženo kódu 200.
-* Automaticky se opakují požadavky na základě výchozích stavových a chybových kódů používaných v [retry metodě superagent](https://ladjs.github.io/superagent/#retrying-requests) (jsme udržovateli).
+* HTTP požadavky webhooku se budou opakovat nejvýše 1x při každém pokusu o SMTP připojení, s maximálním timeoutem 30 sekund na POST požadavek na endpoint. **Poznámka: to neznamená, že se opakuje pouze 1x**, ve skutečnosti se bude opakovat kontinuálně v čase zasíláním SMTP kódu 421 (což odesílateli říká, aby to zkusil později) po neúspěšném požadavku. To znamená, že e-mail se bude opakovaně pokoušet doručit dny, dokud nebude dosaženo kódu 200.
+* Požadavek se opakuje, když vyprší jeho časový limit, když selže připojení nebo když má odpověď stavový kód `408`, `413` nebo `429`.
+* Chcete-li zprávu trvale odmítnout, odpovězte stavovým kódem `403` nebo `404`. Zpráva se na váš webhook znovu neodešle a odesílatel dostane trvalou chybu `550` (nedoručenku), pokud zpráva nebyla doručena jinému z jejích příjemců. U jakéhokoli jiného stavového kódu `4xx` nebo `5xx` či při vypršení časového limitu se pokus opakuje, jak je popsáno výše.
 * HTTP požadavky webhooku na stejný endpoint seskupujeme do jednoho požadavku místo více, abychom ušetřili zdroje a zrychlili odezvu. Například pokud pošlete e-mail na <webhook1@example.com>, <webhook2@example.com> a <webhook3@example.com>, a všechny jsou nastaveny na stejnou *přesnou* URL endpointu, bude proveden pouze jeden požadavek. Seskupujeme podle přesné shody endpointu se striktní rovností.
 * Používáme metodu "simpleParser" z knihovny [mailparser](https://nodemailer.com/extras/mailparser/) pro parsování zprávy do JSON přátelského objektu.
 * Hodnota surového e-mailu jako String je dostupná pod vlastností "raw".
@@ -4557,7 +4558,7 @@ Používáme také chytré parsování chybových zpráv na všech úrovních na
 
 Naše logika je odolná vůči chybám a také opakuje pokusy při chybách SSL/TLS, problémech s připojením a dalších. Cílem této odolnosti je maximalizovat doručitelnost ke všem příjemcům v konfiguraci přeposílání.
 
-Pokud je příjemcem webhook, povolíme timeout 60 sekund pro dokončení požadavku s až 3 opakováními (tedy celkem 4 požadavky před selháním). Vezměte na vědomí, že správně parsujeme chybové kódy 408, 413 a 429 a mapujeme je na SMTP odpověď 421.
+Pokud je příjemcem webhook, povolíme timeout 30 sekund pro dokončení požadavku s nejvýše 1 opakováním (tedy celkem 2 požadavky před selháním). Vezměte na vědomí, že správně parsujeme chybové kódy 408, 413 a 429 a mapujeme je na SMTP odpověď 421.
 
 Pokud je příjemcem e-mailová adresa, pokusíme se odeslat e-mail s oportunistickým TLS (pokoušíme se použít STARTTLS, pokud je dostupný na mail serveru příjemce). Pokud během odesílání e-mailu dojde k chybě SSL/TLS, pokusíme se e-mail odeslat bez TLS (bez použití STARTTLS).
 

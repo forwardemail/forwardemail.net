@@ -3218,8 +3218,9 @@ Or perhaps you want all emails that go to `example.com` to forward to this endpo
     * Calculate and compare the `X-Webhook-Signature` value from our webhook request with the computed body value using this key.  An example of how to do this is available at [this Stack Overflow post](https://stackoverflow.com/a/68885281).
   * See the discussion at <https://github.com/forwardemail/free-email-forwarding/issues/235> for more insight.
 * If a webhook does not respond with a `200` status code, then we will store its response in the [error log created](#do-you-store-error-logs) – which is useful for debugging.
-* Webhook HTTP requests will retry up to 3 times every SMTP connection attempt, with a 60 second max timeout per endpoint POST request.  **Note that this does not mean that it only retries 3 times**, it will retry continously over time by sending a SMTP code of 421 (which indicates to the sender retry later) after the 3rd failed HTTP POST request attempt.  This means the email will retry continuously for days until a 200 status code is achieved.
-* We will retry automatically based off the default status and error codes used in [superagent's retry method](https://ladjs.github.io/superagent/#retrying-requests) (we are maintainers).
+* Webhook HTTP requests will retry up to 1 time every SMTP connection attempt, with a 30 second max timeout per endpoint POST request.  **Note that this does not mean that it only retries 1 time**, it will retry continuously over time by sending a SMTP code of 421 (which indicates to the sender retry later) when the request has failed.  This means the email will retry continuously for days until a 200 status code is achieved.
+* A request is retried when it times out, when the connection fails, or when the response has a `408`, `413`, or `429` status code.
+* To reject a message for good, respond with a `403` or `404` status code.  It is not sent to your webhook again, and the sender gets a permanent `550` error (a bounce) unless the message was delivered to another of its recipients.  Any other `4xx` or `5xx` status code, or a timeout, is retried as described above.
 * We group together webhook HTTP requests to the same endpoint in one request instead of multiple) in order to save resources and speed up response time.  For example, if you send an email to <webhook1@example.com>, <webhook2@example.com>, and <webhook3@example.com>, and all of these are configured to hit the same *exact* endpoint URL, then only one request will be made.  We group together by exact endpoint matching with strict equality.
 * Note that we use the [mailparser](https://nodemailer.com/extras/mailparser/) library's "simpleParser" method to parse the message into a JSON friendly object.
 * Raw email value as a String is given as the property "raw".
@@ -4629,7 +4630,7 @@ We also use smart-parsing of error messages at every level of our stack – in o
 
 Our logic is dummy-proof and it will also retry for SSL/TLS errors, connection issues, and more.  The goal with dummy-proofing is to maximize deliverability to all recipients for a forwarding configuration.
 
-If the recipient is a webhook, then we will permit a 60 second timeout for the request to complete with up to 3 retries (so 4 requests total before a failure).  Note that we correctly parse error codes 408, 413, and 429 and map them to a SMTP response code of 421.
+If the recipient is a webhook, then we will permit a 30 second timeout for the request to complete with up to 1 retry (so 2 requests total before a failure).  Note that we correctly parse error codes 408, 413, and 429 and map them to a SMTP response code of 421.
 
 Otherwise if the recipient is an email address, then we will attempt to send the email with opportunistic TLS (we attempt to use STARTTLS if it is available on the recipient mail server).  If a SSL/TLS error occurs while attempting to send the email, then we will attempt to send the email without TLS (without using STARTTLS).
 

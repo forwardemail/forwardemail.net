@@ -3177,8 +3177,9 @@ Eller måske ønsker du, at alle e-mails, der går til `example.com`, skal vider
     * Beregn og sammenlign `X-Webhook-Signature` værdien fra vores webhook-anmodning med den beregnede body-værdi ved hjælp af denne nøgle. Et eksempel på, hvordan man gør dette, findes i [dette Stack Overflow indlæg](https://stackoverflow.com/a/68885281).
   * Se diskussionen på <https://github.com/forwardemail/free-email-forwarding/issues/235> for mere indsigt.
 * Hvis en webhook ikke svarer med en `200` statuskode, gemmer vi dens svar i [fejlloggen oprettet](#do-you-store-error-logs) – hvilket er nyttigt til fejlfinding.
-* Webhook HTTP-anmodninger vil forsøge op til 3 gange ved hver SMTP-forbindelsesforsøg, med en maksimal timeout på 60 sekunder pr. endpoint POST-anmodning. **Bemærk at dette ikke betyder, at den kun prøver 3 gange**, den vil faktisk prøve kontinuerligt over tid ved at sende en SMTP-kode 421 (som indikerer til afsenderen at prøve igen senere) efter det 3. mislykkede HTTP POST-anmodningsforsøg. Det betyder, at e-mailen vil blive forsøgt kontinuerligt i dage, indtil en 200 statuskode opnås.
-* Vi vil automatisk prøve igen baseret på standard status- og fejlkoder brugt i [superagents retry metode](https://ladjs.github.io/superagent/#retrying-requests) (vi er vedligeholdere).
+* Webhook HTTP-anmodninger vil forsøge igen højst 1 gang ved hver SMTP-forbindelsesforsøg, med en maksimal timeout på 30 sekunder pr. endpoint POST-anmodning. **Bemærk at dette ikke betyder, at den kun prøver igen 1 gang**, den vil faktisk prøve kontinuerligt over tid ved at sende en SMTP-kode 421 (som indikerer til afsenderen at prøve igen senere) når anmodningen er mislykket. Det betyder, at e-mailen vil blive forsøgt kontinuerligt i dage, indtil en 200 statuskode opnås.
+* En anmodning forsøges igen, når den får timeout, når forbindelsen mislykkes, eller når svaret har statuskoden `408`, `413` eller `429`.
+* For at afvise en besked permanent skal du svare med statuskoden `403` eller `404`. Beskeden sendes ikke til din webhook igen, og afsenderen får en permanent `550`-fejl (en afvisning), medmindre beskeden blev leveret til en anden af dens modtagere. Enhver anden `4xx`- eller `5xx`-statuskode eller en timeout forsøges igen som beskrevet ovenfor.
 * Vi grupperer webhook HTTP-anmodninger til samme endpoint i én anmodning i stedet for flere for at spare ressourcer og øge svartiden. For eksempel, hvis du sender en e-mail til <webhook1@example.com>, <webhook2@example.com>, og <webhook3@example.com>, og alle disse er konfigureret til at ramme det samme *præcise* endpoint URL, vil kun én anmodning blive lavet. Vi grupperer efter præcis endpoint-match med streng lighed.
 * Bemærk, at vi bruger [mailparser](https://nodemailer.com/extras/mailparser/) bibliotekets "simpleParser" metode til at parse beskeden til et JSON-venligt objekt.
 * Rå e-mail værdi som en String gives som egenskaben "raw".
@@ -4558,7 +4559,7 @@ Vi bruger også smart-parsing af fejlmeddelelser på alle niveauer i vores stack
 
 Vores logik er idiot-sikker, og den vil også forsøge igen ved SSL/TLS-fejl, forbindelsesproblemer og mere. Målet med idiot-sikring er at maksimere leveringsmulighederne til alle modtagere for en videresendelseskonfiguration.
 
-Hvis modtageren er en webhook, tillader vi en timeout på 60 sekunder for, at forespørgslen kan fuldføres med op til 3 forsøg (altså 4 forespørgsler i alt før en fejl). Bemærk, at vi korrekt parser fejlkoderne 408, 413 og 429 og mapper dem til en SMTP-svarkode 421.
+Hvis modtageren er en webhook, tillader vi en timeout på 30 sekunder for, at forespørgslen kan fuldføres med højst 1 nyt forsøg (altså 2 forespørgsler i alt før en fejl). Bemærk, at vi korrekt parser fejlkoderne 408, 413 og 429 og mapper dem til en SMTP-svarkode 421.
 
 Hvis modtageren derimod er en e-mailadresse, forsøger vi at sende e-mailen med opportunistisk TLS (vi forsøger at bruge STARTTLS, hvis det er tilgængeligt på modtagerens mailserver). Hvis der opstår en SSL/TLS-fejl under afsendelsen, forsøger vi at sende e-mailen uden TLS (uden at bruge STARTTLS).
 

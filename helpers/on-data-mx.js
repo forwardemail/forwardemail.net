@@ -739,7 +739,8 @@ function storeRejection(key, accepted, bounces) {
         message: short(err.message),
         _message: short(err._message || err.original_message),
         response: short(err.response),
-        responseCode: getErrorCode(err)
+        responseCode: getErrorCode(err),
+        bounceCategory: err.bounceCategory
       })}`,
       'PX',
       config.fingerprintTTL
@@ -1603,6 +1604,8 @@ async function forward(recipient, headers, session, body) {
         );
         if (rejection._message) err._message = rejection._message;
         if (rejection.response) err.response = rejection.response;
+        if (rejection.bounceCategory)
+          err.bounceCategory = rejection.bounceCategory;
         bounces.push({
           address,
           destination: recipient.webhook || recipient.to[0],
@@ -2026,14 +2029,17 @@ async function forward(recipient, headers, session, body) {
           err[k] = obj[k];
         }
 
-        if (err_.status) {
-          err.message = `${err_.status} ${status(err_.status)}${
-            err_.status === 500 ? '' : ' Error'
-          } for ${address}`;
-        } else if (err_.statusCode) {
-          err.message = `${err_.statusCode} ${status(err_.statusCode)}${
-            err_.statusCode === 500 ? '' : ' Error'
-          } for ${address}`;
+        const statusCode = err_.status || err_.statusCode;
+        if (statusCode) {
+          //
+          // (`status()` throws for a status without a registered name, e.g.
+          // 522 from a proxy in front of a webhook that is down, and that
+          // error rejected the message for good instead of a retry)
+          //
+          const name = status.message[statusCode];
+          const text =
+            name && statusCode !== 500 ? `${name} Error` : name || 'Error';
+          err.message = `${statusCode} ${text} for ${address}`;
         } else if (err_.code) {
           // use user-friendly error messages instead of internal error codes
           // (e.g. UND_ERR_CONNECT_TIMEOUT -> Connection Timeout)
@@ -2116,8 +2122,15 @@ async function forward(recipient, headers, session, body) {
           err.message = `Webhook Error for ${address}`;
         }
 
-        // TODO: rewrite `err.response` and `err.message` if either/both start with diagnostic code
+        //
+        // The code and bounce category are decided from the webhook's own
+        // failure and kept (see `bounceCategory` in `getErrorCode`): the
+        // message written here is ours, and read as a reply from a mail
+        // server, its HTTP status (e.g. 403 or 404, which reject the message
+        // for good) was taken for a temporary 4xx and the sender retried
+        //
         err.responseCode = getErrorCode(err_);
+        err.bounceCategory = err_.bounceInfo.category;
 
         err.target = parseHostFromDomainOrAddress(recipient.webhook);
 

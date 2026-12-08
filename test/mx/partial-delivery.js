@@ -1452,6 +1452,78 @@ test.serial(
   }
 );
 
+//
+// A webhook rejects a message for good with 403 or 404, and any other 4xx or
+// 5xx is retried (see helpers/get-error-code.js).
+//
+test.serial(
+  'a webhook that answers 403 or 404 rejects the message for good, any other 4xx or 5xx is retried',
+  async (t) => {
+    let status = 404;
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        hits++;
+        res.statusCode = status;
+        res.end();
+      });
+    });
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    t.teardown(() => {
+      server.close();
+    });
+
+    const ctx = await setup(t);
+    for (const name of ['hook', 'hook-too']) {
+      await t.context.aliasFactory
+        .withState({
+          name,
+          user: ctx.admin._id,
+          domain: ctx.domain._id,
+          recipients: [`http://127.0.0.1:${server.address().port}/hook`]
+        })
+        .create();
+    }
+
+    for (const [code, expected] of [
+      [404, 550],
+      [403, 550],
+      [410, 421],
+      [500, 421],
+      [503, 421],
+      // (a status without a registered name, e.g. from a proxy in front of
+      // a webhook that is down)
+      [522, 421]
+    ]) {
+      status = code;
+      hits = 0;
+      await ctx.clearGreylist();
+      const id = randomUUID();
+      const err = await t.throwsAsync(ctx.send(['hook'], id));
+      t.is(err.responseCode, expected, `${code}`);
+      t.true(hits > 0);
+
+      // the sender's retry of a message that was rejected for good is
+      // rejected again, without another request to the webhook
+      if (expected < 500) continue;
+      hits = 0;
+      await ctx.clearGreylist();
+      const retry = await t.throwsAsync(ctx.send(['hook'], id));
+      t.is(retry.responseCode, expected);
+      t.is(hits, 0);
+    }
+
+    // (and for every recipient the webhook serves)
+    status = 404;
+    await ctx.clearGreylist();
+    const err = await t.throwsAsync(ctx.send(['hook', 'hook-too']));
+    t.is(err.responseCode, 550);
+  }
+);
+
 test.serial(
   'a webhook that fails on our side is retried past the partial delivery window',
   async (t) => {

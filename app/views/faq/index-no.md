@@ -3177,8 +3177,9 @@ Eller kanskje du vil at alle e-poster som går til `example.com` skal videresend
     * Beregn og sammenlign `X-Webhook-Signature`-verdien fra vår webhook-forespørsel med den beregnede kroppverdien ved hjelp av denne nøkkelen. Et eksempel på hvordan du gjør dette finnes i [dette Stack Overflow-innlegget](https://stackoverflow.com/a/68885281).
   * Se diskusjonen på <https://github.com/forwardemail/free-email-forwarding/issues/235> for mer innsikt.
 * Hvis en webhook ikke svarer med statuskode `200`, lagrer vi svaret i [feilloggen som opprettes](#do-you-store-error-logs) – noe som er nyttig for feilsøking.
-* Webhook HTTP-forespørsler vil prøve opptil 3 ganger ved hver SMTP-tilkoblingsforsøk, med en maksimal timeout på 60 sekunder per endepunkt POST-forespørsel. **Merk at dette ikke betyr at den bare prøver 3 ganger**, den vil faktisk prøve kontinuerlig over tid ved å sende en SMTP-kode 421 (som indikerer til avsenderen å prøve igjen senere) etter det tredje mislykkede HTTP POST-forespørselsforsøket. Dette betyr at e-posten vil prøve kontinuerlig i flere dager til en 200-statuskode oppnås.
-* Vi prøver automatisk på nytt basert på standard status- og feilkoder brukt i [superagents retry-metode](https://ladjs.github.io/superagent/#retrying-requests) (vi er vedlikeholdere).
+* Webhook HTTP-forespørsler vil prøve på nytt høyst 1 gang ved hver SMTP-tilkoblingsforsøk, med en maksimal timeout på 30 sekunder per endepunkt POST-forespørsel. **Merk at dette ikke betyr at den bare prøver på nytt 1 gang**, den vil faktisk prøve kontinuerlig over tid ved å sende en SMTP-kode 421 (som indikerer til avsenderen å prøve igjen senere) etter at forespørselen har mislyktes. Dette betyr at e-posten vil prøve kontinuerlig i flere dager til en 200-statuskode oppnås.
+* En forespørsel prøves på nytt når den får tidsavbrudd, når tilkoblingen mislykkes, eller når svaret har statuskoden `408`, `413` eller `429`.
+* For å avvise en melding permanent, svar med statuskoden `403` eller `404`. Meldingen sendes ikke til webhooken din på nytt, og avsenderen får en permanent `550`-feil (en avvisningsmelding), med mindre meldingen ble levert til en annen av mottakerne. Alle andre `4xx`- eller `5xx`-statuskoder, eller et tidsavbrudd, prøves på nytt som beskrevet ovenfor.
 * Vi grupperer sammen webhook HTTP-forespørsler til samme endepunkt i én forespørsel i stedet for flere for å spare ressurser og øke responstiden. For eksempel, hvis du sender en e-post til <webhook1@example.com>, <webhook2@example.com>, og <webhook3@example.com>, og alle er konfigurert til å treffe det samme *eksakte* endepunkt-URL, vil bare én forespørsel bli gjort. Vi grupperer etter eksakt endepunkt samsvar med streng likhet.
 * Merk at vi bruker [mailparser](https://nodemailer.com/extras/mailparser/) bibliotekets "simpleParser"-metode for å analysere meldingen til et JSON-vennlig objekt.
 * Rå e-postverdi som en streng gis som egenskapen "raw".
@@ -4558,7 +4559,7 @@ Vi bruker også smart-parsing av feilmeldinger på alle nivåer i vår stack –
 
 Vår logikk er idiot-sikker og vil også prøve på nytt ved SSL/TLS-feil, tilkoblingsproblemer og mer. Målet med idiot-sikring er å maksimere leveringsdyktigheten til alle mottakere for en videresendingskonfigurasjon.
 
-Hvis mottakeren er en webhook, tillater vi en 60 sekunders timeout for at forespørselen skal fullføres med opptil 3 forsøk (altså 4 forespørsler totalt før en feil). Merk at vi korrekt parser feilkodene 408, 413 og 429 og mapper dem til SMTP-svarkode 421.
+Hvis mottakeren er en webhook, tillater vi en 30 sekunders timeout for at forespørselen skal fullføres med høyst 1 nytt forsøk (altså 2 forespørsler totalt før en feil). Merk at vi korrekt parser feilkodene 408, 413 og 429 og mapper dem til SMTP-svarkode 421.
 
 Hvis mottakeren derimot er en e-postadresse, forsøker vi å sende e-posten med opportunistisk TLS (vi forsøker å bruke STARTTLS hvis det er tilgjengelig på mottakerens e-postserver). Hvis det oppstår en SSL/TLS-feil under sendingen, forsøker vi å sende e-posten uten TLS (uten å bruke STARTTLS).
 

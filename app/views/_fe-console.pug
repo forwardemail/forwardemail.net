@@ -102,9 +102,8 @@
       kicker: 'Observe',
       tone: 'caution',
       title: 'API, webhooks & reports',
-      // ("Do you support webhooks" in the FAQ: up to 3 retries per attempt)
-      promise: 'Our REST API manages domains, aliases, messages, calendars and contacts. Webhooks post inbound messages to your app as JSON and retry up to %d times on each delivery attempt.',
-      promiseArgs: [3],
+      // ("Do you support webhooks" in the FAQ: one retry on each attempt)
+      promise: 'Our REST API manages domains, aliases, messages, calendars and contacts. Webhooks post inbound messages to your app as JSON and retry once on each delivery attempt.',
       cards: [
         { label: 'REST API', sub: 'Manage domains, aliases and messages, and download logs.' },
         { label: 'Webhooks', sub: 'Each inbound email arrives as a JSON request.' },

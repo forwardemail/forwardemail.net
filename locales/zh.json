@@ -23380,7 +23380,7 @@
   "We build our own apps for %d platforms, from desktop and mobile to the terminal. The desktop and mobile apps work offline. Apple Mail and other mail apps work too.": "我们自行开发适用于 %d 个平台的应用，从桌面、移动设备到终端。桌面和移动应用可离线使用。Apple Mail 和其他邮件应用也可以使用。",
   "All %d plans include unlimited domains, the free plan too. Start with forwarding, upgrade to mailboxes from $%d/mo, then add team controls.": "全部 %d 个计划都包含无限域名，免费计划也不例外。先从转发开始，再升级到邮箱（每月 $%d 起），然后添加团队管理功能。",
   "Calendars, contacts and tasks use the open CalDAV and CardDAV standards. We added calendars in %d and contacts in %d. Sign in with the same address and password as your mailbox.": "日历、联系人和任务采用开放的 CalDAV 和 CardDAV 标准。我们在 %d 年添加了日历，在 %d 年添加了联系人。使用与邮箱相同的地址和密码登录。",
-  "Our REST API manages domains, aliases, messages, calendars and contacts. Webhooks post inbound messages to your app as JSON and retry up to %d times on each delivery attempt.": "我们的 REST API 可管理域名、别名、邮件、日历和联系人。Webhook 会将收到的邮件以 JSON 格式推送到您的应用，每次投递最多重试 %d 次。",
+  "Our REST API manages domains, aliases, messages, calendars and contacts. Webhooks post inbound messages to your app as JSON and retry once on each delivery attempt.": "我们的 REST API 可管理域名、别名、邮件、日历和联系人。Webhook 会将收到的邮件以 JSON 格式推送到您的应用，每次投递重试一次。",
   "Cure53 has audited our code twice, in %s and %s, and <a href=\"%s\" target=\"_blank\" rel=\"noopener\">its report</a> is public.": "Cure53 已于 %s 和 %s 对我们的代码进行了两次审计，<a href=\"%s\" target=\"_blank\" rel=\"noopener\">审计报告</a>已公开。",
   "Our webmail and our apps for %d platforms use the same API.": "我们的网页邮箱和 %d 个平台的应用使用的也是这套 API。",
   "Two case studies: we handle email for the %s across 250+ domains, and we built the @ubuntu.com member addresses for %s.": "两个案例研究：我们为 %s 处理 250 多个域名的电子邮件，还为 %s 构建了 @ubuntu.com 成员地址。",

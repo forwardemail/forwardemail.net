@@ -3173,8 +3173,9 @@ if header :contains "Subject" "invoice" {
     * 使用此密钥计算并比较我们 webhook 请求中的 `X-Webhook-Signature` 值与计算出的正文值。如何操作的示例请参见[此 Stack Overflow 帖子](https://stackoverflow.com/a/68885281)。
   * 更多信息请参见 <https://github.com/forwardemail/free-email-forwarding/issues/235> 的讨论。
 * 如果 webhook 未返回 `200` 状态码，我们会将其响应存储在[错误日志中](#do-you-store-error-logs) — 这对调试非常有用。
-* Webhook HTTP 请求将在每次 SMTP 连接尝试时最多重试 3 次，每次端点 POST 请求最大超时为 60 秒。**注意这并不意味着只重试 3 次**，它会通过在第 3 次 HTTP POST 请求失败后发送 SMTP 代码 421（表示稍后重试）持续重试。这意味着邮件会持续重试数天，直到收到 200 状态码。
-* 我们会根据 [superagent 的 retry 方法](https://ladjs.github.io/superagent/#retrying-requests) 中使用的默认状态和错误代码自动重试（我们是维护者）。
+* Webhook HTTP 请求将在每次 SMTP 连接尝试时最多重试 1 次，每次端点 POST 请求最大超时为 30 秒。**注意这并不意味着只重试 1 次**，它会通过在请求失败后发送 SMTP 代码 421（表示稍后重试）持续重试。这意味着邮件会持续重试数天，直到收到 200 状态码。
+* 当请求超时、连接失败，或响应的状态码为 `408`、`413` 或 `429` 时，会重试该请求。
+* 若要永久拒绝一封邮件，请返回 `403` 或 `404` 状态码。该邮件不会再次发送到您的 webhook，除非邮件已投递给它的其他收件人，否则发件人会收到永久性的 `550` 错误（退信）。任何其他 `4xx` 或 `5xx` 状态码或超时都会按上文所述进行重试。
 * 我们会将发送到同一端点的 webhook HTTP 请求合并为一次请求（而非多次），以节省资源并加快响应速度。例如，如果您发送邮件到 <webhook1@example.com>、<webhook2@example.com> 和 <webhook3@example.com>，且这些都配置为指向完全相同的端点 URL，则只会发出一次请求。我们通过严格相等匹配端点 URL 来合并请求。
 * 请注意，我们使用 [mailparser](https://nodemailer.com/extras/mailparser/) 库的 "simpleParser" 方法将邮件解析为 JSON 友好的对象。
 * 原始邮件内容作为字符串提供，属性名为 "raw"。
@@ -4554,7 +4555,7 @@ Forward Email 完全依赖两个关键基础设施提供商，且均未使用第
 
 我们的逻辑非常健壮，还会针对SSL/TLS错误、连接问题等进行重试。健壮性的目标是最大化转发配置中所有收件人的邮件可达性。
 
-如果收件人是Webhook，我们允许请求完成的超时时间为60秒，最多重试3次（即总共4次请求后失败）。请注意，我们正确解析错误代码408、413和429，并将其映射为SMTP响应代码421。
+如果收件人是Webhook，我们允许请求完成的超时时间为30秒，最多重试1次（即总共2次请求后失败）。请注意，我们正确解析错误代码408、413和429，并将其映射为SMTP响应代码421。
 
 如果收件人是电子邮件地址，则我们会尝试使用机会TLS发送邮件（如果收件人邮件服务器支持STARTTLS，则尝试使用）。如果发送邮件时发生SSL/TLS错误，则会尝试不使用TLS（不使用STARTTLS）发送邮件。
 
