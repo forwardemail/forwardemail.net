@@ -518,6 +518,8 @@ async function register(ctx, next) {
     }
   }
 
+  // (the first admin of a self-hosted install is verified as it is saved,
+  // see the pre-save hook in app/models/users.js)
   query[config.userFields.hasVerifiedEmail] = false;
   query[config.userFields.hasSetPassword] = true;
   query[config.lastLocaleField] = ctx.locale;
@@ -911,6 +913,19 @@ async function verify(ctx) {
   }
 
   ctx.state.redirectTo = redirectTo;
+
+  //
+  // An admin of a self-hosted install is verified as their account is saved
+  // (see the pre-save hook in app/models/users.js).  One that an earlier
+  // version left unverified is sent here, where no code can be emailed to
+  // them, so their account is saved here.
+  //
+  if (
+    config.isSelfHosted &&
+    ctx.state.user.group === 'admin' &&
+    !isEmailProven(ctx.state.user)
+  )
+    ctx.state.user = await ctx.state.user.save();
 
   // (an address only counted as verified for a paid plan is verified here)
   if (

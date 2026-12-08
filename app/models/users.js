@@ -1053,6 +1053,19 @@ function getCurrentPlanSetAt(plan, payments) {
 Users.pre('save', async function (next) {
   const user = this;
 
+  //
+  // An admin of a self-hosted install runs it: the first account to sign up
+  // (see `register` in app/controllers/web/auth.js) or one an admin made an
+  // admin.  Their address counts as verified and proven, since a new install
+  // cannot email them a code: its own mail is sent through a domain that an
+  // admin has to add first, and the mail servers only let a domain with a
+  // verified admin sign in (see helpers/validate-domain.js).
+  //
+  if (config.isSelfHosted && user.group === 'admin') {
+    user[config.userFields.hasVerifiedEmail] = true;
+    user[config.userFields.emailProofPending] = undefined;
+  }
+
   // (see emailProofPending: an address verified here, before a paid plan
   // counts it as verified below, is proven)
   if (user.isNew && !user[config.userFields.hasVerifiedEmail])
