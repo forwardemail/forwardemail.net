@@ -19,6 +19,7 @@ const {
 } = require('#helpers/refuse-unsafe-encoding');
 const i18n = require('#helpers/i18n');
 const logger = require('#helpers/logger');
+const davErrorHandler = require('#helpers/dav-error-handler');
 const denylistMiddleware = require('#helpers/denylist-request');
 
 const sharedCalDAVConfig = sharedConfig('CALDAV');
@@ -84,6 +85,9 @@ module.exports = {
   logger: cabin,
   i18n,
   hookBeforeSetup(app) {
+    // (errors answered as DAV clients can read them: see the helper)
+    // eslint-disable-next-line unicorn/prefer-add-event-listener
+    app.context.onerror = davErrorHandler(app.context.onerror);
     // (before the body parser, which would Brotli-decode the body: see
     //  helpers/refuse-unsafe-encoding.js)
     app.use(refuseUnsafeRequestEncoding);

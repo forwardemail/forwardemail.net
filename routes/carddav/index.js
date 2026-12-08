@@ -18,6 +18,7 @@ const davApnsSubscribe = require('#helpers/dav-apns-subscribe');
 const ensureDavQuota = require('#helpers/ensure-dav-quota');
 const ensureDefaultAddressBook = require('#helpers/ensure-default-address-book');
 const getApnTopic = require('#helpers/get-apn-topic');
+const isTimeoutError = require('#helpers/is-timeout-error');
 const { sendApnContacts } = require('#helpers/send-apn');
 const sendNotification = require('#helpers/send-notification');
 const setupAuthSession = require('#helpers/setup-auth-session');
@@ -1403,8 +1404,9 @@ davRouter.all('/:user/addressbooks', async (ctx) => {
     setCardDAVMultistatusResponse(ctx);
     ctx.body = xml;
   } catch (err) {
-    // (a request that cannot be read is no error of the server)
-    if (err.isBoom) throw err;
+    // (a request that cannot be read is no error of the server, and a
+    //  transient failure is answered 503: see helpers/dav-error-handler.js)
+    if (err.isBoom || isTimeoutError(err)) throw err;
     ctx.logger.error(err);
     throw new TypeError('Error processing PROPFIND request');
   }
@@ -1537,6 +1539,8 @@ async function handleAddressbookQuery(ctx, xmlBody, addressBook) {
     setCardDAVMultistatusResponse(ctx);
     ctx.body = xml;
   } catch (err) {
+    // (as for PROPFIND: a 4xx or a transient failure keeps its status)
+    if (err.isBoom || isTimeoutError(err)) throw err;
     ctx.logger.error('Error in handleAddressbookQuery:', err);
     throw new TypeError('Error processing addressbook query request');
   }
@@ -1643,6 +1647,8 @@ async function handleAddressbookMultiget(ctx, xmlBody, addressBook) {
     setCardDAVMultistatusResponse(ctx);
     ctx.body = xml;
   } catch (err) {
+    // (as for PROPFIND: a 4xx or a transient failure keeps its status)
+    if (err.isBoom || isTimeoutError(err)) throw err;
     ctx.logger.error('Error in handleAddressbookMultiget:', err);
     throw new TypeError('Error processing addressbook multiget request');
   }
@@ -1894,8 +1900,9 @@ async function propFindPrincipal(ctx) {
     setCardDAVMultistatusResponse(ctx);
     ctx.body = xml;
   } catch (err) {
-    // (a request that cannot be read is no error of the server)
-    if (err.isBoom) throw err;
+    // (a request that cannot be read is no error of the server, and a
+    //  transient failure is answered 503: see helpers/dav-error-handler.js)
+    if (err.isBoom || isTimeoutError(err)) throw err;
     ctx.logger.error(err);
     throw new TypeError('Error processing PROPFIND request');
   }

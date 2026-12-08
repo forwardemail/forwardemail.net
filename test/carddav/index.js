@@ -1753,3 +1753,142 @@ test('sync-collection REPORT should have parsed XML body', async (t) => {
   t.is(syncResponse.status, 207);
   t.true(syncResponse.data.includes('<d:sync-token>'));
 });
+
+//
+// DAV clients ask for XML (eM Client sends `Accept: text/xml`, DAVx5 asks
+// for XML too). The error handler could not answer that, and turned every
+// error into 406 Not Acceptable: eM Client never sent its credentials, and
+// a transient failure during a burst of syncs failed DAVx5's sync.
+//
+const XML_ACCEPTS = [
+  'text/xml',
+  'application/xml',
+  'text/xml, application/xml'
+];
+
+test('an unauthenticated request is 401 whatever the Accept header', async (t) => {
+  const axios = require('axios');
+  const data =
+    '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>';
+  for (const accept of [...XML_ACCEPTS, '*/*', 'application/json']) {
+    for (const [method, depth] of [
+      ['PROPFIND', '0'],
+      ['PROPFIND', '1'],
+      ['REPORT', '0']
+    ]) {
+      const res = await axios({
+        method,
+        url: `${t.context.serverUrl}/dav/`,
+        headers: {
+          Accept: accept,
+          'Content-Type': 'text/xml; charset=utf-8',
+          Depth: depth
+        },
+        data,
+        validateStatus: () => true
+      });
+      t.is(res.status, 401, `${method} ${depth} ${accept}`);
+      t.is(
+        res.headers['www-authenticate'],
+        'Basic realm="forwardemail/carddav"',
+        `${method} ${depth} ${accept}`
+      );
+      if (XML_ACCEPTS.includes(accept)) {
+        t.regex(res.headers['content-type'], /^application\/xml/);
+        t.true(
+          res.data.includes('<D:status>HTTP/1.1 401 Unauthorized</D:status>')
+        );
+      }
+    }
+  }
+});
+
+test('an XML client gets the status of an error, not 406', async (t) => {
+  const axios = require('axios');
+  for (const accept of XML_ACCEPTS) {
+    const res = await axios({
+      method: 'PROPFIND',
+      url: `${t.context.serverUrl}/dav/${t.context.username}/addressbooks/no-such-book/`,
+      headers: {
+        Accept: accept,
+        'Content-Type': 'application/xml',
+        Depth: '0',
+        ...t.context.authHeaders
+      },
+      data: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getctag/></d:prop></d:propfind>',
+      validateStatus: () => true
+    });
+    t.is(res.status, 404, `${accept}`);
+    t.regex(res.headers['content-type'], /^application\/xml/);
+    t.true(res.data.includes('<D:status>HTTP/1.1 404 '), `${accept}`);
+
+    // (refused before any route, with the header the refusal carries)
+    const refused = await axios({
+      method: 'PROPFIND',
+      url: `${t.context.serverUrl}/dav/`,
+      headers: { Accept: accept, 'Content-Encoding': 'br', Depth: '0' },
+      data: 'x',
+      validateStatus: () => true
+    });
+    t.is(refused.status, 415, `${accept}`);
+    t.is(refused.headers['accept-encoding'], 'gzip, deflate, identity');
+  }
+});
+
+test('a transient failure is 503 with Retry-After, and a server error tells nothing', async (t) => {
+  const axios = require('axios');
+  const sinon = require('sinon');
+  const AddressBooks = require('#models/address-books');
+
+  const propfind = (accept) =>
+    axios({
+      method: 'PROPFIND',
+      url: `${t.context.serverUrl}/dav/${t.context.username}/addressbooks/default/`,
+      headers: {
+        Accept: accept,
+        'Content-Type': 'application/xml',
+        Depth: '0',
+        ...t.context.authHeaders
+      },
+      data: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getctag/><d:sync-token/></d:prop></d:propfind>',
+      validateStatus: () => true
+    });
+
+  // (several syncs at once: the database is locked for a moment)
+  let stub = sinon.stub(AddressBooks, 'findOne').callsFake(async () => {
+    throw Object.assign(new Error('database is locked'), {
+      code: 'SQLITE_BUSY'
+    });
+  });
+  try {
+    for (const accept of [...XML_ACCEPTS, '*/*']) {
+      const res = await propfind(accept);
+      t.is(res.status, 503, `${accept}`);
+      t.is(res.headers['retry-after'], '30', `${accept}`);
+    }
+  } finally {
+    stub.restore();
+  }
+
+  // (and once it is over, the sync goes on)
+  const after = await propfind('text/xml');
+  t.is(after.status, 207);
+
+  // a failure of the server says nothing of itself
+  stub = sinon
+    .stub(AddressBooks, 'findOne')
+    .rejects(new TypeError('/srv/secret/path <b>internal</b>'));
+  try {
+    const res = await propfind('text/xml');
+    t.is(res.status, 500);
+    t.is(res.headers['retry-after'], undefined);
+    t.false(res.data.includes('secret'));
+    t.true(
+      res.data.includes(
+        '<D:status>HTTP/1.1 500 Internal Server Error</D:status>'
+      )
+    );
+  } finally {
+    stub.restore();
+  }
+});

@@ -3848,3 +3848,39 @@ test('X-APPLE-STRUCTURED-LOCATION on VTODO is preserved through PUT->GET roundtr
   // Clean up
   await deleteObject({ url: objectUrl, headers: t.context.authHeaders });
 });
+
+//
+// CalDAV clients ask for XML too. What fails before the CalDAV adapter
+// (a refused request encoding, a lookup that times out) went through the
+// API's error handler, which could not answer XML and sent 406 instead.
+//
+test('an XML client gets 401 when unauthenticated, and the status of an error, not 406', async (t) => {
+  const axios = require('axios');
+  const data =
+    '<?xml version="1.0"?><D:propfind xmlns:D="DAV:"><D:prop><D:resourcetype/></D:prop></D:propfind>';
+  for (const accept of ['text/xml', 'application/xml', '*/*']) {
+    const res = await axios({
+      method: 'PROPFIND',
+      url: `${t.context.serverUrl}dav/`,
+      headers: {
+        Accept: accept,
+        'Content-Type': 'text/xml; charset=utf-8',
+        Depth: '0'
+      },
+      data,
+      validateStatus: () => true
+    });
+    t.is(res.status, 401, `${accept}`);
+    t.truthy(res.headers['www-authenticate'], `${accept}`);
+
+    const refused = await axios({
+      method: 'PROPFIND',
+      url: `${t.context.serverUrl}dav/`,
+      headers: { Accept: accept, 'Content-Encoding': 'br', Depth: '0' },
+      data: 'x',
+      validateStatus: () => true
+    });
+    t.is(refused.status, 415, `${accept}`);
+    t.is(refused.headers['accept-encoding'], 'gzip, deflate, identity');
+  }
+});
