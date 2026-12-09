@@ -217,7 +217,49 @@ const IGNORED_CONTENT_TYPES = [
 const LOG_HOOK_MAX_CONCURRENT = 10; // max concurrent log saves
 const LOG_HOOK_MAX_PENDING = 50; // max queued log saves before dropping
 let logHookActive = 0;
-let logHookPending = 0;
+// (saves waiting for one of the `LOG_HOOK_MAX_CONCURRENT`, oldest first)
+const logHookQueue = [];
+
+// (a save, or an analytics event's, ended: the next waiting starts)
+function releaseLogSave() {
+  logHookActive--;
+  const next = logHookQueue.shift();
+  if (next) runLogSave(next);
+}
+
+// (start a save now, or once one of those running ends; false: dropped)
+function runLogSave(save) {
+  if (logHookActive >= LOG_HOOK_MAX_CONCURRENT) {
+    if (logHookQueue.length >= LOG_HOOK_MAX_PENDING) return false;
+    logHookQueue.push(save);
+    return true;
+  }
+
+  logHookActive++;
+  Promise.resolve()
+    .then(save)
+    .catch(() => {})
+    .finally(releaseLogSave);
+  return true;
+}
+
+//
+// The hashes of logs this process stored (or is storing), see
+// `getQueryHash` in `app/models/logs.js`: a log with one of them is a
+// duplicate, dropped at once without a lookup (e.g. a client that sends the
+// same refused message again and again).  Most name their hour, so the
+// oldest are let go first.
+//
+const LOG_HASHES_MAX = 10_000;
+const logHashes = new Set();
+
+function isStoredHash(hash) {
+  if (logHashes.has(hash)) return true;
+  logHashes.add(hash);
+  if (logHashes.size > LOG_HASHES_MAX)
+    logHashes.delete(logHashes.values().next().value);
+  return false;
+}
 
 async function hook(err, message, meta) {
   //
@@ -336,9 +378,7 @@ async function hook(err, message, meta) {
             // Don't let analytics errors affect the main application
             console.error('Analytics save error:', analyticsErr.message);
           })
-          .finally(() => {
-            logHookActive--;
-          });
+          .finally(releaseLogSave);
       }
 
       //
@@ -403,111 +443,135 @@ async function hook(err, message, meta) {
       if (_.isError(log.err)) log.err = JSON.parse(safeStringify(log.err));
 
       //
-      // Throttle: drop logs if too many are pending to prevent
-      // MongoDB connection pool exhaustion during error storms.
+      // Its hash, as the model would make it: one this process stored is a
+      // duplicate, and dropped here before any work (one it cannot hash,
+      // e.g. an ignored HTTP response, the model would refuse too)
       //
-      if (logHookActive >= LOG_HOOK_MAX_CONCURRENT) {
-        if (logHookPending >= LOG_HOOK_MAX_PENDING) {
-          // Drop this log to protect the system
+      // (not one unique by itself, `ignore_hook: false`, which never repeats)
+      //
+      let hash;
+      if (log?.meta?.ignore_hook !== false) {
+        try {
+          hash = conn.models.Logs.getQueryHash(log);
+        } catch {
           return;
         }
 
-        logHookPending++;
+        if (isStoredHash(hash)) return;
+        log.hash = hash;
       }
 
-      logHookActive++;
-      return log
-        .save() // log.save() ensures pre-validate and pre-save hooks fire
-        .then(() => {
-          logHookActive--;
-          logHookPending = Math.max(0, logHookPending - 1);
-        })
-        .catch((saveErr) => {
-          logHookActive--;
-          logHookPending = Math.max(0, logHookPending - 1);
-          //
-          // Recovery: if the save fails with a BSON overflow or RangeError,
-          // retry with a minimal sanitized log so we don't lose visibility
-          // and the buggy bson@4.7.2 validateOffset crash never bubbles up.
-          //
-          const isBsonOverflow =
-            (saveErr.name === 'RangeError' &&
-              saveErr.code === 'ERR_OUT_OF_RANGE') ||
-            saveErr.codeName === 'BSONObjectTooLarge' ||
-            (saveErr.message &&
-              saveErr.message.includes('BSONObjectTooLarge')) ||
-            (saveErr.message &&
-              saveErr.message.includes('object size') &&
-              saveErr.message.includes('bytes'));
+      //
+      // Throttle: at most `LOG_HOOK_MAX_CONCURRENT` saves at once, and
+      // `LOG_HOOK_MAX_PENDING` waiting, to prevent MongoDB connection pool
+      // exhaustion during error storms; past that a log is dropped
+      //
+      const queued = runLogSave(() =>
+        log
+          .save() // log.save() ensures pre-validate and pre-save hooks fire
+          .then()
+          .catch((saveErr) => {
+            // (stored by none: a log with its hash may be stored again; not
+            //  one stored already, or refused for what it is, which a log
+            //  with its hash would be too, e.g. a refusal to domains none of
+            //  which is ours)
+            if (
+              hash &&
+              !saveErr.is_duplicate_log &&
+              !saveErr.is_denylist_without_domains &&
+              saveErr.code !== 11000 &&
+              saveErr.message !== 'Hash is not unique.'
+            )
+              logHashes.delete(hash);
+            //
+            // Recovery: if the save fails with a BSON overflow or RangeError,
+            // retry with a minimal sanitized log so we don't lose visibility
+            // and the buggy bson@4.7.2 validateOffset crash never bubbles up.
+            //
+            const isBsonOverflow =
+              (saveErr.name === 'RangeError' &&
+                saveErr.code === 'ERR_OUT_OF_RANGE') ||
+              saveErr.codeName === 'BSONObjectTooLarge' ||
+              (saveErr.message &&
+                saveErr.message.includes('BSONObjectTooLarge')) ||
+              (saveErr.message &&
+                saveErr.message.includes('object size') &&
+                saveErr.message.includes('bytes'));
 
-          if (isBsonOverflow) {
-            // Retry with a minimal log document
-            const minimalLog = new conn.models.Logs({
-              err: {
+            if (isBsonOverflow) {
+              // Retry with a minimal log document
+              const minimalLog = new conn.models.Logs({
+                err: {
+                  message:
+                    err && err.message
+                      ? String(err.message).slice(0, 1000)
+                      : 'Unknown error',
+                  name: err && err.name ? String(err.name) : 'Error',
+                  code: err && err.code,
+                  responseCode: err && err.responseCode,
+                  _bson_overflow_recovery: true
+                },
                 message:
-                  err && err.message
-                    ? String(err.message).slice(0, 1000)
-                    : 'Unknown error',
-                name: err && err.name ? String(err.name) : 'Error',
-                code: err && err.code,
-                responseCode: err && err.responseCode,
-                _bson_overflow_recovery: true
-              },
-              message:
-                typeof message === 'string' ? message.slice(0, 500) : message,
-              meta: {
-                level: meta && meta.level,
-                app:
-                  meta && meta.app
-                    ? { hostname: meta.app.hostname, name: meta.app.name }
-                    : undefined,
-                _sanitized: true,
-                _original_save_error: saveErr.message
-              }
-            });
-            if (resolver) minimalLog.resolver = resolver;
-            return minimalLog
-              .save()
-              .then()
-              .catch((retryErr) => {
-                console.error('BSON overflow recovery also failed:', retryErr);
+                  typeof message === 'string' ? message.slice(0, 500) : message,
+                meta: {
+                  level: meta && meta.level,
+                  app:
+                    meta && meta.app
+                      ? { hostname: meta.app.hostname, name: meta.app.name }
+                      : undefined,
+                  _sanitized: true,
+                  _original_save_error: saveErr.message
+                }
               });
-          }
+              if (resolver) minimalLog.resolver = resolver;
+              return minimalLog
+                .save()
+                .then()
+                .catch((retryErr) => {
+                  console.error(
+                    'BSON overflow recovery also failed:',
+                    retryErr
+                  );
+                });
+            }
 
-          // return early if it was a duplicate log being created
-          if (saveErr.is_duplicate_log) return;
-          //
-          // when tests close the connection closes so logs don't write
-          //
-          if (
-            // eslint-disable-next-line n/prefer-global/process
-            process.env.NODE_ENV === 'test' &&
-            (isErrorConstructorName(saveErr, 'MongoNotConnectedError') ||
-              isErrorConstructorName(saveErr, 'MongooseError') ||
-              (isErrorConstructorName(saveErr, 'ValidationError') &&
-                isMongoError(saveErr)))
-          ) {
-            return;
-          }
+            // return early if it was a duplicate log being created
+            if (saveErr.is_duplicate_log) return;
+            //
+            // when tests close the connection closes so logs don't write
+            //
+            if (
+              // eslint-disable-next-line n/prefer-global/process
+              process.env.NODE_ENV === 'test' &&
+              (isErrorConstructorName(saveErr, 'MongoNotConnectedError') ||
+                isErrorConstructorName(saveErr, 'MongooseError') ||
+                (isErrorConstructorName(saveErr, 'ValidationError') &&
+                  isMongoError(saveErr)))
+            ) {
+              return;
+            }
 
-          // unique hash (already exists)
-          if (
-            saveErr.code === 11000 ||
-            saveErr.message === 'Hash is not unique.'
-          )
-            return;
-          // duplicate denylist log
-          if (saveErr.is_denylist_without_domains) return;
-          //
-          // NOTE: this allows us to log mongodb timeout issues (e.g. due to slow queries)
-          //
-          // we should try to create and log the error that occurred
-          // but we should indicate that we should ignore the next log hook
-          console.error(saveErr);
-          if (meta.ignore_next_hook)
-            logger.error(saveErr, { ignore_hook: true });
-          else logger.error(saveErr, { ignore_next_hook: true });
-        });
+            // unique hash (already exists)
+            if (
+              saveErr.code === 11000 ||
+              saveErr.message === 'Hash is not unique.'
+            )
+              return;
+            // duplicate denylist log
+            if (saveErr.is_denylist_without_domains) return;
+            //
+            // NOTE: this allows us to log mongodb timeout issues (e.g. due to slow queries)
+            //
+            // we should try to create and log the error that occurred
+            // but we should indicate that we should ignore the next log hook
+            console.error(saveErr);
+            if (meta.ignore_next_hook)
+              logger.error(saveErr, { ignore_hook: true });
+            else logger.error(saveErr, { ignore_next_hook: true });
+          })
+      );
+      // (dropped: a log with its hash may be stored later)
+      if (!queued && hash) logHashes.delete(hash);
     } catch (err) {
       logger.error(err, { ignore_hook: true });
     }

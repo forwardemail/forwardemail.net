@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const util = require('node:util');
 const { Buffer } = require('node:buffer');
 const { Writable } = require('node:stream');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const Client = require('nodemailer/lib/smtp-connection');
 const Redis = require('ioredis-mock');
@@ -593,6 +594,39 @@ Test`.trim()
     );
     t.is(err.responseCode, 550);
     t.regex(err.message, /From header must be equal to/);
+
+    // (stored once: as the refusal the client got, not also as fatal, and
+    //  once in the hour for the sender, whoever they wrote to)
+    const again = await t.throwsAsync(
+      transporter.sendMail({
+        envelope: {
+          from: `${noReplyAlias.name}@${domain.name}`,
+          to: 'other@test2.com'
+        },
+        raw: `
+To: other@test2.com
+From: test@test.com
+Subject: test
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+Test`.trim()
+      })
+    );
+    t.is(again.responseCode, 550);
+    const query = {
+      message: new RegExp(
+        `From header must be equal to .*${noReplyAlias.name}@${domain.name}`
+      )
+    };
+    await pWaitFor(async () => (await Logs.countDocuments(query)) > 0, {
+      timeout: ms('10s')
+    });
+    await delay(ms('1s'));
+    const logs = await Logs.find({ ...query }).lean();
+    t.is(logs.length, 1);
+    t.is(logs[0].meta.level, 'error');
+    t.is(logs[0].err.responseCode, 550);
 
     // a second From field with the alias does not get the first one through
     const err2 = await t.throwsAsync(

@@ -1274,9 +1274,10 @@ test.serial(
     t.is(await box.count('INBOX'), 0);
     t.is(await box.count('Spam'), 2);
 
-    // (each deferral is stored in the logs, as spam, for the domain's admins
+    // (a deferral is stored in the logs, as spam, for the domain's admins
     //  and Admin > Spam to see, see `parseLog` in `app/models/logs.js`;
-    //  without its score)
+    //  without its score; once an hour for the domain, not once for each
+    //  message, see `getQueryHash`)
     let logs;
     await pWaitFor(
       async () => {
@@ -1286,10 +1287,18 @@ test.serial(
             $in: [box.address, forwarded]
           }
         }).lean();
-        return logs.length === 2;
+        return logs.length > 0;
       },
       { timeout: ms('30s'), interval: 250 }
     );
+    await delay(ms('1s'));
+    logs = await Logs.find({
+      'err.message': /detected as spam by Spam Scanner/,
+      'meta.session.envelope.rcptTo.address': {
+        $in: [box.address, forwarded]
+      }
+    }).lean();
+    t.is(logs.length, 1);
     for (const log of logs) {
       t.is(log.bounce_category, 'spam');
       t.is(log.err.responseCode, 421);

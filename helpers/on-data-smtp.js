@@ -530,7 +530,11 @@ async function onDataSMTP(session, date, headers, body) {
       await email.save();
     }
   } catch (err) {
-    logger.fatal(err, { session, resolver: this.resolver });
+    // (one it throws on is logged once, by `refineAndLogError`, as the
+    //  refusal the client gets: logged here too, it was stored twice; but a
+    //  code bug flagged already, which that does not log, is logged here)
+    if (err.emailAlreadyExists || err.isCodeBug === true)
+      logger.fatal(err, { session, resolver: this.resolver });
     if (!err.emailAlreadyExists) throw err;
   } finally {
     // recipients of a message that was not queued do not count

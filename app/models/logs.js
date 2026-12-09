@@ -861,7 +861,18 @@ function getQueryHash(log) {
     // NOTE: we need to use envelope to make it unique across domains
     //       (otherwise two domains won't see individual logs for denylisting)
     //
+    // (a message an authenticated sender submitted is the sender's: one log
+    //  an hour for what happened to their messages, not one for each domain
+    //  they wrote to, e.g. a client sending the same refused message to one
+    //  recipient after another)
+    //
     if (
+      isSANB(log?.meta?.session?.user?.id) &&
+      Array.isArray(log?.meta?.session?.envelope?.rcptTo) &&
+      log.meta.session.envelope.rcptTo.length > 0
+    ) {
+      set.add(`user:${log.meta.session.user.id}`);
+    } else if (
       log?.meta?.session?.envelope?.rcptTo &&
       Array.isArray(log.meta.session.envelope.rcptTo) &&
       log.meta.session.envelope.rcptTo.length > 0
@@ -907,13 +918,8 @@ function getQueryHash(log) {
 
     if (isSANB(log?.err?.address)) set.add(log.err.address);
 
-    if (typeof log?.err?.responseCode === 'number') {
+    if (typeof log?.err?.responseCode === 'number')
       set.add(log.err.responseCode);
-      // (each message refused or deferred has its log, not only the first
-      //  of the hour to its domains; its retries in the hour share it)
-      if (isSANB(log?.meta?.session?.fingerprint))
-        set.add(log.meta.session.fingerprint);
-    }
 
     // if it was not an HTTP request then include date query
     // (we don't want the server itself to pollute the db on its own)
