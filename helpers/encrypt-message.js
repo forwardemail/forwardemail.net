@@ -47,37 +47,29 @@ async function encryptMessage(pubKeyArmored, raw, isArmored = true) {
 
   if (!Buffer.isBuffer(raw)) throw new TypeError('Raw must be a Buffer');
 
-  const lastBytes = [];
   let headerEnd = raw.length;
   let headerLength = 0;
 
   // split the message into header and body
+  // (the bytes before `i` are read from `raw` itself, see
+  // `helpers/is-message-encrypted.js`)
   for (let i = 0, len = raw.length; i < len; i++) {
-    lastBytes.unshift(raw[i]);
-    if (lastBytes.length > 10) {
-      lastBytes.length = 4;
-    }
-
-    if (lastBytes.length < 2) {
-      continue;
-    }
-
     let pos = 0;
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 

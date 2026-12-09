@@ -869,13 +869,15 @@ davRouter.all('/:user/addressbooks/:addressbook', async (ctx) => {
       ];
 
       // If depth is 1, include contacts
+      // (only the fields listed below, not the vCard of every contact)
       if (depth === '1') {
         const allContacts = await Contacts.find(
           ctx.instance,
           ctx.state.session,
           {
             address_book: addressBook._id
-          }
+          },
+          { contact_id: true, uid: true, etag: true, deleted_at: true }
         );
 
         // Filter out soft-deleted contacts and deduplicate by UID.

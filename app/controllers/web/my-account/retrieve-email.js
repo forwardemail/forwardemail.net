@@ -39,7 +39,7 @@ async function retrieveEmail(ctx, next) {
     });
   } else {
     // user must be domain admin or alias owner of the email
-    const [domains, aliases, goodDomains] = await Promise.all([
+    const [domains, aliases, aliasDomains] = await Promise.all([
       Domains.distinct('_id', {
         has_smtp: true,
         // is_smtp_suspended: false,
@@ -53,11 +53,20 @@ async function retrieveEmail(ctx, next) {
       Aliases.distinct('_id', {
         user: ctx.state.user._id
       }),
-      Domains.distinct('_id', {
-        has_smtp: true
-        // is_smtp_suspended: false
+      Aliases.distinct('domain', {
+        user: ctx.state.user._id
       })
     ]);
+
+    // (only the domains of the user's aliases, not every domain with SMTP)
+    const goodDomains =
+      aliasDomains.length === 0
+        ? []
+        : await Domains.distinct('_id', {
+            _id: { $in: aliasDomains },
+            has_smtp: true
+            // is_smtp_suspended: false
+          });
 
     // Try to find by ID first, then by messageId
     ctx.state.email = await Emails.findOne({

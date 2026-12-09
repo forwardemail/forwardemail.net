@@ -21,7 +21,8 @@ const path = require('node:path');
 const tls = require('node:tls');
 const { Buffer } = require('node:buffer');
 const { Readable, pipeline } = require('node:stream');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
+const process = require('node:process');
 const { promisify } = require('node:util');
 
 const test = require('ava');
@@ -558,4 +559,95 @@ test('a name with a NUL byte is not looked up', async (t) => {
     address: '127.0.0.1',
     family: 4
   });
+});
+
+test('a bracketed IPv6 host is checked against IP addresses, not DNS names', (t) => {
+  // (CVE-2026-143943: a certificate naming "[::1]" as a DNS name)
+  const named = new crypto.X509Certificate(
+    issue('bracketed', 'DNS:[::1]').cert
+  ).toLegacyObject();
+  const err = tls.checkServerIdentity('[::1]', named);
+  t.truthy(err);
+  t.is(err.code, 'ERR_TLS_CERT_ALTNAME_INVALID');
+
+  // (a certificate for the address itself still matches, bracketed or not)
+  const address = new crypto.X509Certificate(
+    issue('address', 'IP:::1').cert
+  ).toLegacyObject();
+  t.is(tls.checkServerIdentity('[::1]', address), undefined);
+  t.is(tls.checkServerIdentity('::1', address), undefined);
+});
+
+test('a key with legacy encryption headers and no passphrase does not block on stdin', async (t) => {
+  // (CVE-2026-143948: OpenSSL asks for a passphrase on stdin, here a pipe
+  //  left open, and the event loop waits for it)
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
+    modulusLength: 2048
+  });
+  const lines = publicKey.export({ type: 'spki', format: 'pem' }).split('\n');
+  const headers = [
+    'Proc-Type: 4,ENCRYPTED',
+    'DEK-Info: AES-128-CBC,FE2563AC1EDABC8BFC358F6A3CC0EC35',
+    ''
+  ];
+  const forged = [lines[0], ...headers, ...lines.slice(1)].join('\n');
+  const encrypted = privateKey.export({
+    type: 'pkcs1',
+    format: 'pem',
+    cipher: 'aes-128-cbc',
+    passphrase: 'secret'
+  });
+  fs.writeFileSync(path.join(dir, 'forged.pem'), forged);
+  fs.writeFileSync(path.join(dir, 'encrypted.pem'), encrypted);
+
+  const script = `
+    require('#config/env');
+    const crypto = require('node:crypto');
+    const fs = require('node:fs');
+    const forged = fs.readFileSync(${JSON.stringify(
+      path.join(dir, 'forged.pem')
+    )});
+    const encrypted = fs.readFileSync(${JSON.stringify(
+      path.join(dir, 'encrypted.pem')
+    )}, 'utf8');
+    const codes = [];
+    for (const fn of [
+      () => crypto.createPublicKey(forged),
+      () => crypto.createPublicKey({ key: forged.toString(), format: 'pem' }),
+      () => crypto.verify('sha256', Buffer.from('x'), forged, Buffer.alloc(256)),
+      () => crypto.createVerify('sha256').update('x').verify(forged, Buffer.alloc(256)),
+      () => crypto.publicEncrypt(forged, Buffer.from('x')),
+      () => crypto.createPrivateKey(encrypted)
+    ])
+      try {
+        fn();
+        codes.push('returned');
+      } catch (err) {
+        codes.push(err.code);
+      }
+    // (with its passphrase the key is read as before)
+    const key = crypto.createPrivateKey({ key: encrypted, passphrase: 'secret' });
+    codes.push(key.asymmetricKeyType);
+    process.stdout.write(JSON.stringify(codes));
+  `;
+  const child = spawn(process.execPath, ['-e', script], {
+    cwd: path.join(__dirname, '..', '..'),
+    stdio: ['pipe', 'pipe', 'ignore']
+  });
+  let output = '';
+  child.stdout.on('data', (chunk) => {
+    output += chunk;
+  });
+  const exited = await Promise.race([
+    new Promise((resolve) => {
+      child.once('exit', () => resolve(true));
+    }),
+    wait(10_000).then(() => false)
+  ]);
+  child.kill();
+  t.true(exited, 'the process waited for a passphrase on stdin');
+  t.deepEqual(JSON.parse(output), [
+    ...Array.from({ length: 6 }, () => 'ERR_MISSING_PASSPHRASE'),
+    'rsa'
+  ]);
 });

@@ -69,6 +69,9 @@ const {
 const PUSH_COALESCE_MS = ms('30s');
 const PUSH_CONCURRENCY = 5;
 
+// Redis client => Tangerine resolver (see `sendPushNotification`)
+const resolvers = new WeakMap();
+
 //
 // Events that justify interrupting the user.
 //
@@ -269,6 +272,10 @@ function createPermanentPushError(message, cause) {
 let _apnsProvider = null;
 let _apnsProviderConfig = null;
 
+// Cached FCM auth client (see `deliverFcm`)
+let _fcmAuth = null;
+let _fcmAuthConfig = null;
+
 /**
  * Get or create a cached APNs provider instance.
  * Recreated if configuration changes.
@@ -330,13 +337,6 @@ async function sendPushNotification(
   // Sanitize event name: only allow known safe characters
   if (typeof event !== 'string' || !/^[a-zA-Z]{1,64}$/.test(event)) return;
 
-  // Ensure a Tangerine resolver is available for safeFetch DNS pinning.
-  // Most callers (sendNotification) do not pass one, so we lazily create
-  // a resolver backed by the same Redis client used for idempotency.
-  if (!resolver) {
-    resolver = createTangerine(client, logger);
-  }
-
   try {
     // Claim this logical event atomically so a duplicate producer invocation
     // cannot fan the same notification out to all active alias tokens twice.
@@ -360,6 +360,17 @@ async function sendPushNotification(
     // Find all active tokens for this alias
     const tokens = await PushTokens.findActiveForAlias(aliasId);
     if (!tokens || tokens.length === 0) return;
+
+    // Ensure a Tangerine resolver is available for safeFetch DNS pinning.
+    // Most callers (sendNotification) do not pass one, so one is created
+    // per Redis client and reused (creating one takes about a millisecond).
+    if (!resolver) {
+      resolver = resolvers.get(client);
+      if (!resolver) {
+        resolver = createTangerine(client, logger);
+        resolvers.set(client, resolver);
+      }
+    }
 
     // Build the notification payload with the authoritative alias scope. This
     // guarantees every active token selected above receives the same alias ID
@@ -828,12 +839,21 @@ async function deliverFcm(
     throw new Error('Invalid FCM project ID format');
   }
 
-  const auth = new GoogleAuthClass({
-    keyFile: serviceAccountPath,
-    scopes: ['https://www.googleapis.com/auth/firebase.messaging']
-  });
+  // (reused, as it keeps its access token until that expires; a new one per
+  // push read the key file and asked Google for a new token every time)
+  if (
+    !_fcmAuth ||
+    _fcmAuthConfig !== serviceAccountPath ||
+    !(_fcmAuth instanceof GoogleAuthClass)
+  ) {
+    _fcmAuth = new GoogleAuthClass({
+      keyFile: serviceAccountPath,
+      scopes: ['https://www.googleapis.com/auth/firebase.messaging']
+    });
+    _fcmAuthConfig = serviceAccountPath;
+  }
 
-  const accessToken = await auth.getAccessToken();
+  const accessToken = await _fcmAuth.getAccessToken();
 
   //
   // A `notification` block is what makes Android's FCM SDK draw the

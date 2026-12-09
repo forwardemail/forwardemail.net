@@ -26,7 +26,8 @@ const setupMongoose = require('#helpers/setup-mongoose');
 const {
   capWorkerHeap,
   createJobGate,
-  trackExitCodes
+  trackExitCodes,
+  trackWorkerErrors
 } = require('#helpers/bree-job-gate');
 const {
   catchUp,
@@ -133,6 +134,9 @@ const gate = createJobGate(bree, {
 // "worker deleted", so it cannot be read from there)
 const exitCodes = trackExitCodes(bree);
 
+// why each job's last run failed (its error, and the last error it logged)
+const getWorkerError = trackWorkerErrors(bree);
+
 // jobs a stop (a deploy or restart) cut short, which catch-up runs again
 const wasStopped = trackStopped(bree);
 
@@ -181,67 +185,67 @@ bree.on('worker created', async (name) => {
 
 bree.on('worker deleted', async (name) => {
   const startTime = jobStartTimes.get(name);
+  jobStartTimes.delete(name);
   const endTime = Date.now();
-  const duration = startTime ? endTime - startTime : null;
   const jobConfig = getJobConfig(name);
 
-  // Get worker to check for errors
   const exitCode = exitCodes.has(name) ? exitCodes.get(name) : 0;
   exitCodes.delete(name);
-  const hasError = Number.isFinite(exitCode) && exitCode !== 0;
+  const failure = getWorkerError(name);
+  // (a run that a stop or the memory guard cut short is neither complete
+  // nor failed)
   const stoppedEarly = wasStopped(name);
+  const stoppedForMemory = gate.stoppedForMemory.delete(name);
 
-  if (hasError) {
-    logger.error('job:error', {
+  const job = {
+    name,
+    breeInstance: 'bree',
+    startedAt: startTime ? new Date(startTime).toISOString() : null,
+    finishedAt: new Date(endTime).toISOString(),
+    duration: startTime ? endTime - startTime : null,
+    exitCode,
+    interval: jobConfig.everyMs ?? jobConfig.interval,
+    offset: jobConfig.offsetMs,
+    cron: jobConfig.cron,
+    timeout: jobConfig.timeout
+  };
+
+  if (stoppedEarly || stoppedForMemory) {
+    logger.info('job:cancelled', {
       ignore_hook: false,
       job: {
-        name,
-        breeInstance: 'bree',
-        startedAt: startTime ? new Date(startTime).toISOString() : null,
-        finishedAt: new Date(endTime).toISOString(),
-        duration,
-        exitCode,
-        interval: jobConfig.everyMs ?? jobConfig.interval,
-        offset: jobConfig.offsetMs,
-        cron: jobConfig.cron,
-        timeout: jobConfig.timeout
-      },
+        ...job,
+        reason: stoppedForMemory ? 'host low on memory' : 'bree stopped'
+      }
+    });
+  } else if (Number.isFinite(exitCode) && exitCode !== 0) {
+    logger.error('job:error', {
+      ignore_hook: false,
+      job,
       err: {
-        message: `Job exited with code ${exitCode}`,
-        code: exitCode
+        name: failure.name,
+        message: failure.message || `Job exited with code ${exitCode}`,
+        code: exitCode,
+        ...(failure.code ? { errorCode: failure.code } : {}),
+        stack: failure.stack,
+        // the last error the job logged before it exited
+        output: failure.output
       }
     });
   } else {
-    // (a run a stop cut short ends the same way, but is not complete)
-    if (!stoppedEarly)
-      recordCompletion(client, name).catch((err) =>
-        logger.error(err, { job: { name } })
-      );
-    logger.info('job:complete', {
-      ignore_hook: false,
-      job: {
-        name,
-        breeInstance: 'bree',
-        startedAt: startTime ? new Date(startTime).toISOString() : null,
-        finishedAt: new Date(endTime).toISOString(),
-        duration,
-        exitCode,
-        stoppedEarly,
-        interval: jobConfig.everyMs ?? jobConfig.interval,
-        offset: jobConfig.offsetMs,
-        cron: jobConfig.cron,
-        timeout: jobConfig.timeout
-      }
-    });
+    recordCompletion(client, name).catch((err) =>
+      logger.error(err, { job: { name } })
+    );
+    logger.info('job:complete', { ignore_hook: false, job });
   }
-
-  jobStartTimes.delete(name);
 });
 
 const graceful = new Graceful({
   brees: [bree],
   mongooses: [mongoose],
   redisClients: [client],
+  // time for running jobs to end after "cancel" (under pm2's kill_timeout)
+  timeoutMs: 25000,
   logger
 });
 graceful.listen();

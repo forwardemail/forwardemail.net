@@ -490,7 +490,20 @@ function trackedQueue(queue) {
     },
     shift() {
       const info = queue.shift();
-      if (task(info)) queued.delete(task(info));
+      if (task(info)) {
+        queued.delete(task(info));
+        // (a scan that waited for a worker does not ask the language model
+        //  once it is paused, see `LLM_BACKOFF`, nor log-only, where its
+        //  verdict decides nothing: each scan queued behind one the model
+        //  held up would otherwise wait for it in turn, its whole time
+        //  limit, past their own; a task goes to its worker as it is now)
+        if (
+          info.task.llm &&
+          (config.spamScanner.llm.logOnly || isLlmPaused({ check: false }))
+        )
+          info.task.options = { ...info.task.options, llm: false };
+      }
+
       return info;
     }
   };
@@ -2187,7 +2200,8 @@ async function scan(raw, options = {}) {
     // (waiting in turn with other senders', see `fairQueue`)
     if (owner) ownerOfTask.set(task, owner);
     // (the language model is not asked while it cannot be reached, see
-    //  `LLM_BACKOFF`: the worker's scanner with it scans without it)
+    //  `LLM_BACKOFF`: the worker's scanner with it scans without it; decided
+    //  again for a scan that waits for a worker, see `trackedQueue`)
     if (task.llm && isLlmPaused())
       task.options = { ...task.options, llm: false };
 

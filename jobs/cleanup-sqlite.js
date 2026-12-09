@@ -234,7 +234,11 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
               }
 
               // Check if alias still exists - if NOT, this is what we want to clean up
-              const alias = await Aliases.findOne({ id });
+              // (only the fields read below: this runs for every mailbox on
+              // the server, every hour)
+              const alias = await Aliases.findOne({ id }).select(
+                '_id domain name has_imap storage_location'
+              );
 
               if (!alias) {
                 // ALIAS DOESN'T EXIST - This is what we want to delete!
@@ -315,7 +319,10 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
               // ALIAS EXISTS - Check if domain exists
               batchProcessedAliases++;
 
-              const domain = await Domains.findOne({ _id: alias.domain });
+              // (only whether it exists matters here, not the whole domain)
+              const domain = await Domains.findOne({ _id: alias.domain })
+                .select('_id')
+                .lean();
               if (!domain) {
                 // DOMAIN DOESN'T EXIST - This is also what we want to clean up!
                 logger.warn(
@@ -620,7 +627,11 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
             }
 
             // Get the updated alias
-            const alias = await Aliases.findOne({ id });
+            // (only the fields the checks below read: this runs for every
+            // mailbox on the server, and few of them are due a notification)
+            let alias = await Aliases.findOne({ id }).select(
+              'has_imap is_enabled storage_used max_quota domain storage_thresholds_sent_at'
+            );
 
             if (!alias) {
               logger.debug('alias no longer exists', { id });
@@ -672,6 +683,13 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
                 alias.storage_thresholds_sent_at[threshold.toString()]
               ).getTime() >= dayjs().subtract(1, 'week').toDate().getTime()
             ) {
+              return;
+            }
+
+            // the whole alias from here on (it is saved below)
+            alias = await Aliases.findOne({ id });
+
+            if (!alias) {
               return;
             }
 

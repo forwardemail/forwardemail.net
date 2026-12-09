@@ -91,6 +91,11 @@ async function syncMemberships() {
           }
         });
       } catch (err) {
+        // the user was synced (e.g. signed in) after this map was fetched,
+        // so their memberships are newer than it: skip them, rather than
+        // fetch every team again and start over for every user
+        if (err.message === 'Mapping outdated') return;
+
         if (shouldRetry(err)) throw err; // short circuit so job will retry
 
         err.isCodeBug = true;

@@ -591,9 +591,21 @@ async function onConnect(session, fn) {
         allowlistCheckLabels.push('remoteAddress');
       }
 
+      //
+      // The address is not looked up in reverse DNS again once the lookup
+      // above has its answer: a confirmed hostname (and its root) is checked
+      // here itself, and an address without one has no hostname to check
+      // (without a resolver `isAllowlisted` checks the address alone). A
+      // lookup that failed for another reason is still made again.
+      //
+      const resolver =
+        session.resolvedClientHostname || session.hasNoConfirmedReverseHostname
+          ? undefined
+          : this.resolver;
+
       // Run all checks in parallel
       const allowlistChecks = allowlistCheckValues.map((value) =>
-        isAllowlisted(value, this.client, this.resolver).catch(() => false)
+        isAllowlisted(value, this.client, resolver).catch(() => false)
       );
 
       const results = await Promise.all(allowlistChecks);

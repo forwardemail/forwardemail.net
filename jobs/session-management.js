@@ -93,13 +93,19 @@ graceful.listen();
             //
             if (!json?.passport?.user) return; // return early if user is not logged in
             const user = await Users.findOne({ id: json.passport.user })
-              .select('_id')
+              .select('_id sessions')
               .lean()
               .exec();
             if (!user) {
               await client.del(key);
               return;
             }
+
+            // (already stored, as nearly every session is: the update would
+            // only write the user's `updated_at` again, for every session
+            // every hour)
+            if (Array.isArray(user.sessions) && user.sessions.includes(id))
+              return;
 
             await Users.findByIdAndUpdate(user._id, {
               $addToSet: {

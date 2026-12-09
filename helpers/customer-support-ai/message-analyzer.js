@@ -52,12 +52,13 @@ class MessageAnalyzer {
     // Try nodemailer.text (parsed by forward-email-client)
     if (message.nodemailer?.text) return message.nodemailer.text;
     if (message.nodemailer?.html) {
-      return message.nodemailer.html.replace(/<[^>]*>/g, ' ').trim();
+      // `[^<>]` keeps this linear on input with many unclosed `<`
+      return message.nodemailer.html.replace(/<[^<>]*>/g, ' ').trim();
     }
 
     // Fallback to root level properties
     if (message.text) return message.text;
-    if (message.html) return message.html.replace(/<[^>]*>/g, ' ').trim();
+    if (message.html) return message.html.replace(/<[^<>]*>/g, ' ').trim();
     if (message.body) return message.body;
     return '';
   }

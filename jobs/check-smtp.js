@@ -127,6 +127,12 @@ async function mapper(id) {
     domain.locale = locale;
     domain.resolver = resolver;
 
+    //
+    // (without purging Cloudflare's cache of the domain's records first: that
+    //  is four requests to Cloudflare and a one second wait for each domain,
+    //  every run, and is for when a user verifies or sends; the lookups are
+    //  still not answered from our own DNS cache)
+    //
     const {
       ns,
       dkim,
@@ -138,7 +144,7 @@ async function mapper(id) {
       autodiscover,
       hasLegitimateHosting,
       errors
-    } = await Domains.verifySMTP(domain, resolver);
+    } = await Domains.verifySMTP(domain, resolver, false);
 
     // skip verification since this is separate from domain forwarding setup
     domain.skip_verification = true;
@@ -173,7 +179,9 @@ async function mapper(id) {
 
     // only email the user if there were emails in the past 30+ days
     // (otherwise we spam users that may no longer use outbound smtp)
-    const count = await Emails.countDocuments({
+    // (whether there is one: counting them read every email of the domain's
+    //  past month from the index, for each domain, every run)
+    const hasEmails = await Emails.exists({
       domain: domain._id,
       created_at: {
         $gte: dayjs().subtract(1, 'month').toDate()
@@ -184,7 +192,7 @@ async function mapper(id) {
 
     if (domain.has_smtp && !isVerified) {
       domain.smtp_verified_at = undefined;
-      if (count > 0 && !_.isDate(domain.missing_smtp_sent_at)) {
+      if (hasEmails && !_.isDate(domain.missing_smtp_sent_at)) {
         // if the domain has_smtp and it is not verified
         // and it hasn't been sent error notification
         // then send the notification and mark it as being sent
@@ -216,7 +224,7 @@ async function mapper(id) {
       }
     } else if (!domain.has_smtp && isVerified) {
       domain.missing_smtp_sent_at = undefined;
-      if (count > 0) {
+      if (hasEmails) {
         //
         // the domain waits for approval: support and its admins are told
         // once, as when it is verified or sends (sends and "Verify" also

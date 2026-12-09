@@ -9,7 +9,9 @@ require('#helpers/polyfill-towellformed');
 require('#config/env');
 
 const os = require('node:os');
+const process = require('node:process');
 const { Buffer } = require('node:buffer');
+const { setTimeout: delay } = require('node:timers/promises');
 
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/mongoose');
@@ -127,7 +129,12 @@ graceful.listen();
 (async () => {
   await setupMongoose(logger);
   await checkTTI();
-})();
+})().catch(async (err) => {
+  // (otherwise the worker keeps running without ever checking, and bree does
+  // not start it again, until smtp-bree restarts)
+  await Promise.race([logger.error(err), delay(10_000)]);
+  process.exit(1);
+});
 
 async function checkTTI() {
   try {

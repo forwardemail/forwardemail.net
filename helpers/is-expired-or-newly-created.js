@@ -62,10 +62,17 @@ const PAST_EVENTS = new Map([
   ['reinstantiation', 'reregistered']
 ]);
 
+// (how long one request may take, with its redirects and its answer read:
+//  mail waits for the lookup, and fetch itself waits 5 minutes for a server)
+const FETCH_TIMEOUT_MS = ms('30s');
+
 async function wrappedFetch(url, options, past) {
   try {
     // (redirects and every target are checked to be public)
-    const res = await rdapFetch(url, options);
+    const res = await rdapFetch(url, {
+      ...options,
+      signal: options?.signal || AbortSignal.timeout(FETCH_TIMEOUT_MS)
+    });
     // (not a WHOIS web page, which the package reads for some extensions)
     if (past && res.ok && !/html/i.test(res.headers.get('content-type'))) {
       try {

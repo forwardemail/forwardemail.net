@@ -57,14 +57,21 @@ block body
                   | -
                   = " "
                   = dayjs(error.created_at).format("YYYY-MM-DD HH:mm:ss")
-                  if error.err && error.err.message
+                  //- (bree logs a run's error in `meta.err`)
+                  - const jobErr = error.err || (error.meta && error.meta.err);
+                  if jobErr && jobErr.message
                     br
                     small.text-danger
-                      - const errMsg = error.err.message;
+                      - const errMsg = jobErr.message;
                       - const truncatedMsg = errMsg.length > 100 ? errMsg.substring(0, 100) : errMsg;
                       = truncatedMsg
                       if errMsg.length > 100
                         | ...
+                  if jobErr && (jobErr.stack || jobErr.output)
+                    details
+                      summary= t("Stack Trace")
+                      pre.bg-dark.text-light.p-2.mt-2.small
+                        code= jobErr.stack || jobErr.output
 
         //- Filter Form
         form.ajax-form.table-ajax-form.card.mb-3(
@@ -180,9 +187,12 @@ block body
                             = "0"
                         td.text-center
                           - const successClass = job.successRate >= 90 ? "text-success" : job.successRate >= 70 ? "text-warning" : "text-danger";
-                          span(class=successClass)
-                            = job.successRate.toFixed(1)
-                            | %
+                          if typeof job.successRate === "number"
+                            span(class=successClass)
+                              = job.successRate.toFixed(1)
+                              | %
+                          else
+                            = "-"
                         td.text-center
                           if job.avgDuration
                             = (job.avgDuration / 1000).toFixed(2)

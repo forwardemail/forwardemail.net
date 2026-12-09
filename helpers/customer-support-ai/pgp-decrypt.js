@@ -180,14 +180,15 @@ async function decryptWithGPGAgent(messageContent) {
 
     // Write message to temp file and decrypt
     // GPG agent will handle key selection and passphrase prompting
-    const { stdout, stderr } = await execAsync(
-      'gpg --decrypt --batch --quiet 2>/dev/null',
-      {
-        input: messageContent,
-        maxBuffer: 10 * 1024 * 1024, // 10MB
-        timeout: 30000 // 30 seconds
-      }
-    );
+    // `exec` has no `input` option, so the message is written to stdin
+    // (otherwise gpg waits on an open stdin until the timeout kills it)
+    const gpg = execAsync('gpg --decrypt --batch --quiet 2>/dev/null', {
+      maxBuffer: 10 * 1024 * 1024, // 10MB
+      timeout: 30000 // 30 seconds
+    });
+    gpg.child.stdin.on('error', () => {});
+    gpg.child.stdin.end(messageContent);
+    const { stdout, stderr } = await gpg;
 
     if (stderr && stderr.includes('decryption failed')) {
       logger.debug('GPG decryption failed', { stderr });

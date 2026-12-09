@@ -197,6 +197,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -224,6 +227,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -253,6 +259,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -285,6 +294,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {

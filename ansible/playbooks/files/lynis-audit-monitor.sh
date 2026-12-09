@@ -22,7 +22,9 @@ LYNIS_REPORT="/var/log/lynis-report.dat"
 # (in /run, which only root can write: a file a local user made in /var/lock,
 #  dated ahead, would hold back every alert)
 LOCK_DIR="/run"
-LOCK_DURATION=86400  # 24 hours (daily reports)
+# 23 hours: the daily timer starts at about the same time each day, so a full
+# 24 hours would skip every other day's audit
+LOCK_DURATION=82800
 CONFIG_DIR="/etc/security-monitor"
 
 # Ensure directories exist
@@ -104,8 +106,9 @@ install_lynis() {
 run_lynis_audit() {
     log_message "Running Lynis system audit..."
 
-    # Run Lynis audit (non-interactive)
-    lynis audit system --quick --quiet --log-file "$LYNIS_LOG" --report-file "$LYNIS_REPORT" || true
+    # Run Lynis audit (non-interactive, at low CPU and disk priority so it
+    # does not slow mail on busy servers)
+    nice -n 19 ionice -c 3 lynis audit system --quick --quiet --log-file "$LYNIS_LOG" --report-file "$LYNIS_REPORT" || true
 
     if [ ! -f "$LYNIS_REPORT" ]; then
         log_message "ERROR: Lynis report not generated"

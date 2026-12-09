@@ -808,8 +808,8 @@ function stubFindOne(Aliases, fake) {
     }
 
     if (update && update.$set) {
-      const wantToken = filter['aps.device_token'];
-      const wantKey = filter['aps.key'];
+      const { device_token: wantToken, key: wantKey } =
+        filter.aps?.$elemMatch || {};
       const idx = fake.aps.findIndex(
         (entry) => entry.device_token === wantToken && entry.key === wantKey
       );

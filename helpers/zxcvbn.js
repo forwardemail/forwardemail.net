@@ -42,4 +42,19 @@ const options = {
 
 zxcvbnOptions.setOptions(options);
 
-module.exports = zxcvbn;
+//
+// Only the first 64 characters of a password are rated.  It is rated on the
+// main thread, in time that grows faster than its length (seconds for 64
+// characters of l33t spellings, 22 for 128 and 42 for 256, with nothing
+// else answered meanwhile), and `zxcvbn` reads all of it (the `maxLength`
+// option only applies to `zxcvbnAsync`): one sign-up with a password as
+// long as a request may be would keep the process busy for hours.  A
+// password that is weak or strong after 64 characters stays so.
+//
+const MAX_LENGTH = 64;
+
+module.exports = (password, userInputs) =>
+  zxcvbn(
+    typeof password === 'string' ? password.slice(0, MAX_LENGTH) : password,
+    userInputs
+  );

@@ -979,10 +979,17 @@ async function sendEmails() {
 
   // Shared helper to run a stream's query
   // (no emails when it fails or times out, so the other stream is still sent)
+  // (only what is needed before the lock: `processEmail` reads the whole
+  //  email again as it locks it, so each message and its errors were read
+  //  here for nothing, up to `limit` of them for each query, every cycle)
   async function fetchEmails(query, label) {
     try {
       return await hardTimeout(
-        query.lean().limit(limit).exec(),
+        query
+          .select('_id user domain envelope headers')
+          .lean()
+          .limit(limit)
+          .exec(),
         QUERY_TIMEOUT_MS,
         `${label} email query`
       );

@@ -20,6 +20,13 @@ const REGEX_DENYLIST = new RE2(/denylist|deny\s+list/im);
 const REGEX_BLACKLIST = new RE2(/blacklist|black\s+list/im);
 const REGEX_BLOCKLIST = new RE2(/blocklist|block\s+list/im);
 
+//
+// most of a reply that is read to classify it: the bounce rules backtrack,
+// and a mail server can reply with up to 1 MB of its choosing (seconds to
+// minutes for each call here), while a real reply is a few hundred characters
+//
+const MAX_RESPONSE_LENGTH = 2048;
+
 // TODO: add these to bounces.txt
 // <https://github.com/zone-eu/zone-mta/issues/435>
 // <https://postmaster-earthlink.vadesecure.com/inbound_error_codes/>
@@ -46,12 +53,13 @@ function getBounceInfo(err) {
   // }
 
   // set bounce info on the error object (useful for debugging)
-  const response =
+  const response = (
     typeof err.response === 'string'
       ? err.response
       : typeof err.message === 'string'
       ? err.message
-      : '';
+      : ''
+  ).slice(0, MAX_RESPONSE_LENGTH);
   const lc = response.toLowerCase();
   const bounceInfo = zoneMTABounces.check(response);
   if (typeof bounceInfo.category !== 'string') bounceInfo.category = 'other';
@@ -113,14 +121,21 @@ function getBounceInfo(err) {
     bounceInfo.category = 'blocklist';
   } else if (response.includes('Connection dropped due to SocketError')) {
     // modify message to include URL for debugging
-    err.message +=
-      ' ; Resolve this issue by visiting https://learn.microsoft.com/en-us/exchange/troubleshoot/email-delivery/send-receive-emails-socketerror#cause ;';
+    // (once: this runs for every `getErrorCode` call on the same error)
+    if (!err.message?.includes('send-receive-emails-socketerror#cause'))
+      err.message +=
+        ' ; Resolve this issue by visiting https://learn.microsoft.com/en-us/exchange/troubleshoot/email-delivery/send-receive-emails-socketerror#cause ;';
     bounceInfo.action = 'defer';
     bounceInfo.category = 'network';
   } else if (response.includes('Connection dropped due to ConnectionReset')) {
-    // modify message to include URL for debugging
-    err.message +=
-      ' ; Resolve this issue by visiting https://learn.microsoft.com/en-us/exchange/troubleshoot/email-delivery/configure-proofpoint-with-exchange#specify-a-limit-for-the-number-of-messages-per-connection ;';
+    // modify message to include URL for debugging (once, as above)
+    if (
+      !err.message?.includes(
+        'specify-a-limit-for-the-number-of-messages-per-connection'
+      )
+    )
+      err.message +=
+        ' ; Resolve this issue by visiting https://learn.microsoft.com/en-us/exchange/troubleshoot/email-delivery/configure-proofpoint-with-exchange#specify-a-limit-for-the-number-of-messages-per-connection ;';
     bounceInfo.action = 'defer';
     bounceInfo.category = 'network';
     //

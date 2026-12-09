@@ -10,7 +10,7 @@ const MimeNode = require('nodemailer/lib/mime-node');
 const ip = require('ip');
 const isFQDN = require('is-fqdn');
 const isSANB = require('is-string-and-not-blank');
-const { convert } = require('html-to-text');
+const { compile } = require('html-to-text');
 
 const _ = require('#helpers/lodash');
 const config = require('#config');
@@ -49,7 +49,8 @@ function originalRecipient(value) {
 
 const IP_ADDRESS = ip.address();
 
-const HTML_TO_TEXT_OPTIONS = {
+// (compiled once: `convert` compiles its options again on every call)
+const convert = compile({
   wordwrap: false,
   selectors: [
     { selector: 'img', format: 'skip' },
@@ -59,7 +60,7 @@ const HTML_TO_TEXT_OPTIONS = {
       options: { baseUrl: config.urls.web, linkBrackets: false }
     }
   ]
-};
+});
 
 /**
  * Create an RFC 3464-compliant Delivery Status Notification for failed or delayed delivery.
@@ -126,9 +127,10 @@ async function createBounce(email, error, message) {
     : oneLine(getDiagnosticCode(error));
 
   // The response text for human-readable display (convert HTML to text)
-  const responseText = oneLine(
-    convert(error.response || error.message, HTML_TO_TEXT_OPTIONS)
-  ).slice(0, isMinimal ? MAX_MINIMAL_RESPONSE_LENGTH : undefined);
+  const responseText = oneLine(convert(error.response || error.message)).slice(
+    0,
+    isMinimal ? MAX_MINIMAL_RESPONSE_LENGTH : undefined
+  );
 
   //
   // Build formatted dates per RFC 2822 (required by RFC 3464)

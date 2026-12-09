@@ -12,11 +12,15 @@
 //- need their setup, then the newest. (The browser adds the domains
 //- viewed last, see assets/js/core.js.)
 - const acctDefaultId = user[config.userFields.defaultDomain] ? String(user[config.userFields.defaultDomain]) : "";
-- const acctTime = (d) => (d.created_at ? new Date(d.created_at).getTime() : 0);
+//- (each time and rank is worked out once per domain, not twice for each
+//- comparison of the sort: this runs on every page of an account, and an
+//- account with thousands of domains spent a noticeable time in it)
+- const acctTimes = new Map(acctSideDomains.map((d) => [d, d.created_at ? new Date(d.created_at).getTime() : 0]));
+- const acctTime = (d) => acctTimes.get(d);
 //- (a few of the domains that need setup, so that they leave room for the rest)
 - const acctSetupFirst = acctSideDomains.filter((d) => acctDomainStatus(d) === "setup").sort((a, b) => acctTime(b) - acctTime(a)).slice(0, 3);
 - const acctRank = (d) => (d.id === acctDefaultId ? 0 : acctSetupFirst.includes(d) ? 1 : 2);
-- const acctSorted = [...acctSideDomains].sort((a, b) => acctRank(a) - acctRank(b) || acctTime(b) - acctTime(a) || a.name.localeCompare(b.name));
+- const acctSorted = acctSideDomains.map((d) => [acctRank(d), acctTime(d), d]).sort((a, b) => a[0] - b[0] || b[1] - a[1] || a[2].name.localeCompare(b[2].name)).map((entry) => entry[2]);
 - const acctListed = acctSorted.slice(0, 8);
 - if (acctDomain && !acctListed.includes(acctDomain)) acctListed.push(acctDomain);
 - const acctMany = acctSideDomains.length > acctListed.length;

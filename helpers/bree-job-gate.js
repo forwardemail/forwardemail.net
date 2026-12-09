@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const os = require('node:os');
+const util = require('node:util');
 const v8 = require('node:v8');
 
 const ms = require('ms');
@@ -103,6 +104,8 @@ function createJobGate(bree, options = {}) {
     : null;
   // when each running job's worker was created (to find the longest running)
   const startedAt = new Map();
+  // jobs the memory guard stopped (their run was cut short, not failed)
+  const stoppedForMemory = new Set();
   let memoryTimer;
   let lowMemory = false;
 
@@ -242,7 +245,7 @@ function createJobGate(bree, options = {}) {
   // Memory guard: below `pauseBelow` jobs that are not frequent stay queued
   // (and start again once memory is back); below `stopBelow` the one of them
   // that has run the longest is stopped, one per check. A stopped job keeps its
-  // schedule and runs again next time; it is logged as a failed run.
+  // schedule and runs again next time; it is logged as cancelled.
   //
   function checkMemory() {
     let available;
@@ -292,6 +295,7 @@ function createJobGate(bree, options = {}) {
     );
     // (stopped once: it is not chosen again while its thread exits)
     startedAt.delete(oldest);
+    stoppedForMemory.add(oldest);
     worker.terminate().catch((err) => logger?.error?.(err));
   }
 
@@ -336,6 +340,7 @@ function createJobGate(bree, options = {}) {
     active,
     exiting,
     queued,
+    stoppedForMemory,
     maxConcurrent,
     reservedForFrequent,
     checkMemory: memory ? checkMemory : undefined,
@@ -364,6 +369,78 @@ function trackExitCodes(bree) {
       });
   });
   return exitCodes;
+}
+
+// (the most of a failed job's stack and last output that is kept)
+const MAX_FAILURE_LENGTH = 4096;
+
+//
+// Credentials a job or library can print or put in an error message (a
+// connection URL, an Authorization header, `password=...`), since what is
+// recorded here is kept in the logs and emailed to admins
+//
+const CREDENTIALS = [
+  [/(\b[a-z][\w+.-]*:\/\/)[^\s/@:]*:[^\s/@]*@/gi, '$1REDACTED@'],
+  [/\b(bearer|basic)\s+[\w.~+/-]+=*/gi, '$1 REDACTED'],
+  [
+    /\b(pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key)(["']?\s{0,3}[:=]\s{0,3}["']?)[^\s"',;&]+/gi,
+    '$1$2REDACTED'
+  ]
+];
+
+function truncate(value) {
+  if (typeof value !== 'string') return undefined;
+  if (value.length > MAX_FAILURE_LENGTH)
+    value = `${value.slice(0, MAX_FAILURE_LENGTH)}...`;
+  for (const [regex, replacement] of CREDENTIALS)
+    value = value.replace(regex, replacement);
+  return value;
+}
+
+/**
+ * Record why each job worker failed: the error it emitted (an error thrown
+ * before the job caught anything, such as a broken import, or its heap
+ * running out) and the last thing it wrote to stderr, which is the last error
+ * it logged (a job that catches an error logs it and exits with code 1, so
+ * the exit code alone says nothing).
+ *
+ * @param {Object} bree - Bree instance
+ * @returns {Function} Returns (and forgets) `{ name, message, code, stack,
+ *   output }` for a job's last run, empty when it reported nothing
+ */
+function trackWorkerErrors(bree) {
+  const failures = new Map();
+  bree.on('worker created', (name) => {
+    const failure = {};
+    failures.set(name, failure);
+    const worker = bree.workers.get(name);
+    if (!worker) return;
+    worker.once('error', (err) => {
+      failure.error = err;
+    });
+    // (still piped to this process's stderr as well; a log line arrives in
+    // one piece, so the last piece is the last error the job logged)
+    if (worker.stderr)
+      worker.stderr.on('data', (chunk) => {
+        failure.output = chunk;
+      });
+  });
+
+  return (name) => {
+    const failure = failures.get(name);
+    failures.delete(name);
+    if (!failure) return {};
+    const { error, output } = failure;
+    return {
+      name: error?.name,
+      message: truncate(error?.message),
+      code: error?.code,
+      stack: truncate(error?.stack),
+      output: output
+        ? truncate(util.stripVTControlCharacters(String(output)).trim())
+        : undefined
+    };
+  };
 }
 
 /**
@@ -397,6 +474,7 @@ function capWorkerHeap(mb) {
 module.exports = {
   createJobGate,
   trackExitCodes,
+  trackWorkerErrors,
   capWorkerHeap,
   getAvailableMemory,
   FREQUENT_INTERVAL

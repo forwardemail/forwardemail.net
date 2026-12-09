@@ -107,31 +107,38 @@ block body
                                 span.badge.badge-warning= result.meta.job.signal
 
             //- Error Information
-            if result.err
+            //- (bree logs a run's error in `meta.err`)
+            - const jobErr = result.err || (result.meta && result.meta.err);
+            if jobErr
               .card.mb-3.border-danger
                 .card-header.bg-danger.text-white
                   i.fa.fa-exclamation-triangle.mr-2
                   = t("Error Details")
                 .card-body
-                  if result.err.message
+                  if jobErr.message
                     p
                       strong
                         = t("Message")
                         | :
                       |
-                      = result.err.message
-                  if result.err.code
+                      = jobErr.message
+                  if jobErr.code
                     p
                       strong
                         = t("Code")
                         | :
                       |
-                      code= result.err.code
-                  if result.err.stack
-                    details
+                      code= jobErr.code
+                  //- (`output` is the last error the job logged)
+                  if jobErr.stack || jobErr.output
+                    details(open)
                       summary= t("Stack Trace")
-                      pre.bg-dark.text-light.p-3.mt-2
-                        code= result.err.stack
+                      if jobErr.stack
+                        pre.bg-dark.text-light.p-3.mt-2
+                          code= jobErr.stack
+                      if jobErr.output
+                        pre.bg-dark.text-light.p-3.mt-2
+                          code= jobErr.output
 
             //- Full Meta Data
             if result.meta

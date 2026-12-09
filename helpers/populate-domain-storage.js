@@ -4,22 +4,36 @@
  */
 
 const Domains = require('#models/domains');
+const config = require('#config');
 const logger = require('#helpers/logger');
 
 async function populateDomainStorage(d, locale) {
   if (!d._id) throw new TypeError('_id missing');
   if (d.is_global || d.plan === 'free') return d;
   try {
+    //
+    // The domain is read once, with the fields of its members that both
+    // statics use (as `isOverQuota` in app/models/aliases.js does), instead
+    // of once by each of the four calls below (when it is not found they
+    // look it up themselves and throw as before)
+    //
+    const domain = await Domains.findById(d._id)
+      .populate(
+        'members.user',
+        `_id id plan ${config.userFields.isBanned} ${config.userFields.hasVerifiedEmail} ${config.userFields.maxQuotaPerAlias} ${config.userFields.planExpiresAt} ${config.userFields.stripeSubscriptionID} ${config.userFields.paypalSubscriptionID}`
+      )
+      .lean()
+      .exec();
     const [
       storageUsed,
       storageUsedByAliases,
       maxQuotaPerAlias,
       pooledMaxQuota
     ] = await Promise.all([
-      Domains.getStorageUsed(d._id, locale),
-      Domains.getStorageUsed(d._id, locale, true),
-      Domains.getMaxQuota(d._id),
-      Domains.getMaxQuota(d._id, undefined, locale, { pooled: true })
+      Domains.getStorageUsed(d._id, locale, false, { domain }),
+      Domains.getStorageUsed(d._id, locale, true, { domain }),
+      Domains.getMaxQuota(d._id, undefined, undefined, { domain }),
+      Domains.getMaxQuota(d._id, undefined, locale, { pooled: true, domain })
     ]);
     d.storage_used = storageUsed;
     d.storage_used_by_aliases = storageUsedByAliases;

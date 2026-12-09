@@ -6,6 +6,10 @@ Documentation=https://github.com/forwardemail/forwardemail.net
 # At boot and once a day (one alert a day until every disk is encrypted)
 OnBootSec=10min
 OnCalendar=daily
+# (at a time of its own on each host within the hour, not on every server at
+#  midnight together with pm2-logrotate)
+RandomizedDelaySec=1h
+FixedRandomDelay=true
 Persistent=true
 
 [Install]

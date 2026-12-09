@@ -1716,7 +1716,10 @@ async function updateDomainCatchallRegexBooleans(alias) {
       .aggregate([
         {
           $match: {
-            domain: alias.domain
+            // (the domain's ObjectId and not `alias.domain`, which may be
+            //  populated: an aggregation is not cast, so it matched no alias
+            //  then and both booleans were saved as false)
+            domain: domain._id
           }
         },
         {

@@ -24,12 +24,16 @@ const setupMongoose = require('#helpers/setup-mongoose');
 const breeSharedConfig = sharedConfig('BREE');
 
 const client = new Redis(breeSharedConfig.redis, logger);
+// (for `sqlite_auth_reset`, see managesieve-server.js)
+const subscriber = new Redis(breeSharedConfig.redis, logger);
 client.setMaxListeners(0);
+subscriber.setMaxListeners(0);
 
 const wsp = createWebSocketAsPromised();
 
 const managesieve = new ManageSieveServer({
   client,
+  subscriber,
   wsp,
   logger
 });
@@ -37,7 +41,7 @@ const managesieve = new ManageSieveServer({
 const graceful = new Graceful({
   mongooses: [mongoose],
   servers: [managesieve.server],
-  redisClients: [client],
+  redisClients: [client, subscriber],
   logger,
   customHandlers: [
     () => {

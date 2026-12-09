@@ -49,6 +49,7 @@ async function importAliases(ctx) {
   const existingAliases = await Aliases.find({
     domain: ctx.state.domain._id
   })
+    .select('name recipients')
     .lean()
     .exec();
 

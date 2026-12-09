@@ -7,7 +7,6 @@ const os = require('node:os');
 const { callbackify } = require('node:util');
 const { isIP } = require('node:net');
 
-const Axe = require('axe');
 const { boolean } = require('boolean');
 const ip = require('ip');
 const isFQDN = require('is-fqdn');
@@ -48,14 +47,20 @@ function shouldBlockLocalAddresses() {
   );
 }
 
+//
+// (no `logger`, `debug` or `transactionLog`: nothing reads nodemailer's log
+// of a session, and with them every delivery built a silent logger, passed
+// it each line of the session, and copied the message for it)
+//
 const transporterConfig = {
-  debug: config.env !== 'test',
-  transactionLog: config.env !== 'test',
   // mirrors the queue configuration 60s timeout
   connectionTimeout: config.smtpQueueTimeout,
   greetingTimeout: config.smtpQueueTimeout,
   socketTimeout: config.smtpQueueTimeout,
-  dnsTimeout: config.smtpQueueTimeout
+  dnsTimeout: config.smtpQueueTimeout,
+  // (a real reply is a few lines; the default is 1 MB of the server's
+  // choosing, which is kept on the error and read by every check of it)
+  maxResponseSize: 64 * 1024
 };
 
 //
@@ -244,11 +249,21 @@ async function getTransporter(options = {}, err) {
     }
 
     if (!isIP(target)) {
+      // (a lookup that got no answer, e.g. it timed out, is kept, so the
+      // message is retried instead of the target being refused for good)
+      let lookupError;
+      const noAnswer = (err) => {
+        if (isRetryableError.isTemporaryDnsError(err)) lookupError = err;
+        return [];
+      };
+
       const [addresses4, addresses6] = await Promise.all([
-        resolver.resolve4(target).catch(() => []),
-        resolver.resolve6(target).catch(() => [])
+        resolver.resolve4(target).catch(noAnswer),
+        resolver.resolve6(target).catch(noAnswer)
       ]);
       const addresses = [...addresses4, ...addresses6];
+
+      if (addresses.length === 0 && lookupError) throw lookupError;
 
       if (
         addresses.length === 0 ||
@@ -483,7 +498,6 @@ async function getTransporter(options = {}, err) {
     ...transporterConfig,
     secure: false,
     secured: false,
-    logger: new Axe({ silent: true }),
     name: HOSTNAME,
     requireTLS,
     ignoreTLS,

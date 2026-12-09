@@ -136,6 +136,10 @@ const _deferredMaintenanceRunning = new Set();
 // file simultaneously, causing SQLITE_NOTADB / "database disk image is malformed".
 const _dbOpenInflight = new Map();
 
+// Handles whose FTS5 triggers and Mailboxes table an earlier request already
+// checked (see the end of `getDatabase`).
+const _checkedHandles = new WeakSet();
+
 // always ensure `rclone.conf` is an empty file
 // function syncRcloneConfig() {
 //   try {
@@ -1111,7 +1115,31 @@ async function getDatabase(
           ms('1h'),
           'NX'
         );
-        if (claimed)
+        //
+        // A mailbox at FULL that the sqlite-worker has recorded as such
+        // (`has_auto_vacuum_migration`, see `vacuum` in helpers/worker.js)
+        // gives space back on its own and is not queued again.  The `alias`
+        // given here is `{ id, storage_location }` and never carries that
+        // flag, so it is read once the mailbox would be queued, and the
+        // check is cached again.  Otherwise every such mailbox was queued
+        // once a day, and each job holds the one job slot of the
+        // sqlite-worker, which drops the backups requested meanwhile.
+        //
+        if (
+          claimed &&
+          !isAutoVacuumNone &&
+          (await Aliases.exists({
+            _id: session.user.alias_id,
+            has_auto_vacuum_migration: true
+          }))
+        )
+          await instance.client.set(
+            `vacuum_check:${session.user.alias_id}`,
+            true,
+            'PX',
+            ms('30d')
+          );
+        else if (claimed)
           await instance.client.publish(
             `sqlite_vacuum_queue:${config.env}`,
             safeStringify({
@@ -1218,12 +1246,20 @@ async function getDatabase(
     // DROP TRIGGER IF EXISTS is a no-op when triggers don't exist (~0ms).
     // Only drop when FTS5 is disabled; when enabled the triggers are needed.
     //
-    if (db.open && !env.SQLITE_FTS5_ENABLED) {
+    // (once per handle, as is the table check below: together they compile
+    //  and run four statements, and this runs for every statement a client
+    //  sends; nothing creates the triggers while FTS5 is disabled nor drops
+    //  the table, and a file swap closes the handle)
+    //
+    const isChecked = _checkedHandles.has(db);
+    let isTriggerFree = true;
+    if (db.open && !env.SQLITE_FTS5_ENABLED && !isChecked) {
       try {
         db.exec('DROP TRIGGER IF EXISTS Messages_ai');
         db.exec('DROP TRIGGER IF EXISTS Messages_ad');
         db.exec('DROP TRIGGER IF EXISTS Messages_au');
       } catch (triggerErr) {
+        isTriggerFree = false;
         // Non-fatal: log and continue
         logger.debug(triggerErr);
       }
@@ -1241,13 +1277,14 @@ async function getDatabase(
     // finished creating tables yet. The check is a cheap synchronous
     // sqlite_master lookup (~0.1ms).
     //
-    if (db.open && !db.wsp) {
+    if (db.open && !db.wsp && !isChecked) {
       try {
         const tableExists = db
           .prepare(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='Mailboxes' LIMIT 1"
           )
           .get();
+        if (tableExists && isTriggerFree) _checkedHandles.add(db);
         if (!tableExists) {
           // Tables don't exist yet — force migrateSchema now
           const commands = migrateSchema(instance, db, session, {
@@ -1801,7 +1838,21 @@ async function _runDeferredMaintenance(instance, db, session, checks) {
       // Find all mailboxes
       const mailboxes = await Mailboxes.find(instance, session, {});
 
+      //
+      // The highest modseq of any message (one lookup in the modseq index).
+      // A mailbox whose modifyIndex is not below it has no message to
+      // correct, and the query below reads every message of the mailbox
+      // unless it has the (mailbox, uid, modseq) index, which blocks this
+      // process for seconds on a large one.
+      //
+      const highestModseq =
+        mailboxes.length > 0
+          ? db.prepare('SELECT MAX("modseq") FROM "Messages"').pluck().get()
+          : null;
+
       for (const mailbox of mailboxes) {
+        if (!(highestModseq > mailbox.modifyIndex)) continue;
+
         // Find highest modseq in this mailbox
         const sql = builder.build({
           type: 'select',
@@ -1872,24 +1923,49 @@ async function _runDeferredMaintenance(instance, db, session, checks) {
         ms('30d')
       );
 
-      const {
-        migrateStorageFormat
-      } = require('#helpers/migrate-storage-format');
-      const stats = await migrateStorageFormat(instance, session);
+      //
+      // The migration is one-time, so a mailbox recorded as migrated is not
+      // read again: a pass reads every message and attachment row in one
+      // statement each, which on a large mailbox blocks this process for
+      // seconds.  (getDatabase checks `alias.has_storage_format_migration`,
+      // but the `alias` it is given is `{ id, storage_location }`, so the
+      // flag is read here, once the cached check has expired.)
+      //
+      const isMigrated = await Aliases.exists({
+        _id: session.user.alias_id,
+        has_storage_format_migration: true
+      });
 
-      if (stats.attachmentsMigrated > 0) {
-        logger.info('Storage format migration completed', {
-          session,
-          stats
-        });
+      if (!isMigrated) {
+        const {
+          migrateStorageFormat
+        } = require('#helpers/migrate-storage-format');
+        const stats = await migrateStorageFormat(instance, session);
 
-        // Update Aliases model to mark migration complete
-        try {
-          await Aliases.findByIdAndUpdate(session.user.alias_id, {
-            $set: { has_storage_format_migration: true }
+        if (stats.attachmentsMigrated > 0)
+          logger.info('Storage format migration completed', {
+            session,
+            stats
           });
-        } catch (err) {
-          logger.warn(err, { session });
+
+        //
+        // Recorded once a pass finds nothing left in the old format (a pass
+        // that migrated rows is followed by one more, 30 days later)
+        //
+        const migrated =
+          stats.attachmentsMigrated +
+          stats.messagesMigrated +
+          stats.mailboxesMigrated;
+        const errors = stats.attachmentsErrors + stats.messagesErrors;
+        // (a read-only handle is not migrated, see `migrateStorageFormat`)
+        if (migrated === 0 && errors === 0 && !db.readonly) {
+          try {
+            await Aliases.findByIdAndUpdate(session.user.alias_id, {
+              $set: { has_storage_format_migration: true }
+            });
+          } catch (err) {
+            logger.warn(err, { session });
+          }
         }
       }
     } catch (err) {

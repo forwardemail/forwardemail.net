@@ -100,8 +100,29 @@ async function list(ctx) {
     }
   }
 
+  const page = [
+    {
+      $sort
+    },
+    {
+      $skip: ctx.paginate.skip
+    },
+    {
+      $limit: Number.parseInt(ctx.query.limit, 10)
+    }
+  ];
+
+  //
+  // without a search, and sorted by a field of the inquiry itself, the page
+  // is taken first, so that only its inquiries (and not every inquiry, with
+  // the raw message of each) are looked up and projected
+  //
+  const isPageFirst =
+    _.isEmpty(query) && !['email', 'plan'].includes(Object.keys($sort)[0]);
+
   const [inquiries, itemCount] = await Promise.all([
     Inquiries.aggregate([
+      ...(isPageFirst ? page : []),
       {
         $lookup: {
           from: 'users',
@@ -164,16 +185,7 @@ async function list(ctx) {
           is_denylist: 1
         }
       },
-      { $match: query },
-      {
-        $sort
-      },
-      {
-        $skip: ctx.paginate.skip
-      },
-      {
-        $limit: Number.parseInt(ctx.query.limit, 10)
-      }
+      ...(isPageFirst ? [] : [{ $match: query }, ...page])
     ]).exec(),
     Inquiries.countDocuments(query)
   ]);

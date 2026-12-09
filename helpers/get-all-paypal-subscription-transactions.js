@@ -4,7 +4,6 @@
  */
 
 const pWhilst = require('p-whilst');
-const safeStringify = require('fast-safe-stringify');
 
 const { paypalAgent } = require('./paypal');
 const logger = require('./logger');
@@ -40,7 +39,8 @@ async function getAllPayPalSubscriptionTransactions(subscription, agent) {
         // Unexpected response format (not an array and not empty object)
         const err = new Error('PayPal transactions missing from response body');
         err.url = url;
-        err.res = safeStringify(res, null, 2);
+        // (not the whole response: its request holds the access token)
+        err.status = res.status;
         err.text = res.text;
         err._body = res.body;
         err.isCodeBug = true;

@@ -13,8 +13,18 @@ async function getRawHeaders(input) {
   const splitter = new Splitter();
   const joiner = new Joiner();
   let headers;
+  let err;
   splitter.on('data', (node) => {
     if (node.root) headers = node.getHeaders();
+  });
+  //
+  // (a message mailsplit cannot read, e.g. one with a part whose header is
+  //  over 1 MB: nothing listened for its error, so it was thrown as an
+  //  uncaught exception; the message's own header is read before its parts)
+  //
+  splitter.on('error', (_err) => {
+    err = _err;
+    joiner.end();
   });
   // <https://github.com/sindresorhus/is-stream/blob/fb8caed475b4107cee3c22be3252a904020eb2d4/index.js#L3-L6>
   if (
@@ -27,6 +37,7 @@ async function getRawHeaders(input) {
     await getStream(intoStream(input).pipe(splitter).pipe(joiner));
   }
 
+  if (err && !headers) throw err;
   return headers;
 }
 
@@ -60,6 +71,12 @@ async function getMinimalHeaders(input) {
   const splitter = new Splitter();
   const joiner = new Joiner();
   let lines = [];
+  let err;
+  // (see `getRawHeaders`)
+  splitter.on('error', (_err) => {
+    err = _err;
+    joiner.end();
+  });
   splitter.on('data', (node) => {
     if (!node.root || !node.headers) return;
     lines = [];
@@ -84,6 +101,7 @@ async function getMinimalHeaders(input) {
     await getStream(intoStream(input).pipe(splitter).pipe(joiner));
   }
 
+  if (err && lines.length === 0) throw err;
   return Buffer.from(lines.length > 0 ? `${lines.join('\r\n')}\r\n` : '');
 }
 

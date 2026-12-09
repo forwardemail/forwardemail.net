@@ -5,7 +5,7 @@
 
 const RE2 = require('re2');
 const isSANB = require('is-string-and-not-blank');
-const { convert } = require('html-to-text');
+const { compile } = require('html-to-text');
 
 const getErrorCode = require('./get-error-code');
 
@@ -13,7 +13,8 @@ const config = require('#config');
 
 const REGEX_DIAGNOSTIC_CODE = new RE2(/^\d{3} /);
 
-const options = {
+// (compiled once: `convert` compiles its options again on every call)
+const convert = compile({
   wordwrap: false,
   selectors: [
     { selector: 'img', format: 'skip' },
@@ -23,12 +24,12 @@ const options = {
       options: { baseUrl: config.urls.web, linkBrackets: false }
     }
   ]
-};
+});
 
 function getDiagnosticCode(err) {
   if (isSANB(err.response) && REGEX_DIAGNOSTIC_CODE.test(err.response))
-    return convert(err.response, options);
-  return `${getErrorCode(err)} ${convert(err.message, options)}`;
+    return convert(err.response);
+  return `${getErrorCode(err)} ${convert(err.message)}`;
 }
 
 module.exports = getDiagnosticCode;

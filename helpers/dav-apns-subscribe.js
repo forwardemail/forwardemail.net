@@ -200,11 +200,12 @@ async function davApnsSubscribe(ctx, options = {}) {
   };
   if (accountId) update['aps.$.account_id'] = accountId;
 
+  // (both fields on the same entry: a token registered for another key and
+  //  this key registered by another device must not count as a match)
   const result = await Aliases.updateOne(
     {
       id: aliasId,
-      'aps.device_token': deviceToken,
-      'aps.key': key
+      aps: { $elemMatch: { device_token: deviceToken, key } }
     },
     { $set: update }
   );

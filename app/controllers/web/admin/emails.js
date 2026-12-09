@@ -84,7 +84,10 @@ async function list(ctx) {
     countQuery = Emails.estimatedDocumentCount();
   } else {
     // Use countDocuments with maxTimeMS and optional hint
-    countQuery = Emails.countDocuments(query).maxTimeMS(MAX_TIME_MS);
+    // (it stops counting at the cap below instead of scanning every match)
+    countQuery = Emails.countDocuments(query)
+      .limit(MAX_COUNT_LIMIT)
+      .maxTimeMS(MAX_TIME_MS);
     if (indexHint) {
       countQuery = countQuery.hint(indexHint);
     }

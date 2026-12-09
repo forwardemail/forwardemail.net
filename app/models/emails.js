@@ -7,6 +7,7 @@ const process = require('node:process');
 const punycode = require('node:punycode');
 const { Buffer } = require('node:buffer');
 const { isIP } = require('node:net');
+const { pipeline } = require('node:stream');
 
 const Axe = require('axe');
 const Boom = require('@hapi/boom');
@@ -149,6 +150,9 @@ const redis = new Redis(
 
 // Lazily-initialized resolver for auto-approval DNS checks in Emails.queue()
 let _emailsResolver;
+
+// Lazily-converted body of a redacted message (see the post-save hook below)
+let redactedBody;
 
 const Emails = new mongoose.Schema(
   {
@@ -953,7 +957,11 @@ Emails.pre('save', function (next) {
 // determine priority
 Emails.pre('save', async function (next) {
   try {
-    const domain = await Domains.findById(this.domain);
+    // (only its members are read, and this runs on every save of an email)
+    const domain = await Domains.findById(this.domain)
+      .select('members')
+      .lean()
+      .exec();
     // we return here instead of erroring
     if (!domain) {
       this.status = 'pending';
@@ -964,7 +972,7 @@ Emails.pre('save', async function (next) {
     // if any of the domain admins are admins then set priority to 1
     const adminExists = await Users.exists({
       _id: {
-        $in: domain.members
+        $in: (domain.members || [])
           .filter((m) => m.group === 'admin')
           .map((m) => m.user)
       },
@@ -1037,8 +1045,11 @@ Emails.pre('save', async function (next) {
     // not necessary, but a safeguard in case pre hooks moved around
     const existingMessage = await this.constructor.getMessage(this.message);
 
+    // (with pipeline an error of any stream, such as mailsplit refusing a
+    //  header over 1 MB, rejects: with pipe it was uncaught and this never
+    //  settled)
     this.message = await getStream.buffer(
-      intoStream(existingMessage).pipe(splitter).pipe(joiner)
+      pipeline(intoStream(existingMessage), splitter, joiner, () => {})
     );
 
     next();
@@ -1120,7 +1131,10 @@ Emails.post('save', async function (email) {
   )
     return;
 
-  const domain = await Domains.findById(email.domain);
+  const domain = await Domains.findById(email.domain)
+    .select('is_smtp_suspended retention_days')
+    .lean()
+    .exec();
   if (!domain)
     throw Boom.badRequest(
       i18n.translateError('DOMAIN_DOES_NOT_EXIST', i18n.config.defaultLocale)
@@ -1157,15 +1171,24 @@ Emails.post('save', async function (email) {
   const splitter = new Splitter();
   const joiner = new Joiner();
   let headers;
+  let err;
   splitter.on('data', (data) => {
     if (data.type !== 'node' || data.root !== true) return;
     const headerLines = Buffer.concat(data._headersLines, data._headerlen);
     headers = new Headers(headerLines, { Iconv });
   });
+  // (mailsplit refusing e.g. a part's header over 1 MB was an uncaught
+  //  exception and this never settled; the message's own header is read
+  //  before its parts, see `getRawHeaders`)
+  splitter.on('error', (_err) => {
+    err = _err;
+    joiner.end();
+  });
   const existingMessage = await email.constructor.getMessage(email.message);
   await getStream.buffer(
     intoStream(existingMessage).pipe(splitter).pipe(joiner)
   );
+  if (err && !headers) throw err;
 
   // store reference to old message grid fs id
   let gridFsFileId;
@@ -1191,17 +1214,16 @@ Emails.post('save', async function (email) {
   headers.add('Content-Transfer-Encoding', '7bit');
 
   // update the existing message stored
-  email.message = Buffer.concat([
-    headers.build(),
-    Buffer.from(
-      convert(
-        'This message was successfully sent. It has been redacted and purged for your security and privacy. If you would like to increase your message retention time, please go to the Advanced Settings page for your domain.',
-        {
-          wordwrap: 60
-        }
-      )
+  // (the text is the same for every message, so it is converted once)
+  redactedBody ||= Buffer.from(
+    convert(
+      'This message was successfully sent. It has been redacted and purged for your security and privacy. If you would like to increase your message retention time, please go to the Advanced Settings page for your domain.',
+      {
+        wordwrap: 60
+      }
     )
-  ]);
+  );
+  email.message = Buffer.concat([headers.build(), redactedBody]);
   email.is_redacting = true; // virtual helper to rewrite message
   email.is_redacted = true; // so this isn't a recursive loop on save() call
   await email.save();

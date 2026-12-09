@@ -283,6 +283,12 @@ async function sync(session, owner) {
         type: 'select',
         table: 'TemporaryMessages',
         //
+        // (a page lists the messages and each is read when it is stored: a
+        //  whole page was held in memory at once, 25 messages of up to 64 MB
+        //  each, and one passed over below was still read on every sync)
+        //
+        fields: ['_id', 'date'],
+        //
         // (the range on `date` lets its index serve the page, which an `$or`
         //  of the two cases alone did not: every page sorted all the rows
         //  left, so a sync of many messages took quadratic time)
@@ -294,7 +300,7 @@ async function sync(session, owner) {
             }
           : {},
         sort: { date: 1, _id: 1 },
-        limit: 25 // 250mb max (50mb per message)
+        limit: 25
       });
 
       const messages = tmpDb.prepare(sql.query).all(sql.values);
@@ -335,7 +341,16 @@ async function sync(session, owner) {
             if (failed) continue;
           }
 
-          const message = syncConvertResult(TemporaryMessages, m);
+          const rowSql = builder.build({
+            type: 'select',
+            table: 'TemporaryMessages',
+            condition: { _id: m._id }
+          });
+          const row = tmpDb.prepare(rowSql.query).get(rowSql.values);
+          // (deleted meanwhile)
+          if (!row) continue;
+
+          const message = syncConvertResult(TemporaryMessages, row);
           //
           // if one message fails then not all of them should
           // (e.g. one might have an issue with `date` or `raw`)
@@ -383,10 +398,6 @@ async function sync(session, owner) {
           // Track successfully appended message for batch delete
           appendedIds.push(m._id);
           deleted++;
-
-          // Release the raw buffer reference so GC can reclaim it
-          // before the next message is processed
-          m.raw = null;
 
           // yield event loop between messages so other requests aren't starved
           await new Promise(setImmediate);

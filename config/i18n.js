@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 
 const locales = require('./locales');
@@ -18,6 +19,57 @@ for (const arr of Object.values(m)) {
   }
 }
 
+const directory = path.join(__dirname, '..', 'locales');
+
+//
+// The catalog of each locale, read from its file when the locale is first
+// used, and shared by every i18n instance of the process.
+//
+// Without it an instance reads and parses every locale file as it is made
+// (25 files, 110 MB: seconds of work and over 100 MB of heap). Every process
+// did so as it started (a job worker that translates nothing too), the pug
+// filters did again, and email-templates did for each template of each email
+// it rendered, which blocked the event loop for seconds per email.
+//
+// (an instance of a class: lodash keeps one by reference where
+//  email-templates merges its config, and would read and copy every locale
+//  of a plain object)
+//
+class Catalog {}
+const staticCatalog = new Catalog();
+for (const locale of locales) {
+  const file = path.join(directory, `${locale}.json`);
+  const define = (value) =>
+    Object.defineProperty(staticCatalog, locale, {
+      value,
+      configurable: true,
+      enumerable: true,
+      writable: true
+    });
+  let unread;
+  Object.defineProperty(staticCatalog, locale, {
+    configurable: true,
+    enumerable: true,
+    get() {
+      try {
+        const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
+        define(catalog);
+        return catalog;
+      } catch (err) {
+        // phrases stay as written (in English) until the file can be read
+        // (left to i18n, a file that exists but could not be read is renamed)
+        if (!unread) {
+          console.error(err);
+          unread = {};
+        }
+
+        return unread;
+      }
+    },
+    set: define
+  });
+}
+
 module.exports = {
   // see @ladjs/i18n for a list of defaults
   // <https://github.com/ladjs/i18n>
@@ -25,7 +77,8 @@ module.exports = {
   // <https://github.com/mashpie/i18n-node#list-of-all-configuration-options>
   phrases,
   defaultLocale: 'en',
-  directory: path.join(__dirname, '..', 'locales'),
+  directory,
+  staticCatalog,
   ignoredRedirectGlobs: [
     '/auth/*',
     '/auth/**/*',

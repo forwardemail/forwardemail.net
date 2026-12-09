@@ -54,13 +54,14 @@
                 else
                   = "-"
               td.align-middle.small
-                if log.err
-                  span.text-danger= log.err.message || t("Error")
-                  if log.err.code
+                - const jobErr = log.err || (log.meta && log.meta.err);
+                if jobErr
+                  span.text-danger= jobErr.message || t("Error")
+                  if jobErr.code
                     br
                     span.badge.badge-dark
                       = "Code: "
-                      = log.err.code
+                      = jobErr.code
                 else if log.meta && log.meta.job
                   if log.meta.job.signal
                     span.badge.badge-warning.mr-1

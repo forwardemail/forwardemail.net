@@ -25,7 +25,8 @@ echo "Starting MongoDB backup..."
 docker exec mongodb mongodump --out "$CONTAINER_BACKUP_DIR/$BACKUP_NAME"
 
 echo "Compressing backup..."
-tar -czf "$TAR_FILE" -C "$BACKUP_DIR" "$BACKUP_NAME"
+# (at a low CPU and disk priority, so mail is not slowed down)
+nice -n 10 ionice -c2 -n7 tar -czf "$TAR_FILE" -C "$BACKUP_DIR" "$BACKUP_NAME"
 
 echo "Cleaning up uncompressed backup..."
 rm -rf "$BACKUP_PATH"

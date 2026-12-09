@@ -49,11 +49,19 @@ test.serial(
 test.serial(
   'respondsToHTTP requests a public domain with a validating dispatcher',
   async (t) => {
-    const request = sinon.stub(undici, 'request').resolves({
-      statusCode: 200,
-      headers: {},
-      body: { async dump() {}, text: async () => '' }
-    });
+    // (the dispatcher as it was when the request was made: retryRequest
+    //  closes and clears the one it created once the response is read)
+    let dispatcher;
+    const request = sinon
+      .stub(undici, 'request')
+      .callsFake(async (url, opts) => {
+        dispatcher = opts.dispatcher;
+        return {
+          statusCode: 200,
+          headers: {},
+          body: { async dump() {}, text: async () => '' }
+        };
+      });
 
     const resolver = createResolver(['93.184.216.34']);
     await respondsToHTTP('public.example.com', resolver);
@@ -64,6 +72,6 @@ test.serial(
     // the resolver is passed through so retryRequest creates an Agent whose
     // connect-time lookup validates the resolved address
     t.is(opts.resolver, resolver);
-    t.true(opts.dispatcher instanceof undici.Agent);
+    t.true(dispatcher instanceof undici.Agent);
   }
 );

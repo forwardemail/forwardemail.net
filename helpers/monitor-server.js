@@ -182,8 +182,8 @@ async function check() {
         });
         for (const dirent of dirents) {
           if (dirent.isDirectory()) {
-            if (typeof mountMapping[dirent] !== 'number')
-              mountMapping[dirent] = 0;
+            if (typeof mountMapping[dirent.name] !== 'number')
+              mountMapping[dirent.name] = 0;
 
             // dirent.name
             try {
@@ -194,7 +194,7 @@ async function check() {
               logger.debug('diskSpace', { diskSpace });
               const usedPercentage =
                 ((diskSpace.size - diskSpace.free) / diskSpace.size) * 100;
-              if (mountMapping[dirent] >= 75 && usedPercentage >= 75) {
+              if (mountMapping[dirent.name] >= 75 && usedPercentage >= 75) {
                 const err = new TypeError(
                   `${Math.round(
                     usedPercentage
@@ -205,13 +205,13 @@ async function check() {
                 logger.fatal(err, {
                   mountMapping,
                   dirent,
-                  specific: mountMapping[dirent],
+                  specific: mountMapping[dirent.name],
                   usedPercentage
                 });
               }
 
               // assign to memory
-              mountMapping[dirent] = usedPercentage;
+              mountMapping[dirent.name] = usedPercentage;
             } catch (err) {
               logger.fatal(err);
             }

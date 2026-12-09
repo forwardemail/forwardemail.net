@@ -130,6 +130,12 @@ function parseHeaders(headers, specificKey, repeated, isDecoded = true) {
     const index = line.indexOf(':');
     const key = line.slice(0, index);
     const lc = key.toLowerCase();
+
+    // (when one header is asked for, the others are not unfolded and decoded
+    //  on the way to it: that was most of the time each lookup took)
+    if (typeof specificKey === 'string' && lc !== specificKey.toLowerCase())
+      continue;
+
     const seen = Object.hasOwn(_headers, key);
 
     // only keep the first value for certain keys

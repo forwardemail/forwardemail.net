@@ -145,8 +145,16 @@ const ORPHAN_BATCH_SIZE = 1000;
         );
 
         // Find orphan chunks (files_id not in existing files)
+        // (an upload stores its chunks before its fs.files document, so the
+        // chunks of a message being stored right now have no file yet and
+        // must be kept: only chunks more than an hour old are orphans)
+        const cutoff = Date.now() - ms('1h');
         const orphanChunkIds = chunks
-          .filter((c) => !existingFileIds.has(c.files_id.toString()))
+          .filter(
+            (c) =>
+              !existingFileIds.has(c.files_id.toString()) &&
+              c._id.getTimestamp().getTime() < cutoff
+          )
           .map((c) => c._id);
 
         // Batch delete orphan chunks

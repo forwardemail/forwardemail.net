@@ -22,6 +22,15 @@ const defaultS3Client = new S3Client({
     accessKeyId: env.AWS_ACCESS_KEY_ID,
     secretAccessKey: env.AWS_SECRET_ACCESS_KEY
   },
+  //
+  // The SDK sets no timeout of its own, so a connection that never opens or
+  // a request that is never answered would hold its caller forever (a backup
+  // holds the one job slot of the sqlite-worker, and every backup, compaction
+  // and password change behind it).  As for custom endpoints (see
+  // get-safe-s3-request-handler.js), socketTimeout is the time the socket may
+  // sit idle, so an upload that keeps sending is never interrupted.
+  //
+  requestHandler: { connectionTimeout: 10_000, socketTimeout: 120_000 },
   // Disable automatic checksum headers (x-amz-checksum-crc32)
   // for compatibility with S3-compatible providers like Backblaze B2
   // that reject unsupported headers with 400 Bad Request

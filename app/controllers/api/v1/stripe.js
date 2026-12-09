@@ -171,7 +171,7 @@ async function processEvent(ctx, event) {
         // Cancel all subscriptions
         if (subscriptions?.data?.length > 0) {
           await pMapSeries(subscriptions.data, async (subscription) => {
-            if (subscription.status !== 'canceled') {
+            if (subscription.status === 'canceled') {
               return;
             }
 
@@ -913,11 +913,18 @@ async function webhook(ctx) {
     throw Boom.badRequest(ctx.translateError('INVALID_STRIPE_SIGNATURE'));
   }
 
-  const event = stripe.webhooks.constructEvent(
-    ctx.request.rawBody,
-    sig,
-    env.STRIPE_ENDPOINT_SECRET
-  );
+  // (a forged or stale signature is a bad request, not a server error)
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(
+      ctx.request.rawBody,
+      sig,
+      env.STRIPE_ENDPOINT_SECRET
+    );
+  } catch (err) {
+    ctx.logger.warn(err);
+    throw Boom.badRequest(ctx.translateError('INVALID_STRIPE_SIGNATURE'));
+  }
 
   // Throw an error if something was wrong
   if (!event) {

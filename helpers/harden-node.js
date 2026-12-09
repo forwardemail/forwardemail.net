@@ -21,6 +21,10 @@
 //    A non-ASCII host is checked as its ASCII form (CVE-2026-48618), so a
 //    Unicode full stop cannot hide a label from a wildcard certificate.
 //
+//    A bracketed IPv6 host (`[::1]`) is checked as the IP address it is,
+//    against the certificate's IP addresses, not as a DNS name
+//    (CVE-2026-143943).
+//
 //    A certificate whose subjectAltName extension could not be read is not
 //    matched by its common name instead (Node.js `crypto: harden X.509
 //    conversion and formatting`).
@@ -38,7 +42,8 @@
 //
 // 4. TLS clients: a resumed session skips the hostname check, and v18 can
 //    resume a session made for another host (CVE-2026-58040,
-//    CVE-2026-48934), so client connections always make a full handshake;
+//    CVE-2026-48934, and the incomplete fixes for them, CVE-2026-144276 and
+//    CVE-2026-144277), so client connections always make a full handshake;
 //    and a server may not renegotiate, which can crash undici 7.12.0
 //    (CVE-2026-87018). A connection made with its own `checkServerIdentity`
 //    still gets the non-canonical IP check of 1. and the check of 2. first.
@@ -60,6 +65,12 @@
 //    (fixed in 24.22.0; such a socket now goes back to the agent, as there
 //    is nothing left to cancel); and an HTTP/2 server could grow a session's
 //    `originSet` without bound with ORIGIN frames (CVE-2026-48619).
+//
+// 8. Crypto (CVE-2026-143948): given a PEM key with the legacy encryption
+//    headers (`Proc-Type`, `DEK-Info`) and no passphrase, OpenSSL asks for
+//    one on stdin, which blocks the event loop while stdin is a terminal or
+//    a pipe left open (a public key with them too). Such a key is refused as
+//    an encrypted key without a passphrase is, before OpenSSL sees it.
 //
 // `config/env` loads this, and every entry point (web.js, api.js, imap.js,
 // …, and the jobs) loads `config/env` before anything else, or reaches it
@@ -240,7 +251,16 @@ function getConnectionError(host, cert) {
 }
 
 function checkServerIdentity(hostname, cert) {
-  const host = String(hostname);
+  let host = String(hostname);
+  // (CVE-2026-143943: "[::1]" is not an IP address to v18, which matched it
+  //  against the certificate's DNS names)
+  if (
+    host.startsWith('[') &&
+    host.endsWith(']') &&
+    net.isIPv6(host.slice(1, -1))
+  )
+    host = host.slice(1, -1);
+
   const err = getConnectionError(host, cert);
   if (err) return err;
 
@@ -265,7 +285,7 @@ function checkServerIdentity(hostname, cert) {
     return originalCheckServerIdentity(ascii, cert);
   }
 
-  return originalCheckServerIdentity(hostname, cert);
+  return originalCheckServerIdentity(host, cert);
 }
 
 //
@@ -506,6 +526,54 @@ function http2Connect(...args) {
   return session;
 }
 
+//
+// 8. Crypto
+//
+const LEGACY_PEM_ENCRYPTION = /^(?:proc-type|dek-info)[\t ]*:/im;
+
+function isLegacyEncryptedPem(key) {
+  if (typeof key === 'string') return LEGACY_PEM_ENCRYPTION.test(key);
+  if (ArrayBuffer.isView(key))
+    return LEGACY_PEM_ENCRYPTION.test(
+      Buffer.from(key.buffer, key.byteOffset, key.byteLength).toString('latin1')
+    );
+  // (`{ key, format, passphrase }`; a KeyObject has no `key`)
+  return (
+    key !== null &&
+    typeof key === 'object' &&
+    key.passphrase === undefined &&
+    (key.format === undefined || key.format === 'pem') &&
+    (typeof key.key === 'string' || ArrayBuffer.isView(key.key)) &&
+    isLegacyEncryptedPem(key.key)
+  );
+}
+
+function guardKey(fn, index) {
+  return copySymbols(fn, function (...args) {
+    if (isLegacyEncryptedPem(args[index])) {
+      const err = new TypeError('Passphrase required for encrypted key');
+      err.code = 'ERR_MISSING_PASSPHRASE';
+      throw err;
+    }
+
+    return Reflect.apply(fn, this, args);
+  });
+}
+
+// (the functions that take a key, and the position of the key)
+const KEY_ARGUMENTS = [
+  [crypto, 'createPublicKey', 0],
+  [crypto, 'createPrivateKey', 0],
+  [crypto, 'publicEncrypt', 0],
+  [crypto, 'publicDecrypt', 0],
+  [crypto, 'privateEncrypt', 0],
+  [crypto, 'privateDecrypt', 0],
+  [crypto, 'sign', 2],
+  [crypto, 'verify', 2],
+  [crypto.Sign.prototype, 'sign', 0],
+  [crypto.Verify.prototype, 'verify', 0]
+];
+
 function harden() {
   replace(tls, 'checkServerIdentity', checkServerIdentity);
   replace(tls, 'connect', copySymbols(originalTlsConnect, tlsConnect));
@@ -516,6 +584,8 @@ function harden() {
   replace(tls, 'createServer', withHandshakeTimeout(tls.createServer));
   replace(https, 'createServer', withHandshakeTimeout(https.createServer));
   hardenDns();
+  for (const [target, key, index] of KEY_ARGUMENTS)
+    replace(target, key, guardKey(target[key], index));
   // (so ESM imports of the modules above see the same functions)
   syncBuiltinESMExports();
 }

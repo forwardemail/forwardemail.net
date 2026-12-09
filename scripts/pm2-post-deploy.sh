@@ -8,6 +8,7 @@ PNPM_VERSION="$(node -p "const pkg = require('./package.json'); const match = pk
 
 npm install -g "pnpm@$PNPM_VERSION"
 hash -r || true
-pnpm install --frozen-lockfile
-NODE_ENV=production npm start build
+# (at a low CPU and disk priority, so the running services keep theirs)
+nice -n 10 ionice -c2 -n7 pnpm install --frozen-lockfile
+NODE_ENV=production nice -n 10 ionice -c2 -n7 npm start build
 pm2 startOrGracefulReload "$ECOSYSTEM_FILE" --env "$ENV_NAME" --update-env

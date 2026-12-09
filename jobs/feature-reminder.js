@@ -335,7 +335,10 @@ async function mapper(user) {
           [config.userFields.isBanned]: false,
           plan: {
             $in: ['enhanced_protection', 'team']
-          }
+          },
+          // (`email` sends nothing to a user who opted out of this email, so
+          // the date was never stored and they were checked again every run)
+          opt_out_templates: { $ne: 'feature-reminder' }
         },
         {
           $or: [

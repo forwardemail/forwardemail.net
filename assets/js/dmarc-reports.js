@@ -32,7 +32,9 @@ async function getData() {
       'X-Requested-With': 'XMLHttpRequest'
     })
     .timeout(ms('30s'))
-    .retry(3)
+    // retry only when no response came back (not on a timeout or an error
+    // status), so a slow query is not run again while the first still runs
+    .retry(3, (err, res) => (res || (err && err.timeout) ? false : undefined))
     .send();
   return res;
 }
@@ -318,6 +320,8 @@ loadCharts()
 
 // Refresh every 5 minutes
 setInterval(() => {
+  // (a tab in the background is refreshed when it is next polled in view)
+  if (document.hidden) return;
   loadCharts()
     .then()
     .catch((err) => logger.error(err));

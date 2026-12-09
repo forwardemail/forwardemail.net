@@ -487,10 +487,13 @@ async function processUser(user, endDate) {
       // - Non-banned
       // - Verified email
       // - Paid plan (enhanced_protection or team)
+      // - Not opted out of this email (the default): `email` sends them
+      //   nothing, so their DMARC data was read every week for no report
       const query = {
         [config.userFields.hasVerifiedEmail]: true,
         [config.userFields.isBanned]: false,
-        plan: { $in: ['enhanced_protection', 'team'] }
+        plan: { $in: ['enhanced_protection', 'team'] },
+        opt_out_templates: { $ne: 'weekly-dmarc-report' }
       };
 
       // Process users with concurrency, reading them from a cursor a

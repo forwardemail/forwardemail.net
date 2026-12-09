@@ -212,10 +212,12 @@
       changed_when: false
       failed_when: false
 
+    # (less the 4096-byte header page, which swapon leaves out of SIZE: the
+    #  two never matched, so swap was turned off and rebuilt on every run)
     - name: Calculate required swap size in bytes
       set_fact:
         required_swap_mb: "{{ total_memory_mb.stdout | int }}"
-        required_swap_bytes: "{{ (total_memory_mb.stdout | int) * 1024 * 1024 }}"
+        required_swap_bytes: "{{ (total_memory_mb.stdout | int) * 1024 * 1024 - 4096 }}"
 
     - name: Disable existing swap if size doesn't match
       command: swapoff /swapfile

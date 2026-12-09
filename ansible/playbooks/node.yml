@@ -117,14 +117,16 @@
       args:
         executable: /bin/bash
       when: not pm2_result.stat.exists
+    # (at idle priority, and at a minute of its own on each host rather than
+    #  on every server at once)
     - name: Cleanup tmp
       become: true
       become_user: deploy
       cron:
         name: 'cleanup-tmp'
         hour: '*'
-        minute: '0'
-        job: 'NODE_ENV=production /home/deploy/n/bin/node /var/www/production/current/jobs/cleanup-tmp.js > /dev/null 2>&1'
+        minute: "{{ 59 | random(seed=inventory_hostname) }}"
+        job: 'NODE_ENV=production nice -n 19 ionice -c3 /home/deploy/n/bin/node /var/www/production/current/jobs/cleanup-tmp.js > /dev/null 2>&1'
     #
     # TODO: alert of any users with admin permission on website
     #
@@ -228,10 +230,13 @@
           # WARNING: This file is managed by Ansible
           # Manual changes will be overwritten on next deployment
           [Unit]
-          Description=Reload all PM2 applications daily at 1:00 AM Central Time
+          Description=Reload all PM2 applications daily between 1:00 and 1:55 AM Central Time
 
           [Timer]
-          OnCalendar=*-*-* 01:00:00 America/Chicago
+          # each host five minutes after the one before it in the inventory (as
+          # the unattended reboots), so hosts of one service (mx1 and mx2) and
+          # every SQLite server do not restart at the same minute
+          OnCalendar=*-*-* 01:{{ '%02d' | format((groups['all'].index(inventory_hostname) % 12) * 5) }}:00 America/Chicago
           AccuracySec=1min
           Unit=forwardemail-pm2-reload.service
 

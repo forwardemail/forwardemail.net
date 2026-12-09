@@ -1376,6 +1376,8 @@
           }
 
     # Disable mongosh telemetry globally
+    # (not for deploy here: it is done above as deploy, and root would follow
+    #  a link deploy put here)
     - name: Create mongosh config directory
       file:
         path: /home/{{ item }}/.mongodb/mongosh
@@ -1385,7 +1387,6 @@
         mode: '0755'
       loop:
         - root
-        - deploy
         - devops
       ignore_errors: true
 
@@ -1402,7 +1403,6 @@
         mode: '0644'
       loop:
         - root
-        - deploy
         - devops
       ignore_errors: true
 
@@ -1661,6 +1661,12 @@
 
             # Extract timestamp from filename (ISO 8601 format: logs-mongo-backup-2025-11-27T19:50:03Z.gz.gpg or mongo-backup-...)
             FILENAME=$(basename "$FILE_PATH")
+
+            # Skip the primary MongoDB backups (mongo-backup-*), which share
+            # this prefix: counted here, the later logs backup was each day's
+            # latest and the primary database's backup was deleted after 2 days
+            [[ "$FILENAME" == logs-mongo-backup-* ]] || continue
+
             ISO_TIMESTAMP=$(echo "$FILENAME" | grep -oP '(logs-)?mongo-backup-\K[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || echo "")
 
             # Try to parse timestamp from filename first (more reliable), fallback to S3 metadata date
@@ -1718,6 +1724,10 @@
 
             # Extract timestamp from filename
             FILENAME=$(basename "$FILE_PATH")
+
+            # Skip the primary MongoDB backups (see Phase 1)
+            [[ "$FILENAME" == logs-mongo-backup-* ]] || continue
+
             ISO_TIMESTAMP=$(echo "$FILENAME" | grep -oP '(logs-)?mongo-backup-\K[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' || echo "")
 
             # Try to parse timestamp from filename first, fallback to S3 metadata date

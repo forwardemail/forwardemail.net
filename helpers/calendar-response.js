@@ -122,7 +122,8 @@ function responseToPartstat(response) {
     tentative: 'TENTATIVE'
   };
 
-  const partstat = map[response?.toLowerCase()];
+  const key = typeof response === 'string' ? response.toLowerCase() : '';
+  const partstat = Object.hasOwn(map, key) ? map[key] : null;
   if (!partstat) {
     throw new TypeError(`Invalid response type: ${response}`);
   }

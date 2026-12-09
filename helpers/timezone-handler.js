@@ -182,6 +182,10 @@ class TimezoneHandler {
       return commonCorrections[timezone];
     }
 
+    // valid names are at most 30 characters, so a longer input can never
+    // reach the similarity below (and fuzzy matching it is slow)
+    if (timezone.length > 64) return 'UTC';
+
     // Use fastest-levenshtein to find the closest match
     const bestMatch = closest(timezone, this.validTimezones);
     const editDistance = distance(timezone, bestMatch);

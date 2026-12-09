@@ -55,6 +55,22 @@ const MAX_DKIM_BODY_HASHES = 10;
 const MAX_DKIM_SIGNATURES = 50;
 
 //
+// mailauth reads a DKIM-Signature field and each field of an ARC set one
+// character at a time, as `countDkimSignatures` reads the former: about a
+// second of CPU for each megabyte of them, on the main thread (50
+// DKIM-Signature fields of 128 KB each took 2.6 seconds here and 3 more in
+// mailauth, and ARC fields are not limited in number).  A signature is about
+// 1 KB and an ARC set about 3 KB, so 50 of each are within this.
+//
+const MAX_SIGNATURE_BYTES = 262_144;
+const SIGNATURE_FIELDS = new Set([
+  'dkim-signature',
+  'arc-seal',
+  'arc-message-signature',
+  'arc-authentication-results'
+]);
+
+//
 // DNS errors fetching a DKIM key that may clear on a retry
 //
 // (mailauth reports any other lookup error as temperror too, including a name
@@ -96,11 +112,16 @@ function countHeaderFields(headers, name) {
 function countDkimSignatures(headers) {
   const bodyHashes = new Set();
   let signatures = 0;
-  if (!headers?.headers) return { signatures, bodyHashes: 0 };
+  // (of its DKIM-Signature and ARC fields, see `MAX_SIGNATURE_BYTES`)
+  let bytes = 0;
+  if (!headers?.headers) return { signatures, bodyHashes: 0, bytes };
   for (const field of headerFields(headers.headers)) {
+    if (!SIGNATURE_FIELDS.has(field.name)) continue;
+    for (const line of field.lines) bytes += line.length + 2;
+    // (no need to read more of them than may be)
+    if (bytes > MAX_SIGNATURE_BYTES) break;
     if (field.name !== 'dkim-signature') continue;
     signatures++;
-    // (no need to read more of them than may be)
     if (signatures > MAX_DKIM_SIGNATURES) break;
     const { parsed } = parseDkimHeaders(
       Buffer.from(field.lines.join('\r\n'), 'latin1')
@@ -117,7 +138,7 @@ function countDkimSignatures(headers) {
     );
   }
 
-  return { signatures, bodyHashes: bodyHashes.size };
+  return { signatures, bodyHashes: bodyHashes.size, bytes };
 }
 
 function hasMultipleFromHeaders(headers) {
@@ -176,11 +197,14 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
   const dkim = countDkimSignatures(headers);
   if (
     dkim.signatures > MAX_DKIM_SIGNATURES ||
+    dkim.bytes > MAX_SIGNATURE_BYTES ||
     dkim.bodyHashes > MAX_DKIM_BODY_HASHES
   )
     throw new SMTPError(
       dkim.signatures > MAX_DKIM_SIGNATURES
         ? `The email sent has more than ${MAX_DKIM_SIGNATURES} DKIM-Signature headers`
+        : dkim.bytes > MAX_SIGNATURE_BYTES
+        ? `The email sent has DKIM-Signature and ARC headers of more than ${MAX_SIGNATURE_BYTES} bytes in all`
         : `The email sent has DKIM-Signature headers with more than ${MAX_DKIM_BODY_HASHES} different body hashes`,
       {
         // temporary on purpose, so this can be relaxed without bouncing mail
@@ -208,6 +232,11 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
     resolver: createBoundedResolver(resolver.resolve)
   };
 
+  // (SPF is checked once when the envelope sender is the From address: the
+  //  second check made the same DNS lookups for the same result)
+  const isSameSender =
+    session.envelope.mailFrom.address === session.originalFromAddress;
+
   const [results, spfFromHeader] = await Promise.all([
     // (the message is sealed once it is rewritten, see `sealMessage` in
     //  on-data-mx: a seal asked for here cost two RSA signatures a message,
@@ -216,10 +245,12 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
       ...options,
       sender: session.envelope.mailFrom.address
     }),
-    spf({
-      ...options,
-      sender: session.originalFromAddress
-    })
+    isSameSender
+      ? undefined
+      : spf({
+          ...options,
+          sender: session.originalFromAddress
+        })
   ]);
 
   session.dkim = results.dkim;
@@ -259,7 +290,7 @@ async function isAuthenticatedMessage(headers, body, session, resolver) {
   // we check that if SPF was aligned with "From" header
   // (this is similar to DKIM alignment, but an extra step we take to prevent spam and spoofing)
   // <https://github.com/postalsys/mailauth/blob/41b8e03207fa175d3bc8998ed13e2ca40ac793f2/lib/spf/index.js#L113-L119>
-  session.spfFromHeader = spfFromHeader;
+  session.spfFromHeader = isSameSender ? results.spf : spfFromHeader;
 
   //
   // safeguard in case mailauth is not accurate or breaks

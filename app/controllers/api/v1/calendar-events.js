@@ -376,7 +376,7 @@ async function list(ctx) {
               ctx.logger.warn('Skipping event with invalid RRULE', {
                 err,
                 event: event._id,
-                calendar: calendar._id
+                calendar: event.calendar
               });
               continue;
             } else {
@@ -397,7 +397,7 @@ async function list(ctx) {
             // too expensive to tell: include it rather than block or hide it
             ctx.logger.warn('Event recurrence too expensive to expand', {
               event: event._id,
-              calendar: calendar._id
+              calendar: event.calendar
             });
             match = true;
             break;
@@ -483,7 +483,7 @@ async function list(ctx) {
                 ctx.logger.warn('Skipping task with invalid RRULE', {
                   err,
                   event: event._id,
-                  calendar: calendar._id
+                  calendar: event.calendar
                 });
                 continue;
               } else {
@@ -504,7 +504,7 @@ async function list(ctx) {
               // too expensive to tell: include it rather than block or hide it
               ctx.logger.warn('Task recurrence too expensive to expand', {
                 event: event._id,
-                calendar: calendar._id
+                calendar: event.calendar
               });
               match = true;
               break;

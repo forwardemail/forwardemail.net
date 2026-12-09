@@ -342,13 +342,17 @@ async function syncUbuntuUser(user, map) {
                 throw err;
               }
 
+              //
+              // (members are added and removed one at a time, not by writing
+              // back the whole list read above: a sign in and the sync job
+              // could otherwise undo each other's changes on a team domain)
+              //
               if (needsAdded) {
                 domain.members.push(member);
-                await Domains.findByIdAndUpdate(domain._id, {
-                  $set: {
-                    members: domain.members
-                  }
-                });
+                await Domains.findOneAndUpdate(
+                  { _id: domain._id, 'members.user': { $ne: user._id } },
+                  { $push: { members: member } }
+                );
               }
 
               // email admins if we found the user had same matching email as forwarding address
@@ -394,13 +398,8 @@ async function syncUbuntuUser(user, map) {
           // (either the user wasn't a member already or there were an admin)
           if (needsAdded || member?.group === 'admin') return;
 
-          domain.members = domain.members.filter(
-            (m) => m.user && m.user._id.toString() !== user._id.toString()
-          );
           await Domains.findByIdAndUpdate(domain._id, {
-            $set: {
-              members: domain.members
-            }
+            $pull: { members: { user: user._id } }
           });
 
           await Aliases.deleteMany({
@@ -497,14 +496,14 @@ async function syncUbuntuUser(user, map) {
             });
             if (count === 0) {
               // if user had zero aliases then remove them from group
-              domain.members = domain.members.filter(
-                (m) => m.user && m.user.toString() !== user._id.toString()
+              // (only while still a plain member, as found above)
+              await Domains.findOneAndUpdate(
+                {
+                  _id: domain._id,
+                  members: { $elemMatch: { user: user._id, group: 'user' } }
+                },
+                { $pull: { members: { user: user._id } } }
               );
-              await Domains.findByIdAndUpdate(domain._id, {
-                $set: {
-                  members: domain.members
-                }
-              });
             }
           }
         } catch (err) {
@@ -559,13 +558,8 @@ async function syncUbuntuUser(user, map) {
               )
             ) {
               isMember = true;
-              domain.members = domain.members.filter(
-                (m) => m.user && m.user._id.toString() !== user._id.toString()
-              );
               await Domains.findByIdAndUpdate(domain._id, {
-                $set: {
-                  members: domain.members
-                }
+                $pull: { members: { user: user._id } }
               });
             }
 

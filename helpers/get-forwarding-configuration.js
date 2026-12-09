@@ -65,17 +65,14 @@ async function getForwardingConfiguration({
   if (!isSANB(verificationRecord))
     throw Boom.badRequest(i18n.translateError('DOMAIN_DOES_NOT_EXIST', locale));
 
-  const [domain, bannedUserIdSet] = await Promise.all([
-    Domains.findOne({
-      verification_record: verificationRecord
-    })
-      .select(
-        'has_catchall has_regex is_global _id is_catchall_regex_disabled members name id plan email_suspended_sent_at has_smtp is_smtp_suspended'
-      )
-      .lean()
-      .exec(),
-    Users.getBannedUserIdSet(client)
-  ]);
+  const domain = await Domains.findOne({
+    verification_record: verificationRecord
+  })
+    .select(
+      'has_catchall has_regex is_global _id is_catchall_regex_disabled members name id plan email_suspended_sent_at has_smtp is_smtp_suspended'
+    )
+    .lean()
+    .exec();
 
   if (!domain || domain.plan === 'free') return {};
 
@@ -172,6 +169,18 @@ async function getForwardingConfiguration({
   if (aliases.length === 0) return {};
 
   //
+  // which of the users of these aliases are banned (asked for them alone: the
+  // cached list of every banned user is large, and was read and parsed for
+  // each recipient of each message)
+  //
+  const bannedUserIdSet = new Set(
+    await Users.distinct('id', {
+      _id: { $in: [...new Set(aliases.map((alias) => alias.user.toString()))] },
+      [config.userFields.isBanned]: true
+    })
+  );
+
+  //
   // which names the username matches: as before, when an alias is named the
   // way it matched before (as given, or decoded from punycode), otherwise
   // its other forms, so nothing that got mail before gets it differently
@@ -206,6 +215,8 @@ async function getForwardingConfiguration({
     const arr = await Users.aggregate([
       {
         $match: {
+          // (of the users of these aliases, not every paid user)
+          _id: { $in: aliases.map((a) => a.user) },
           $or: [
             // get all paid users with expiration is >= 30 days ago
             {

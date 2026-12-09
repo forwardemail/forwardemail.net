@@ -336,6 +336,12 @@ export class TunnelClient extends EventEmitter {
         delay = config.reconnect.slowDelay;
       } else if (!this.isStopping) {
         this.logger.info('Disconnected', { code, reason: reason?.toString() });
+        // (the API restarts: every app it served reconnects, so they are
+        // spread out instead of all coming back within the same second)
+        if (code === 1001)
+          delay =
+            config.reconnect.minDelay +
+            Math.random() * config.reconnect.maxDelay;
       }
 
       this._onDisconnect(ws, delay);
@@ -373,6 +379,9 @@ export class TunnelClient extends EventEmitter {
         minDelay * 2 ** Math.min(this.attempts - 1, 16)
       );
       delay = base * (1 - jitter + Math.random() * jitter * 2);
+    } else {
+      // (never sooner than asked, e.g. by Retry-After, but not all at once)
+      delay *= 1 + Math.random() * jitter;
     }
 
     if (this.state !== 'waiting') this._setState('waiting');

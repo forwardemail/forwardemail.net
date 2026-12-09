@@ -49,12 +49,24 @@ graceful.listen();
       // Scan and migrate small batches so the source Valkey instance can
       // continue serving its normal clients throughout the migration.
       for await (const keys of scanRedisKeys(oldRedis, `${key}:*`)) {
-        const values = await oldRedis.mget(keys);
+        // (with each key's TTL, since sessions and list entries expire)
+        const ttls = oldRedis.pipeline();
+        for (const key_ of keys) ttls.pttl(key_);
+        const [values, results] = await Promise.all([
+          oldRedis.mget(keys),
+          ttls.exec()
+        ]);
         const pipeline = newRedis.pipeline();
 
         for (const [index, key_] of keys.entries()) {
-          console.log(`${key_} = ${values[index]}`);
-          pipeline.set(key_, values[index]);
+          // (expired since the scan)
+          if (values[index] === null) continue;
+          const [err, ttl] = results[index];
+          if (err) throw err;
+          if (ttl === -2) continue;
+          console.log(key_);
+          if (ttl > 0) pipeline.set(key_, values[index], 'PX', ttl);
+          else pipeline.set(key_, values[index]);
         }
 
         await pipeline.exec();

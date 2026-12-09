@@ -181,6 +181,8 @@ async function getXPosts(options = {}) {
         'Accept-Encoding': ACCEPT_ENCODING,
         'Content-Type': 'application/json'
       },
+      // (a page that refreshes the cache waits for this)
+      signal: AbortSignal.timeout(ms('30s')),
       // (never decodes Brotli, see helpers/refuse-unsafe-encoding.js)
       dispatcher: getDispatcher()
     });

@@ -4,6 +4,7 @@
  */
 
 const { Buffer } = require('node:buffer');
+const { setImmediate: nextTick } = require('node:timers/promises');
 
 const ms = require('ms');
 const { boolean } = require('boolean');
@@ -66,16 +67,21 @@ async function migrateStorageFormat(instance, session, options = {}) {
       .get();
 
     if (attachmentTableExists) {
-      let attachmentOffset = 0;
+      //
+      // Paged by _id, not by OFFSET: a migrated row no longer matches the
+      // query, so an offset skipped as many rows as each batch had migrated
+      // (and read the rows before it again for every batch)
+      //
+      let lastAttachmentId = '';
       let hasMoreAttachments = true;
 
       while (hasMoreAttachments) {
         // Get batch of attachments where body is text (old format)
         const attachments = db
           .prepare(
-            `SELECT _id, body FROM Attachments WHERE typeof(body) = 'text' ORDER BY _id LIMIT ? OFFSET ?`
+            `SELECT _id, body FROM Attachments WHERE typeof(body) = 'text' AND _id > ? ORDER BY _id LIMIT ?`
           )
-          .all(batchSize, attachmentOffset);
+          .all(lastAttachmentId, batchSize);
 
         if (attachments.length === 0) {
           hasMoreAttachments = false;
@@ -113,7 +119,10 @@ async function migrateStorageFormat(instance, session, options = {}) {
           }
         }
 
-        attachmentOffset += batchSize;
+        lastAttachmentId = attachments.at(-1)._id;
+
+        // (other requests run between two batches)
+        await nextTick();
       }
     }
 
@@ -136,7 +145,8 @@ async function migrateStorageFormat(instance, session, options = {}) {
         'attachments'
       ];
 
-      let messageOffset = 0;
+      // (paged by _id, as the attachments above)
+      let lastMessageId = '';
       let hasMoreMessages = true;
 
       while (hasMoreMessages) {
@@ -144,9 +154,9 @@ async function migrateStorageFormat(instance, session, options = {}) {
         const messages = db
           .prepare(
             `SELECT _id, flags, mimeTree, envelope, bodystructure, attachments
-             FROM Messages WHERE typeof(mimeTree) = 'text' ORDER BY _id LIMIT ? OFFSET ?`
+             FROM Messages WHERE typeof(mimeTree) = 'text' AND _id > ? ORDER BY _id LIMIT ?`
           )
-          .all(batchSize, messageOffset);
+          .all(lastMessageId, batchSize);
 
         if (messages.length === 0) {
           hasMoreMessages = false;
@@ -201,7 +211,10 @@ async function migrateStorageFormat(instance, session, options = {}) {
           }
         }
 
-        messageOffset += batchSize;
+        lastMessageId = messages.at(-1)._id;
+
+        // (other requests run between two batches)
+        await nextTick();
       }
     }
 

@@ -18,6 +18,10 @@ const logger = require('#helpers/logger');
 const parseHostFromDomainOrAddress = require('#helpers/parse-host-from-domain-or-address');
 const parseRootDomain = require('#helpers/parse-root-domain');
 
+// (as a set, asked for each suffix of a name: the list has hundreds of
+//  extensions, and a message has this checked for dozens of values)
+const RESTRICTED_DOMAINS = new Set(config.restrictedDomains);
+
 /**
  * Check if a value is allowlisted
  * @param {string} val - The value to check (IP, domain, or email)
@@ -72,9 +76,14 @@ async function isAllowlisted(val, client, resolver, ignoreRedis = false) {
     !lc.endsWith('.edu.za') &&
     !lc.endsWith('.edu.eu.org')
   ) {
-    const matchedRestricted = config.restrictedDomains.find(
-      (ext) => lc === ext || lc.endsWith(`.${ext}`)
-    );
+    // (the name itself, then what follows each of its dots)
+    let matchedRestricted = lc;
+    while (matchedRestricted && !RESTRICTED_DOMAINS.has(matchedRestricted)) {
+      const index = matchedRestricted.indexOf('.');
+      matchedRestricted =
+        index === -1 ? '' : matchedRestricted.slice(index + 1);
+    }
+
     if (matchedRestricted)
       return `config.restrictedDomains (${matchedRestricted})`;
   }

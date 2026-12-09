@@ -22,7 +22,7 @@ const { encode } = require('html-entities');
 const splitLines = require('split-lines');
 // const twilio = require('twilio');
 const { boolean } = require('boolean');
-const { convert } = require('html-to-text');
+const { compile } = require('html-to-text');
 
 //
 // TODO: we need to replace and remove $eq and $exists everywhere
@@ -131,6 +131,22 @@ const DNS_ERROR_CODES = new Set([
 ]);
 
 const MAX_BYTES = bytes('1MB');
+
+//
+// html to text for `text_message` (compiled once: `convert` compiles its
+// options again on every call, which takes far longer than the conversion)
+//
+const convert = compile({
+  wordwrap: false,
+  selectors: [
+    { selector: 'img', format: 'skip' },
+    { selector: 'ul', options: { itemPrefix: ' ' } },
+    {
+      selector: 'a',
+      options: { baseUrl: config.urls.web, linkBrackets: false }
+    }
+  ]
+});
 
 // <https://www.mongodb.com/community/forums/t/is-in-operator-able-to-use-index/150459>
 const Logs = new mongoose.Schema({
@@ -529,17 +545,7 @@ Logs.pre('save', function (next) {
     //
     // only do this if on server where `err.message` is not `striptags()`
     // tokenization and search will be more accurate without HTML in messages
-    this.text_message = convert(this.text_message, {
-      wordwrap: false,
-      selectors: [
-        { selector: 'img', format: 'skip' },
-        { selector: 'ul', options: { itemPrefix: ' ' } },
-        {
-          selector: 'a',
-          options: { baseUrl: config.urls.web, linkBrackets: false }
-        }
-      ]
-    });
+    this.text_message = convert(this.text_message);
     // splitLines and join by space
     // (we don't want `\n` in messages since it's irrelevant for search)
     this.text_message = splitLines(this.text_message)
@@ -593,7 +599,10 @@ Logs.pre('save', function (next) {
       else keywords.add(meta.session.headers[key]);
 
       // <https://github.com/nodemailer/mailparser/blob/ac11f78429cf13da42162e996a05b875030ae1c1/lib/mail-parser.js#L511>
-      const addresses = parseAddresses(meta.session.headers[key]);
+      // (only the addresses are kept, so without the backtracking parser)
+      const addresses = parseAddresses(meta.session.headers[key], {
+        linear: true
+      });
       if (Array.isArray(addresses) && addresses.length > 0) {
         for (const obj of addresses) {
           // if (isSANB(obj.name)) {
@@ -1165,7 +1174,10 @@ async function parseLog(log) {
             name,
             verification_record: verifications[0],
             plan: { $in: ['enhanced_protection', 'team'] }
-          });
+          })
+            .select('_id has_delivery_logs')
+            .lean()
+            .exec();
 
           if (!domain) return;
 

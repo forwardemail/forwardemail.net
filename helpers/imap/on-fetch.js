@@ -13,6 +13,8 @@
  *   https://github.com/nodemailer/wildduck
  */
 
+const { setImmediate } = require('node:timers/promises');
+
 const getStream = require('get-stream');
 const tools = require('@zone-eu/wildduck/lib/tools');
 const {
@@ -74,18 +76,20 @@ const FLUSH_BYTES = 10 * 1024 * 1024; // 10 MB
 async function onFetch(mailboxId, options, session, fn) {
   this.logger.debug('FETCH', { mailboxId, options, session });
 
-  // Keep the connection counted while it is actively serving mailbox data.
-  await renewConcurrentConnectionTTL.call(this, session);
-
-  // downloads stop once the account's bandwidth limit is used up
-  // (NO [LIMIT], RFC 5530)
-  if (
-    await isOverBandwidth(this.client, {
+  //
+  // Keep the connection counted while it is actively serving mailbox data,
+  // and stop downloads once the account's bandwidth limit is used up
+  // (NO [LIMIT], RFC 5530).  Redis is asked for both at once: every FETCH
+  // waited for one and then for the other.
+  //
+  const [, isOver] = await Promise.all([
+    renewConcurrentConnectionTTL.call(this, session),
+    isOverBandwidth(this.client, {
       userId: session?.user?.alias_user_id,
       service: 'imap_download'
     })
-  )
-    return fn(null, 'LIMIT');
+  ]);
+  if (isOver) return fn(null, 'LIMIT');
 
   if (this.wsp) {
     try {
@@ -246,6 +250,31 @@ async function onFetch(mailboxId, options, session, fn) {
     const uidSet = queryAll ? new Set(session.selected.uidList) : null;
 
     //
+    // A message's sequence number is the position of its uid in the
+    // session's list of uids, and `formatResponse` searches that list from
+    // its start for every message: quadratic for a FETCH of a whole mailbox
+    // (seconds of CPU at 50,000 messages).  The rows are read in uid order,
+    // as the list is, so each search starts where the last one ended.
+    //
+    const uidList = session?.selected?.uidList;
+    let lastSeq = 0;
+    const seqSession = Array.isArray(uidList)
+      ? {
+          selected: {
+            uidList: {
+              indexOf(uid) {
+                let seq = uidList.indexOf(uid, lastSeq);
+                // (not in order: search all of it, as before)
+                if (seq === -1 && lastSeq > 0) seq = uidList.indexOf(uid);
+                if (seq !== -1) lastSeq = seq;
+                return seq;
+              }
+            }
+          }
+        }
+      : session;
+
+    //
     // processMessage handles a single row from the query result.
     // Extracted to avoid duplicating logic between .get() and .iterate() paths.
     //
@@ -285,7 +314,7 @@ async function onFetch(mailboxId, options, session, fn) {
           )
         );
 
-        const data = formatResponse.call(session, 'FETCH', message.uid, {
+        const data = formatResponse.call(seqSession, 'FETCH', message.uid, {
           query: options.query,
           values
         });
@@ -340,7 +369,7 @@ async function onFetch(mailboxId, options, session, fn) {
         )
       );
 
-      const data = formatResponse.call(session, 'FETCH', message.uid, {
+      const data = formatResponse.call(seqSession, 'FETCH', message.uid, {
         query: options.query,
         values
       });
@@ -435,6 +464,10 @@ async function onFetch(mailboxId, options, session, fn) {
         } else {
           lastUid = rows.at(-1).uid;
         }
+
+        // (a FETCH of headers or flags waits on nothing, so without this the
+        // server's other requests waited until all of a mailbox was read)
+        await setImmediate();
       }
     }
 

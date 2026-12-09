@@ -11,11 +11,14 @@ const { Buffer } = require('node:buffer');
  * @returns {Object} - { tlsOptional: boolean }
  */
 function parseTLSRequiredHeader(raw) {
-  const rawString = Buffer.isBuffer(raw) ? raw.toString('utf8') : raw;
-
   // Extract headers (everything before first blank line)
-  const headerEnd = rawString.indexOf('\r\n\r\n');
-  const headers = headerEnd === -1 ? rawString : rawString.slice(0, headerEnd);
+  // (a Buffer is searched as it is, so that only the headers are decoded and
+  // not the whole message)
+  const headerEnd = raw.indexOf('\r\n\r\n');
+  const end = headerEnd === -1 ? raw.length : headerEnd;
+  const headers = Buffer.isBuffer(raw)
+    ? raw.toString('utf8', 0, end)
+    : raw.slice(0, end);
 
   // Look for TLS-Required header (case-insensitive)
   const match = headers.match(/^tls-required:\s*(.+?)$/im);

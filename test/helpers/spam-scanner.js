@@ -5637,6 +5637,62 @@ test('a language model that is too slow is cut off and the scan goes on', async 
   );
 });
 
+// (other messages: the model's verdict is kept for its message)
+const others = (count) =>
+  Array.from({ length: count }, (_, i) =>
+    Buffer.from(HAM.toString().replace('noon', `noon ${i}`))
+  );
+
+test('log-only, a scan that waited for a worker does not ask the language model, so it holds up no scan behind it', async (t) => {
+  const { url, requests } = await ollama(t, {
+    verdicts: { ham: 0.9, spam: 0.1 },
+    delay: 300
+  });
+  t.true(
+    await useModel({
+      url,
+      model: 'test-model',
+      mode: 'always',
+      timeout: 1000,
+      logOnly: true
+    })
+  );
+  captureSpamScannerLog(t);
+  // (a worker started, and how long a scan takes known)
+  t.truthy(await spamScanner.scan(HAM, { session, client, llm: false }));
+  t.is(requests.length, 0);
+
+  const scans = await Promise.all(
+    others(3).map((raw) => spamScanner.scan(raw, { session, client }))
+  );
+  t.is(requests.length, 1);
+  t.truthy(scans[0].llm.verdict);
+  t.is(scans[1].llm, null);
+  t.is(scans[2].llm, null);
+});
+
+test('a scan that waited for a worker does not ask a language model that was paused while it waited', async (t) => {
+  const { url, requests } = await ollama(t, {
+    verdicts: { spam: 0.9, ham: 0.1 },
+    delay: 5000
+  });
+  t.true(
+    await useModel({ url, model: 'test-model', mode: 'always', timeout: 300 })
+  );
+  captureSpamScannerLog(t);
+  t.truthy(await spamScanner.scan(HAM, { session, client, llm: false }));
+
+  const scans = await Promise.all(
+    others(4).map((raw) => spamScanner.scan(raw, { session, client }))
+  );
+  // (the scan a worker took before the first one's failure was noted asks
+  //  it too, the others not)
+  t.true(requests.length <= 2);
+  t.truthy(scans[0].llm.error);
+  t.is(scans[2].llm, null);
+  t.is(scans[3].llm, null);
+});
+
 test('the language model is Ollama on this server, unless turned off', (t) => {
   // (none in tests, unless set)
   t.is(config.spamScanner.llm.url, '');

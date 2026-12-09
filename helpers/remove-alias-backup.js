@@ -346,21 +346,7 @@ async function cleanupOrphanedBackups(storageLocation, options = {}) {
     const removedUserAliasIds = new Set();
     const nonImapAliasIds = new Set();
 
-    // Process aliases in batches using cursor
-    const cursor = Aliases.find({
-      _id: { $in: [...aliasIds] },
-      storage_location: storageLocation
-    })
-      .populate({
-        path: 'domain',
-        populate: {
-          path: 'members.user',
-          model: 'User'
-        }
-      })
-      .cursor();
-
-    await cursor.eachAsync(async (alias) => {
+    const checkAlias = async (alias) => {
       const aliasId = alias._id.toString();
 
       if (!alias.domain || !alias.domain.members) {
@@ -415,7 +401,33 @@ async function cleanupOrphanedBackups(storageLocation, options = {}) {
         removedUserAliasIds.add(aliasId);
       }
       // If none of the above, it's orphaned (will be handled below)
-    });
+    };
+
+    //
+    // Process aliases in batches (one `$in` with every alias id of the
+    // bucket passes the 16 MB limit of a query near 800K ids) and read only
+    // the fields used above
+    //
+    for (const ids of _.chunk([...aliasIds], 1000)) {
+      const cursor = Aliases.find({
+        _id: { $in: ids },
+        storage_location: storageLocation
+      })
+        .select('_id name has_imap domain')
+        .populate({
+          path: 'domain',
+          select: 'members',
+          populate: {
+            path: 'members.user',
+            model: 'User',
+            select: `${config.userFields.isBanned} ${config.userFields.isRemoved}`
+          }
+        })
+        .lean()
+        .cursor();
+
+      await cursor.eachAsync(checkAlias);
+    }
 
     // Find orphaned alias IDs (not in any category)
     const orphanedAliasIds = [...aliasIds].filter(

@@ -56,7 +56,8 @@ async function respondsToHTTP(domain, resolver, timeout = ms('5s')) {
       const response = await retryRequest(url, {
         method: 'GET',
         timeout,
-        retries: 0,
+        // (one attempt: retryRequest reads 0 as its default of 2)
+        retries: 1,
         // validates the resolved address again at connect time (DNS rebinding)
         resolver,
         headers: {

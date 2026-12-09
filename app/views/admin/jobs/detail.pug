@@ -32,7 +32,9 @@ block body
           .col-md-2.col-sm-4.col-6.mb-3
             .card.h-100.border-primary
               .card-body.text-center
-                - const successRate = jobStats.totalRuns > 0 ? ((jobStats.totalCompleted / jobStats.totalRuns) * 100).toFixed(1) : 0;
+                //- (of the runs that ended, as on the jobs page)
+                - const ended = (jobStats.totalCompleted || 0) + (jobStats.totalErrors || 0);
+                - const successRate = ended > 0 ? ((jobStats.totalCompleted / ended) * 100).toFixed(1) : 0;
                 .h2.mb-0.text-primary
                   = successRate
                   | %
@@ -155,8 +157,9 @@ block body
                               else
                                 = "-"
                             td.small
-                              if log.err
-                                span.text-danger= log.err.message || t("Error")
+                              - const jobErr = log.err || (log.meta && log.meta.err);
+                              if jobErr
+                                span.text-danger= jobErr.message || t("Error")
                               else if log.meta && log.meta.job
                                 if log.meta.job.signal
                                   span.badge.badge-warning.mr-1

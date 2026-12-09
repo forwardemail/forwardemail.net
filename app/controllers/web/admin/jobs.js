@@ -4,6 +4,7 @@
  */
 
 const Boom = require('@hapi/boom');
+const ms = require('ms');
 const paginate = require('koa-ctx-paginate');
 
 const { Logs } = require('#models');
@@ -19,6 +20,10 @@ const JOB_MESSAGE_TYPES = [
 
 // Index hint for job-related queries
 const JOB_INDEX_HINT = { message: 1, 'meta.job.name': 1, created_at: -1 };
+
+// (job logs grow with every run: no query may run unbounded)
+const MAX_TIME_MS = ms('30s');
+const MAX_COUNT_LIMIT = 10_000;
 const JOB_SORT_FIELDS = new Set([
   'created_at',
   'message',
@@ -45,7 +50,7 @@ async function getUniqueJobNames() {
       { $group: { _id: '$meta.job.name' } },
       { $sort: { _id: 1 } }
     ],
-    { hint: JOB_INDEX_HINT }
+    { hint: JOB_INDEX_HINT, maxTimeMS: MAX_TIME_MS }
   );
   return results.map((doc) => doc._id).filter(Boolean);
 }
@@ -67,7 +72,7 @@ async function getUniqueBreeInstances() {
       { $group: { _id: '$meta.job.breeInstance' } },
       { $sort: { _id: 1 } }
     ],
-    { hint: { message: 1, 'meta.job.breeInstance': 1 } }
+    { hint: { message: 1, 'meta.job.breeInstance': 1 }, maxTimeMS: MAX_TIME_MS }
   );
   return results.map((doc) => doc._id).filter(Boolean);
 }
@@ -96,7 +101,12 @@ async function getJobStatistics() {
           lastDuration: { $first: '$meta.job.duration' },
           lastError: {
             $first: {
-              $cond: [{ $eq: ['$message', 'job:error'] }, '$err', null]
+              // (bree logs a run's error in `meta.err`)
+              $cond: [
+                { $eq: ['$message', 'job:error'] },
+                { $ifNull: ['$err', '$meta.err'] },
+                null
+              ]
             }
           },
           totalRuns: {
@@ -138,14 +148,24 @@ async function getJobStatistics() {
           interval: 1,
           cron: 1,
           timeout: 1,
+          // of the runs that ended (a run still going, cancelled by a stop or
+          // the memory guard, or lost to a restart is neither)
           successRate: {
-            $cond: [
-              { $gt: ['$totalRuns', 0] },
-              {
-                $multiply: [{ $divide: ['$totalCompleted', '$totalRuns'] }, 100]
-              },
-              0
-            ]
+            $let: {
+              vars: { ended: { $add: ['$totalCompleted', '$totalErrors'] } },
+              in: {
+                $cond: [
+                  { $gt: ['$$ended', 0] },
+                  {
+                    $multiply: [
+                      { $divide: ['$totalCompleted', '$$ended'] },
+                      100
+                    ]
+                  },
+                  null
+                ]
+              }
+            }
           }
         }
       },
@@ -153,7 +173,11 @@ async function getJobStatistics() {
         $sort: { name: 1 }
       }
     ],
-    { hint: JOB_INDEX_HINT }
+    // (this index serves the sort by date before the $group)
+    {
+      hint: { message: 1, created_at: -1, 'meta.job.name': 1 },
+      maxTimeMS: MAX_TIME_MS
+    }
   );
 
   return stats;
@@ -198,6 +222,12 @@ async function getJobHistory(jobName, limit = 50) {
   return history;
 }
 
+function average(values) {
+  return values.length > 0
+    ? values.reduce((sum, value) => sum + value, 0) / values.length
+    : 0;
+}
+
 /**
  * List all jobs with statistics and filtering
  */
@@ -239,9 +269,14 @@ async function list(ctx) {
       .limit(ctx.query.limit)
       .skip(ctx.paginate.skip)
       .sort(getAllowedSort(ctx.query.sort, JOB_SORT_FIELDS, '-created_at'))
+      .maxTimeMS(MAX_TIME_MS)
       .lean()
       .exec(),
-    Logs.countDocuments(baseQuery).hint(JOB_INDEX_HINT),
+    // (the pagination shows "10,000+" past the limit)
+    Logs.countDocuments(baseQuery)
+      .hint(JOB_INDEX_HINT)
+      .limit(MAX_COUNT_LIMIT)
+      .maxTimeMS(MAX_TIME_MS),
     getJobStatistics(),
     getRecentErrors(5),
     getUniqueJobNames(),
@@ -255,11 +290,11 @@ async function list(ctx) {
     totalCompleted: jobStats.reduce((sum, job) => sum + job.totalCompleted, 0),
     totalErrors: jobStats.reduce((sum, job) => sum + job.totalErrors, 0),
     jobsWithErrors: jobStats.filter((job) => job.totalErrors > 0).length,
-    avgSuccessRate:
-      jobStats.length > 0
-        ? jobStats.reduce((sum, job) => sum + job.successRate, 0) /
-          jobStats.length
-        : 0
+    avgSuccessRate: average(
+      jobStats
+        .map((job) => job.successRate)
+        .filter((rate) => typeof rate === 'number')
+    )
   };
 
   const pageCount = Math.ceil(itemCount / ctx.query.limit);
@@ -360,7 +395,7 @@ async function jobDetail(ctx) {
           }
         }
       ],
-      { hint: JOB_INDEX_HINT }
+      { hint: JOB_INDEX_HINT, maxTimeMS: MAX_TIME_MS }
     )
   ]);
 

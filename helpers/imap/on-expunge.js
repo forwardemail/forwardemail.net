@@ -264,6 +264,10 @@ async function onExpunge(mailboxId, update, session, fn) {
       });
     }
 
+    // (read above to find the attachments; it holds the text of the message,
+    // and was sent back to the IMAP server with every message expunged)
+    for (const m of messages) delete m.mimeTree;
+
     fn(null, true, mailbox, messages);
 
     // send websocket push notification

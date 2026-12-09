@@ -138,15 +138,36 @@ async function checkQuotaAlert(client, alias, aliasId, locale) {
   const warningKey = `imap_alert:quota_warning:${aliasId}`;
 
   try {
-    const { storageUsed, maxQuotaPerAlias } = await Aliases.isOverQuota(
-      {
-        id: aliasId,
-        domain: alias.domain?._id || alias.domain,
-        locale
-      },
-      0,
-      client
-    );
+    let storageUsed;
+    let maxQuotaPerAlias;
+
+    //
+    // The quota of the alias is cached for a day by `Aliases.isOverQuota`,
+    // and with it only the usage of the alias is needed here (not the
+    // queries of `isOverQuota`, one a sum over every alias of the domain,
+    // on every sign in).
+    //
+    const cache = await client.get(`alias_quota_v2:${aliasId}`);
+    const json = cache ? JSON.parse(cache) : null;
+    if (typeof json?.maxQuotaPerAlias === 'number') {
+      maxQuotaPerAlias = json.maxQuotaPerAlias;
+      const doc = await Aliases.findById(aliasId)
+        .select('storage_used')
+        .lean()
+        .exec();
+      storageUsed =
+        doc && typeof doc.storage_used === 'number' ? doc.storage_used : 0;
+    } else {
+      ({ storageUsed, maxQuotaPerAlias } = await Aliases.isOverQuota(
+        {
+          id: aliasId,
+          domain: alias.domain?._id || alias.domain,
+          locale
+        },
+        0,
+        client
+      ));
+    }
 
     if (maxQuotaPerAlias <= 0) return null;
 

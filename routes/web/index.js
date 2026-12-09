@@ -60,6 +60,12 @@ const MAX_AGE = ms('1y') / 1000;
 
 const filePath = path.join(config.views.root, '_tti.pug');
 
+// The FAQ index and its structured data for /faq, per locale. Their Redis
+// copies are about 1 MB together, too much to fetch and parse on every page
+// view; the markdown changes only on deploy, which restarts the process, so
+// the hour is only a guard (as in app/controllers/web/guides.js).
+const faqMemo = new Map();
+
 const router = new Router();
 
 function hasSidebar(ctx, next) {
@@ -251,7 +257,8 @@ router
       // <https://github.com/koajs/compress/blob/41d501bd5db02d810572cfe154088c5fa6fcb957/lib/index.js#L89-L90>
       ctx.set('Content-Encoding', 'gzip');
       if (!ctx.res.headersSent) ctx.res.removeHeader('Content-Length');
-      ctx.body = svg;
+      // (the gzipped image, as the header above says and as a cached one is)
+      ctx.body = compressed;
       // store buffer in cache
       try {
         await ctx.client.set(`buffer-gzip-mermaid:${hash}`, compressed);
@@ -500,14 +507,25 @@ localeRouter
       // markdown: the locale's own, as the page shows (it was always the
       // English questions, also on /de/faq). None for a search (?q=), whose
       // page shows only the answers that match.
+      // (both are kept per process and per locale, see faqMemo)
+      const hit = faqMemo.get(ctx.locale);
+      const memo =
+        hit && hit.expires > Date.now()
+          ? hit
+          : { expires: Date.now() + ms('1h') };
       if (!isSANB(ctx.query.q))
         try {
-          ctx.state.faqSchemaData = await getFaqSchema(
-            ctx.client,
-            faqFilePathForLocale(config.views.root, ctx.locale),
-            ctx.logger,
-            ctx.locale
-          );
+          ctx.state.faqSchemaData =
+            memo.schema ||
+            (await getFaqSchema(
+              ctx.client,
+              faqFilePathForLocale(config.views.root, ctx.locale),
+              ctx.logger,
+              ctx.locale
+            ));
+          // (an empty one, from a file that could not be read, is not kept)
+          if (ctx.state.faqSchemaData?.mainEntity?.length > 0)
+            memo.schema = ctx.state.faqSchemaData;
         } catch (err) {
           ctx.logger.error(err);
         }
@@ -517,11 +535,10 @@ localeRouter
       // so the view needs `faq` on that path too, not only on the one that
       // calls ctx.render here.
       try {
-        const index = await getFaqIndex(
-          ctx.client,
-          config.views.root,
-          ctx.locale
-        );
+        const index =
+          memo.index ||
+          (await getFaqIndex(ctx.client, config.views.root, ctx.locale));
+        memo.index = index;
         // `q` is what the search form submits with JavaScript off. Filtering
         // here means that request returns a narrowed page rather than the
         // whole list with a prefilled box that looks broken.
@@ -532,6 +549,8 @@ localeRouter
         ctx.logger.error(err);
         ctx.state.faq = { categories: [], total: 0 };
       }
+
+      if (memo.schema || memo.index) faqMemo.set(ctx.locale, memo);
 
       // The rest of the chain exists for the onboarding form, which arrives
       // with a domain or email in the query. A plain read, including a

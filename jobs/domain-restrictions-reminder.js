@@ -163,6 +163,15 @@ graceful.listen();
         const user = await Users.findById(id).lean().exec();
         if (!user) return;
 
+        // nobody to email: the user opted out of this email and has no
+        // receipt email (`email` sends nothing then, and throws)
+        if (
+          !user[config.userFields.receiptEmail] &&
+          Array.isArray(user.opt_out_templates) &&
+          user.opt_out_templates.includes('domain-restrictions-reminder')
+        )
+          return;
+
         let domains = await Domains.find({ _id: { $in: domainIds } })
           .lean()
           .exec();
@@ -267,14 +276,22 @@ graceful.listen();
 
         // now send an email to the user instructing them to follow setup for each
         // import their existing TXT records for the domain (so they don't have to configure anything)
-        await email({
-          template: 'domain-restrictions-reminder',
-          message: {
-            to: user[config.userFields.receiptEmail] || user.email,
-            ...(user[config.userFields.receiptEmail] ? { cc: user.email } : {})
-          },
-          locals: { user, domains }
-        });
+        try {
+          await email({
+            template: 'domain-restrictions-reminder',
+            message: {
+              to: user[config.userFields.receiptEmail] || user.email,
+              ...(user[config.userFields.receiptEmail]
+                ? { cc: user.email }
+                : {})
+            },
+            locals: { user, domains }
+          });
+        } catch {
+          // (logged by `email`; one user's email that could not be sent
+          // ended the run for every user after them, every hour)
+          return;
+        }
 
         // mark all these domains `restriction_reminder_sent_at`
         await Domains.updateMany(

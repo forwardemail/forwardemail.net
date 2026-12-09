@@ -233,6 +233,8 @@ async function checkDate(date) {
   logger.info('updating list', { list });
   const res = await got(list, {
     responseType: 'buffer',
+    // (a stalled download otherwise holds the job, which never runs again)
+    timeout: { request: ms('5m') },
     // <https://github.com/sindresorhus/got/discussions/1813#discussioncomment-3249169>
     retry: {
       statusCodes: [...got.defaults.options.retry.statusCodes, 403, 404]

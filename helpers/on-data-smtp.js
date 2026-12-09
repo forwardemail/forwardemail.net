@@ -298,7 +298,9 @@ async function onDataSMTP(session, date, headers, body) {
   } else {
     user = await getCatchallTokenUser(domain, decrypt(session.user.password), {
       session,
-      resolver: this.resolver
+      resolver: this.resolver,
+      // (the token the login matched, so the password is verified once)
+      tokenId: session.user.catchall_token_id
     });
   }
 

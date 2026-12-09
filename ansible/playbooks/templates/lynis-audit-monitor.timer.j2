@@ -5,6 +5,10 @@ Requires=lynis-audit-monitor.service
 [Timer]
 OnCalendar=daily
 OnBootSec=1h
+# (at a time of its own on each host within the hour, not on every server at
+#  midnight together with pm2-logrotate)
+RandomizedDelaySec=1h
+FixedRandomDelay=true
 Persistent=true
 
 [Install]

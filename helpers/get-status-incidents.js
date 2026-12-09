@@ -118,7 +118,9 @@ async function getStatusIncidents(options = {}) {
         creator: 'titanism',
         per_page: Math.min(count, 100),
         sort: 'created',
-        direction: 'desc'
+        direction: 'desc',
+        // (as the request below without a token)
+        request: { signal: AbortSignal.timeout(ms('30s')) }
       });
       issues = response.data;
     } else {
@@ -236,7 +238,9 @@ async function getStatusSummary(options = {}) {
         owner: STATUS_OWNER,
         repo: STATUS_REPO,
         path: 'history/summary.json',
-        ref: 'master'
+        ref: 'master',
+        // (as the request below without a token)
+        request: { signal: AbortSignal.timeout(ms('30s')) }
       });
 
       if (response.data && response.data.content) {

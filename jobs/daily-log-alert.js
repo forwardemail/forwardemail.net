@@ -578,10 +578,13 @@ async function processUser(user, endDate) {
       // - Not sent a report within the shortest frequency (a report is sent
       //   every 3 or 4 days depending on activity, so one sent less than 3
       //   days ago rules the user out whatever the activity)
+      // - Not opted out of this email (the default): `email` sends them
+      //   nothing, so their logs were read every day for no report
       const query = {
         [config.userFields.hasVerifiedEmail]: true,
         [config.userFields.isBanned]: false,
         plan: { $in: ['enhanced_protection', 'team'] },
+        opt_out_templates: { $ne: 'daily-log-alert' },
         $or: [
           { [config.userFields.dailyLogAlertSentAt]: { $exists: false } },
           { [config.userFields.dailyLogAlertSentAt]: null },

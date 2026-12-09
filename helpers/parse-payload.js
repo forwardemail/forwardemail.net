@@ -9,6 +9,7 @@ const os = require('node:os');
 const punycode = require('node:punycode');
 const { Buffer } = require('node:buffer');
 const { isIP } = require('node:net');
+const { pipeline } = require('node:stream');
 const { randomUUID } = require('node:crypto');
 
 const { boolean } = require('boolean');
@@ -175,7 +176,12 @@ async function getRedirectMessage(raw, aliasAddress) {
       headers.remove('X-Original-From');
     }
   });
-  return getStream.buffer(intoStream(raw).pipe(splitter).pipe(joiner));
+  // (with pipeline an error of any stream, such as mailsplit refusing a
+  //  header over 1 MB, rejects: with pipe it was uncaught and this never
+  //  settled)
+  return getStream.buffer(
+    pipeline(intoStream(raw), splitter, joiner, () => {})
+  );
 }
 
 function getCachedDiskSpace(storagePath, storageLocation) {
@@ -615,7 +621,10 @@ async function handlePayload(data, ws) {
     // if it took more than 10s to be received then we should alert admins
     if (payload.sent_at && now - payload.sent_at >= 10000) {
       const err = new TypeError(`Payload took >= 10s to be received`);
-      err.payload = payload;
+      // (without the message: the logger copies what it is given, which for
+      //  a Buffer of megabytes blocks this process for seconds, and requests
+      //  only arrive late when it is already behind)
+      err.payload = _.omit(payload, 'raw');
       logger.fatal(err);
     }
 
@@ -1129,6 +1138,7 @@ async function handlePayload(data, ws) {
         const splitter = new Splitter();
         const joiner = new Joiner();
         let headers;
+        let err;
         splitter.on('data', (data) => {
           if (data.type !== 'node' || data.root !== true) return;
           const headerLines = Buffer.concat(
@@ -1137,7 +1147,15 @@ async function handlePayload(data, ws) {
           );
           headers = new Headers(headerLines, { Iconv });
         });
+        // (mailsplit refusing e.g. a part's header over 1 MB was an uncaught
+        //  exception and this never settled; the message's own header is
+        //  read before its parts, see `getRawHeaders`)
+        splitter.on('error', (_err) => {
+          err = _err;
+          joiner.end();
+        });
         await getStream(intoStream(payload.raw).pipe(splitter).pipe(joiner));
+        if (err && !headers) throw err;
 
         //
         // get fingerprint (somewhat CPU intensive since we're using raw message)
@@ -3621,7 +3639,9 @@ async function handlePayload(data, ws) {
           payloadId: payload?.id
         })
       );
-      logger.fatal(err, { payload });
+      // (the payload without `raw`, see above: a failed APPEND of a large
+      //  message must not make the logger copy the message byte by byte)
+      logger.fatal(err, { payload: err.payload });
     }
 
     if (db && !this?.databaseMap) await closeDatabase(db);

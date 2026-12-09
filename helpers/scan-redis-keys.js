@@ -58,5 +58,8 @@ async function getRedisKeys(client, pattern, options) {
 }
 
 module.exports = scanRedisKeys;
+// (also by name, as jobs/clear-uceprotect.js and scripts/migrate-redis.js
+// import it)
+module.exports.scanRedisKeys = scanRedisKeys;
 module.exports.DEFAULT_COUNT = DEFAULT_COUNT;
 module.exports.getRedisKeys = getRedisKeys;

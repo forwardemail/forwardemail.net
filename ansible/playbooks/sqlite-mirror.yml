@@ -247,6 +247,14 @@
             exit 1
           fi
 
+          # (a target volume not yet unlocked and mounted, e.g. after a
+          #  reboot, leaves an empty directory on the root disk, which the
+          #  mirror would fill)
+          if [ "$(stat -c %d "$TARGET")" = "$(stat -c %d /)" ]; then
+            echo "[$(date -Iseconds)] ERROR: Target $TARGET is not mounted" >> "$LOG"
+            exit 1
+          fi
+
           # Run rsync with low I/O priority
           # --archive: preserve permissions, timestamps, symlinks
           # --no-perms --omit-dir-times: reduce unnecessary metadata updates

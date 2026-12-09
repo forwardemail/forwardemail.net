@@ -424,6 +424,9 @@ router
     web.myAccount.ensureDomainAdmin,
     api.v1.enforcePaidPlan,
     web.myAccount.ensureUpgradedPlan,
+    // (each test makes outbound requests to the given endpoint, with the
+    // given keys; same limit as the website form)
+    rateLimit(10, 'test s3 connection'),
     web.myAccount.testS3Connection
   )
   // Mail Server Tunnel (for a mail server behind CGNAT, e.g. Starlink)
@@ -450,7 +453,6 @@ router
     api.v1.enforcePaidPlan,
     web.myAccount.ensureUpgradedPlan,
     web.myAccount.updateDomain,
-    web.myAccount.retrieveDomains,
     api.v1.domains.retrieve
   )
   .delete(
@@ -459,7 +461,6 @@ router
     web.myAccount.ensureDomainAdmin,
     api.v1.enforcePaidPlan,
     web.myAccount.removeDomain,
-    web.myAccount.retrieveDomains,
     api.v1.domains.retrieve
   )
 
@@ -472,7 +473,6 @@ router
     web.myAccount.ensureUpgradedPlan,
     rateLimit(100, 'update allowlist'),
     web.myAccount.updateAllowlistAndDenylist,
-    web.myAccount.retrieveDomains,
     api.v1.domains.retrieve
   )
   .put(
@@ -483,7 +483,6 @@ router
     web.myAccount.ensureUpgradedPlan,
     rateLimit(100, 'update denylist'),
     web.myAccount.updateAllowlistAndDenylist,
-    web.myAccount.retrieveDomains,
     api.v1.domains.retrieve
   )
 

@@ -35,6 +35,20 @@ const limits = {
   timeout: 45_000
 };
 
+//
+// mailauth reads a DKIM-Signature field and each ARC field one character at
+// a time, about a second of CPU for each megabyte of them (a field may be
+// 128 KB, see `helpers/header-limits`), and the ARC fields even with
+// `disableArc`, when their result is not used.  A signature is about 1 KB,
+// so one after the first that is far longer is not read either.
+//
+const ARC_FIELDS = new Set([
+  'arc-seal',
+  'arc-message-signature',
+  'arc-authentication-results'
+]);
+const MAX_DKIM_SIGNATURE_BYTES = 8192;
+
 // the error a query gets past the limits: mailauth reads ETIMEOUT as a
 // temporary error (temperror), as for any query that timed out
 function exceeded(message) {
@@ -83,10 +97,15 @@ function createBoundedResolver(
 
 //
 // A raw message with only its first `max` DKIM-Signature fields (each with
-// its folded lines), its body untouched; the same Buffer when it has no
-// more than that
+// its folded lines, and after the first none longer than
+// `MAX_DKIM_SIGNATURE_BYTES`) and, with `arc: false`, no ARC fields, its
+// body untouched; the same Buffer when none was dropped
 //
-function keepDkimSignatures(raw, max = limits.dkimSignatures) {
+function keepDkimSignatures(
+  raw,
+  max = limits.dkimSignatures,
+  { arc = true } = {}
+) {
   if (!Buffer.isBuffer(raw)) return raw;
   // (the header, up to the empty line, as `authenticateSent` and mailauth
   //  find it: a line break followed by LF or CR LF; latin1 keeps every byte
@@ -123,7 +142,15 @@ function keepDkimSignatures(raw, max = limits.dkimSignatures) {
       if (colon !== -1) break;
     }
 
-    if (head.trim().toLowerCase() === 'dkim-signature' && ++count > max) {
+    const name = head.trim().toLowerCase();
+    if (
+      (!arc && ARC_FIELDS.has(name)) ||
+      (name === 'dkim-signature' &&
+        (++count > max ||
+          (count > 1 &&
+            field.reduce((sum, line) => sum + line.length, 0) >
+              MAX_DKIM_SIGNATURE_BYTES)))
+    ) {
       dropped = true;
       continue;
     }
@@ -164,15 +191,18 @@ async function authenticateSent(raw, options) {
   // (`timeout`: how long its DNS queries may take in all, at most
   //  `limits.timeout`)
   const { timeout, ...rest } = options;
-  return authenticate(keepDkimSignatures(raw), {
-    ...rest,
-    resolver: createBoundedResolver(options.resolver, {
-      timeout:
-        Number.isFinite(timeout) && timeout > 0
-          ? Math.min(timeout, limits.timeout)
-          : limits.timeout
-    })
-  });
+  return authenticate(
+    keepDkimSignatures(raw, limits.dkimSignatures, { arc: !rest.disableArc }),
+    {
+      ...rest,
+      resolver: createBoundedResolver(options.resolver, {
+        timeout:
+          Number.isFinite(timeout) && timeout > 0
+            ? Math.min(timeout, limits.timeout)
+            : limits.timeout
+      })
+    }
+  );
 }
 
 module.exports = {

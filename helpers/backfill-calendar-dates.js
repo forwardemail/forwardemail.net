@@ -158,12 +158,14 @@ async function backfillCalendarDates(instance, session) {
   // in strict CalDAV clients like iOS Calendar.
   //
   try {
-    const lfSql = builder.build({
-      type: 'select',
-      table: 'CalendarEvents',
-      condition: { ical: { $ne: null } },
-      fields: ['_id', 'ical']
-    });
+    // (only rows with a bare LF are read, so the ICS of every event in the
+    //  mailbox is not sent over the socket and held in memory on each run)
+    const lfSql = `
+      SELECT "_id", "ical"
+      FROM "CalendarEvents"
+      WHERE "ical" IS NOT NULL
+      AND instr(replace("ical", char(13) || char(10), ''), char(10)) > 0
+    `;
 
     let lfRows;
     if (session.db.wsp) {
@@ -171,13 +173,13 @@ async function backfillCalendarDates(instance, session) {
         action: 'stmt',
         session: { user: session.user },
         stmt: [
-          ['prepare', lfSql.query],
-          ['all', lfSql.values]
+          ['prepare', lfSql],
+          ['all', []]
         ]
       });
       if (!Array.isArray(lfRows)) lfRows = [];
     } else {
-      lfRows = session.db.prepare(lfSql.query).all(lfSql.values);
+      lfRows = session.db.prepare(lfSql).all();
     }
 
     for (const row of lfRows) {

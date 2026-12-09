@@ -139,15 +139,21 @@ async function retrieveDomain(ctx, next) {
 
     // set a `group` virtual helper alias to the member's group
     domain.group = member.group;
-    domain.members = await Promise.all(
-      domain.members.map(async (member) => {
-        member.alias_count = await Aliases.countDocuments({
+    // (one query, a team domain can have thousands of members)
+    const counts = await Aliases.aggregate([
+      {
+        $match: {
           domain: domain._id,
-          user: member.user._id
-        });
-        return member;
-      })
-    );
+          user: { $in: domain.members.map((m) => m.user._id) }
+        }
+      },
+      { $group: { _id: '$user', count: { $sum: 1 } } }
+    ]);
+    const countMap = new Map(counts.map((c) => [String(c._id), c.count]));
+    for (const m of domain.members) {
+      m.alias_count = countMap.get(String(m.user._id)) || 0;
+    }
+
     // set invite link from the stored random token (FWD-01-001)
     if (Array.isArray(domain.invites)) {
       for (const invite of domain.invites) {

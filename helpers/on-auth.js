@@ -152,6 +152,10 @@ const AUTH_VERIFY_TTL = ms('30s');
 const AUTH_VERIFY_WAIT = ms('8s');
 const AUTH_VERIFY_MAX_WAITING = 20;
 
+// The most failed passwords remembered for a client (their digests, so that
+// each one is counted once, see `uniformAuthFailure`)
+const MAX_FAILED_PASSWORDS = 100;
+
 // How a cached login was verified (`auth_via` in the cached value)
 const AUTH_VIA_ALIAS_TOKEN = 'alias_token';
 const AUTH_VIA_DOMAIN_TOKEN = 'domain_token';
@@ -832,6 +836,15 @@ async function onAuth(auth, session, fn) {
       }
     } catch (err) {
       this.logger.debug(err, { session, resolver: this.resolver });
+      // A lookup that got no answer (the resolver timed out or failed) says
+      // nothing about the record: the client is told to try again later,
+      // and not that the domain is not verified, which mail apps take for a
+      // wrong password and senders for a final answer.  (Not stored: any
+      // client can cause it with a domain whose DNS does not answer.)
+      if (isRetryableError.isTemporaryDnsError(err)) {
+        err.ignoreHook = true;
+        throw err;
+      }
     }
 
     if (verifications.length === 0)
@@ -934,10 +947,35 @@ async function onAuth(auth, session, fn) {
           as: 'alias'
         }
       },
+      //
+      // Only the accounts of the admins are read below (who pays for the
+      // plan, who is emailed, the time zone), so only those are looked up:
+      // a team domain has up to thousands of members, and the account of
+      // every one of them was loaded for each sign-in, wrong passwords
+      // included.  (A member that is not an admin keeps the id of its
+      // account as its `user`, as one whose account no longer exists does.)
+      //
+      {
+        $addFields: {
+          adminUserIds: {
+            $map: {
+              input: {
+                $filter: {
+                  input: '$members',
+                  as: 'member',
+                  cond: { $eq: ['$$member.group', 'admin'] }
+                }
+              },
+              as: 'member',
+              in: '$$member.user'
+            }
+          }
+        }
+      },
       {
         $lookup: {
           from: 'users',
-          localField: 'members.user',
+          localField: 'adminUserIds',
           foreignField: '_id',
           // (not the PDF of an enterprise account, see `enterprise_agreement` in
           // the user model: it is large and never needed here)
@@ -977,6 +1015,7 @@ async function onAuth(auth, session, fn) {
       {
         $project: {
           memberUsers: 0,
+          adminUserIds: 0,
           'members.user.password': 0,
           'members.user.api_token': 0,
           'members.user.api_token_hash': 0,
@@ -1060,7 +1099,10 @@ async function onAuth(auth, session, fn) {
           .pexpire(authLimitKey, config.smtpLimitAuthDuration)
           .set(
             attemptsKey,
-            safeStringify(previousPasswordHashes),
+            // (the latest ones: a successful sign-in resets the count but
+            // not this list, so on an address many sign in from it grew with
+            // every wrong password, and it is read on every sign-in)
+            safeStringify(previousPasswordHashes.slice(-MAX_FAILED_PASSWORDS)),
             'PX',
             config.smtpLimitAuthDuration
           )

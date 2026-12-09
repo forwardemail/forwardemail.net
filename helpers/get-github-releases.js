@@ -103,6 +103,8 @@ async function fetchReleasesFromRepo(repo, count) {
   const response = await undici.fetch(url, {
     method: 'GET',
     headers,
+    // (a page that refreshes the cache waits for this)
+    signal: AbortSignal.timeout(ms('30s')),
     // (never decodes Brotli, see helpers/refuse-unsafe-encoding.js)
     dispatcher: getDispatcher()
   });

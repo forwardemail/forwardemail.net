@@ -1252,16 +1252,10 @@ class ApiWebSocketHandler {
       }
     }
 
-    // Unsubscribe and disconnect the Redis subscriber
-    try {
-      await this.subscriber.unsubscribe(
-        config.WS_REDIS_CHANNEL_NAME,
-        AUTH_RESET_CHANNEL
-      );
-      this.subscriber.disconnect();
-    } catch (err) {
-      logger.debug('Error closing WebSocket subscriber', err);
-    }
+    // Disconnect the Redis subscriber (its own connection, so its channels go
+    // with it; an `UNSUBSCRIBE` sent first waited for as long as Redis could
+    // not be reached, and the shutdown with it)
+    this.subscriber.disconnect();
 
     // Remove the upgrade listener from the HTTP server
     this.server.removeListener('upgrade', this._onUpgrade);

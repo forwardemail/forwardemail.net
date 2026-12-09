@@ -57,36 +57,28 @@ async function encryptMessageSMIME(certPem, raw) {
   const pkijsCert = new pkijs.Certificate({ schema: asn1.result });
 
   // Split message into header and body
-  const lastBytes = [];
+  // (the bytes before `i` are read from `raw` itself, see
+  // `helpers/is-message-encrypted.js`)
   let headerEnd = raw.length;
   let headerLength = 0;
 
   for (let i = 0, len = raw.length; i < len; i++) {
-    lastBytes.unshift(raw[i]);
-    if (lastBytes.length > 10) {
-      lastBytes.length = 4;
-    }
-
-    if (lastBytes.length < 2) {
-      continue;
-    }
-
     let pos = 0;
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 

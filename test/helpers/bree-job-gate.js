@@ -16,7 +16,8 @@ const test = require('ava');
 const {
   capWorkerHeap,
   createJobGate,
-  trackExitCodes
+  trackExitCodes,
+  trackWorkerErrors
 } = require('#helpers/bree-job-gate');
 
 // A real bree with real worker threads, running tiny jobs from a temp dir.
@@ -337,6 +338,79 @@ test('records the exit code of a failed job', async (t) => {
   t.is(deleted[0][1], 1);
 });
 
+test('records why a failed job failed', async (t) => {
+  const root = makeRoot(t, {
+    // (a job that catches an error, logs it and exits)
+    logs: `
+console.error('[error] example connection failure\\n    at job (logs.js:1:1)');
+process.exit(1);
+`,
+    // (an error before the job could catch anything, e.g. a broken import)
+    throws: `throw new TypeError('example import failure');`
+  });
+  const bree = new Bree({
+    root,
+    logger: quietLogger,
+    errorHandler() {},
+    jobs: [
+      { name: 'logs', interval: '1h', timeout: 0 },
+      { name: 'throws', interval: '1h', timeout: 0 }
+    ]
+  });
+  const getWorkerError = trackWorkerErrors(bree);
+  const failures = {};
+  bree.on('worker deleted', (name) => {
+    failures[name] = getWorkerError(name);
+  });
+
+  await bree.start();
+  t.true(await waitFor(() => Object.keys(failures).length === 2));
+  await bree.stop();
+
+  t.regex(failures.logs.output, /example connection failure/);
+  t.is(failures.logs.message, undefined);
+  t.is(failures.throws.name, 'TypeError');
+  t.is(failures.throws.message, 'example import failure');
+  t.regex(failures.throws.stack, /example import failure/);
+  // (forgotten once read)
+  t.deepEqual(getWorkerError('logs'), {});
+});
+
+test('a failed job is recorded without the credentials it printed', async (t) => {
+  const root = makeRoot(t, {
+    prints: `
+console.error('connect failed mongodb://admin:hunter2@db.example.com:27017 Authorization: Bearer abc.def password=hunter3');
+process.exit(1);
+`,
+    throws: `throw new Error('redis://:hunter4@redis.example.com failed');`
+  });
+  const bree = new Bree({
+    root,
+    logger: quietLogger,
+    errorHandler() {},
+    jobs: [
+      { name: 'prints', interval: '1h', timeout: 0 },
+      { name: 'throws', interval: '1h', timeout: 0 }
+    ]
+  });
+  const getWorkerError = trackWorkerErrors(bree);
+  const failures = {};
+  bree.on('worker deleted', (name) => {
+    failures[name] = getWorkerError(name);
+  });
+
+  await bree.start();
+  t.true(await waitFor(() => Object.keys(failures).length === 2));
+  await bree.stop();
+
+  const recorded = JSON.stringify(failures);
+  for (const secret of ['hunter2', 'hunter3', 'hunter4', 'abc.def'])
+    t.false(recorded.includes(secret), `${secret} was recorded`);
+  // (what helps find the cause stays)
+  t.regex(failures.prints.output, /connect failed mongodb:\/\/REDACTED@db/);
+  t.regex(failures.throws.message, /redis\.example\.com failed/);
+});
+
 //
 // The heap cap changes a process-wide V8 flag, so it runs in its own process:
 // a real bree with a job that allocates without end and a well-behaved job.
@@ -508,7 +582,7 @@ test('stops the longest running long job when the host is almost out of memory',
   });
   let available = 10_000;
   const errors = [];
-  createJobGate(bree, {
+  const gate = createJobGate(bree, {
     maxConcurrent: 5,
     reservedForFrequent: 1,
     memory: {
@@ -537,6 +611,9 @@ test('stops the longest running long job when the host is almost out of memory',
   await delay(300);
   t.true(bree.workers.has('frequent'));
   t.not(exitCodes.get('first'), 0);
+  // (recorded, so it is logged as cut short and not as a failure)
+  t.true(gate.stoppedForMemory.has('first'));
+  t.false(gate.stoppedForMemory.has('frequent'));
   await bree.stop();
 });
 

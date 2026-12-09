@@ -379,6 +379,10 @@ async function getApnCerts(client) {
 
     curl.setOpt(Curl.option.POST, true);
 
+    // (seconds; well within the one-minute lock above, so a request Apple
+    // never answers fails and frees the lock instead of waiting forever)
+    curl.setOpt(Curl.option.TIMEOUT, 30);
+
     curl.setOpt(Curl.option.HTTPHEADER, [
       'Content-Type: text/x-xml-plist',
       'Accept: */*',

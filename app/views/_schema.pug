@@ -178,4 +178,4 @@ if ctx.pathWithoutLocale && (ctx.pathWithoutLocale.startsWith('/blog/') || ctx.p
         }
       }
     };
-  script(type="application/ld+json", nonce=nonce)!= JSON.stringify(blogPostingSchema)
+  script(type="application/ld+json", nonce=nonce)!= JSON.stringify(blogPostingSchema).replace(/</g, "\\u003c")

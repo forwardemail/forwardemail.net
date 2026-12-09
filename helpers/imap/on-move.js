@@ -300,6 +300,10 @@ async function onMove(mailboxId, update, session, fn) {
       type: 'select',
       table: 'Messages',
       condition,
+      // (only what is read below: every column was read, so a MOVE of many
+      // messages, e.g. a folder deleted into Trash, held the headers and
+      // text of all of them in memory at once)
+      fields: ['_id', 'uid', 'flags', 'unseen', 'idate', 'thread'],
       // sort required for IMAP UIDPLUS (skip for single message)
       sort: isSingleMessage ? undefined : 'uid'
     });

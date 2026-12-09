@@ -43,9 +43,11 @@ async function upgradeBillingRequest(ctx) {
 
   const { user } = ctx.state;
   const key = `upgrade_request:${kind}:${user.id}`;
-  const cache = await ctx.client.get(key);
 
-  if (cache)
+  // (claimed before sending, so requests sent at once send one email)
+  const claimed = await ctx.client.set(key, true, 'PX', ms('3d'), 'NX');
+
+  if (!claimed)
     throw Boom.badRequest(
       ctx.translateError('STORAGE_UPGRADE_LINK_ALREADY_SENT')
     );
@@ -60,23 +62,27 @@ async function upgradeBillingRequest(ctx) {
     user.email
   )}`;
   // (sent from the default address, i.e. support, with its display name)
-  await emailHelper({
-    template: 'storage-upgrade',
-    message: {
-      to: user.email,
-      subject: ctx.translate('STORAGE_UPGRADE_LINK_SUBJECT')
-    },
-    locals: {
-      message: ctx.translate(
-        'STORAGE_UPGRADE_LINK_MESSAGE',
-        upgrade_option === 'Other' ? ctx.request.t('Other') : upgrade_option,
-        url
-      ),
-      locale: ctx.locale
-    }
-  });
-
-  await ctx.client.set(key, true, 'PX', ms('3d'));
+  try {
+    await emailHelper({
+      template: 'storage-upgrade',
+      message: {
+        to: user.email,
+        subject: ctx.translate('STORAGE_UPGRADE_LINK_SUBJECT')
+      },
+      locals: {
+        message: ctx.translate(
+          'STORAGE_UPGRADE_LINK_MESSAGE',
+          upgrade_option === 'Other' ? ctx.request.t('Other') : upgrade_option,
+          url
+        ),
+        locale: ctx.locale
+      }
+    });
+  } catch (err) {
+    // (so the user can ask again)
+    await ctx.client.del(key);
+    throw err;
+  }
 
   ctx.flash('custom', {
     title: ctx.translate('SUCCESS'),

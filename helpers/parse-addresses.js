@@ -81,7 +81,9 @@ function parseAddressList(options) {
 }
 
 // <https://github.com/validatorjs/validator.js/issues/2508>
-function parseAddresses(input) {
+// (`linear`: without the backtracking parser, for a caller that only
+//  collects addresses, e.g. the search keywords of a log)
+function parseAddresses(input, { linear = false } = {}) {
   if (!isSANB(input)) return [];
 
   // cut an oversized value after its last complete address
@@ -112,6 +114,7 @@ function parseAddresses(input) {
   // (a value that had runs dropped is left to addressparser, which skips the
   // empty list elements they leave where email-addresses stops at them)
   const useEmailAddresses =
+    !linear &&
     input === original &&
     input.length <= MAX_EMAIL_ADDRESSES_LENGTH &&
     countChar(input, '(') <= MAX_EMAIL_ADDRESSES_COMMENTS;

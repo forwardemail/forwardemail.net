@@ -453,3 +453,47 @@ test('a header with no CR is read for runs of them in linear time', (t) => {
   t.is(checkHeaderLimits(header), null);
   t.true(Date.now() - started < 500, `took ${Date.now() - started}ms`);
 });
+
+test('a message we send with megabytes of ARC fields and long DKIM-Signature fields is authenticated quickly, by our own signature', async (t) => {
+  const body = 'hello\r\n';
+  const bh = createHash('sha256').update(body).digest('base64');
+  // (fields of 128 KB, each folded into lines of 1,000 bytes)
+  const long = (name) =>
+    `${name}: ${Array.from({ length: 128 }, () => 'a'.repeat(998)).join(
+      '\r\n '
+    )}\r\n`;
+  const added = [
+    ...Array.from({ length: 16 }, () => long('ARC-Seal')),
+    ...Array.from({ length: 16 }, () => long('ARC-Message-Signature')),
+    ...Array.from(
+      { length: 8 },
+      (_, i) =>
+        `DKIM-Signature: v=1; a=rsa-sha256; c=simple/simple; d=d${i}.attacker.example; s=s; h=from; bh=${bh}; z=${'a'.repeat(
+          100_000
+        )}; b=AAAA\r\n`
+    )
+  ].join('');
+  const raw = Buffer.from(
+    `DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=ours.example; s=s; h=from; bh=${bh}; b=AAAA\r\n${added}From: alice@ours.example\r\nTo: bob@example.org\r\nSubject: hello\r\n\r\n${body}`
+  );
+  // (the ARC fields are kept when ARC is read, the long signatures are not)
+  const kept = keepDkimSignatures(raw).toString();
+  t.true(kept.includes('ARC-Seal: '));
+  t.false(kept.includes('attacker.example'));
+  const { resolve } = counting();
+  const cpu = process.cpuUsage();
+  const { dkim } = await authenticateSent(raw, {
+    sender: 'alice@ours.example',
+    ip: '192.0.2.10',
+    helo: 'mx.ours.example',
+    mta: 'mx.ours.example',
+    disableArc: true,
+    disableBimi: true,
+    resolver: resolve
+  });
+  const used = process.cpuUsage(cpu);
+  const ms = (used.user + used.system) / 1000;
+  t.true(ms < 300, `${Math.round(ms)}ms of CPU`);
+  t.is(dkim.results.length, 1);
+  t.is(dkim.results[0].signingDomain, 'ours.example');
+});

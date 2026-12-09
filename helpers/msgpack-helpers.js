@@ -217,7 +217,16 @@ function encodeMetadata(data) {
   }
 
   // Convert to JSON string
-  const json = safeStringify(data);
+  // (safeStringify looks for circular references first, one byte at a time
+  //  through every Buffer, e.g. the text of a message in its mimeTree; that
+  //  took more time than everything else here, and is only needed when
+  //  JSON.stringify cannot write the data, for which the result is the same)
+  let json;
+  try {
+    json = JSON.stringify(data);
+  } catch {
+    json = safeStringify(data);
+  }
 
   // Compress with brotli
   const compressed = zlib.brotliCompressSync(

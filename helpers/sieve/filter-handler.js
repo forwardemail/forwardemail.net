@@ -41,6 +41,40 @@ function canRun(capabilityResult) {
   );
 }
 
+//
+// Scripts parsed and checked once, not for every message they filter (a 1MB
+// script took about 2s to parse, holding the process that stores the mail of
+// many aliases). Kept by content, the least recently used let go once the
+// scripts together pass 1MB (an AST takes about 15 times its script); the
+// engine never changes an AST, so runs share it.
+//
+const MAX_PARSED_LENGTH = 1024 * 1024;
+const parsedScripts = new Map();
+let parsedLength = 0;
+
+function parseScript(content) {
+  let parsed = parsedScripts.get(content);
+  if (parsed) {
+    parsedScripts.delete(content);
+    parsedScripts.set(content, parsed);
+    return parsed;
+  }
+
+  const ast = parse(content);
+  parsed = { ast, capabilityResult: validateSieveCapabilities(ast) };
+  if (content.length <= MAX_PARSED_LENGTH) {
+    parsedScripts.set(content, parsed);
+    parsedLength += content.length;
+    for (const key of parsedScripts.keys()) {
+      if (parsedLength <= MAX_PARSED_LENGTH) break;
+      parsedScripts.delete(key);
+      parsedLength -= key.length;
+    }
+  }
+
+  return parsed;
+}
+
 // Use a no-op logger in test environments where the full config isn't available
 let logger;
 try {
@@ -112,8 +146,7 @@ class SieveFilterHandler {
 
     try {
       // Parse and execute the script
-      const ast = parse(script.content);
-      const capabilityResult = validateSieveCapabilities(ast);
+      const { ast, capabilityResult } = parseScript(script.content);
       if (!canRun(capabilityResult)) {
         throw new Error(capabilityResult.errors.join('; '));
       }
@@ -180,8 +213,7 @@ class SieveFilterHandler {
   async executeScript(scriptContent, message, context = {}) {
     try {
       // Parse and execute the script
-      const ast = parse(scriptContent);
-      const capabilityResult = validateSieveCapabilities(ast);
+      const { ast, capabilityResult } = parseScript(scriptContent);
       if (!canRun(capabilityResult)) {
         throw new Error(capabilityResult.errors.join('; '));
       }

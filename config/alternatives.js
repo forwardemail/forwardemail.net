@@ -8,7 +8,6 @@ const path = require('node:path');
 const os = require('node:os');
 
 const isSANB = require('is-string-and-not-blank');
-const puppeteer = require('puppeteer');
 const slug = require('speakingurl');
 const { isURL } = require('@forwardemail/validator');
 const { parse } = require('node-html-parser');
@@ -3893,8 +3892,6 @@ if (
   (async () => {
     let browser;
     try {
-      browser = await puppeteer.launch();
-
       for (const a of alternatives) {
         // name, description, pricing, storage (string)
         for (const k of ['name', 'description', 'pricing', 'storage']) {
@@ -3920,6 +3917,11 @@ if (
           );
           err.isCodeBug = true;
           logger.fatal(err);
+
+          // Chrome is started, and puppeteer loaded, for a missing screenshot
+          // only: every process that reads #config loaded it (over 200
+          // modules), and each one on the web server started Chrome
+          if (!browser) browser = await require('puppeteer').launch();
 
           const page = await browser.newPage();
 

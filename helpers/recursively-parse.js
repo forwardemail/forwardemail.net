@@ -9,6 +9,10 @@ const mongoose = require('mongoose');
 
 // <https://stackoverflow.com/a/52869830>
 function isISODate(str) {
+  // (`toISOString` is 24 characters, or 27 for a year outside 0000-9999, so
+  //  no other string can pass the last check below; this runs for every
+  //  string of every row and request, and the pattern is not anchored)
+  if (str.length !== 24 && str.length !== 27) return false;
   if (!/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d{3}Z/.test(str)) return false;
   const d = new Date(str);
   return (

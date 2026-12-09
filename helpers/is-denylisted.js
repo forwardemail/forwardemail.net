@@ -38,6 +38,24 @@ async function isDenylisted(value, client, resolver) {
   // lowercase and trim all the values
   value = value.map((v) => punycode.toASCII(v).toLowerCase().trim());
 
+  //
+  // A key is read from Redis once for all the values: a hostname, its root
+  // domain and an address at it are checked against the same keys (about
+  // half of the reads for a message's values are of a key read before)
+  //
+  if (client) {
+    const redis = client;
+    const reads = new Map();
+    client = Object.create(redis, {
+      get: {
+        value(key) {
+          if (!reads.has(key)) reads.set(key, redis.get(key));
+          return reads.get(key);
+        }
+      }
+    });
+  }
+
   for (const v of value) {
     // if the value was in hard-coded denylist then exit early
     if (config.denylist.has(v)) throw createDenylistError(v, 550);

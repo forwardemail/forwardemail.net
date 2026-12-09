@@ -136,6 +136,26 @@ class ManageSieveServer {
     // Track connections
     this.connections = new Set();
 
+    //
+    // Close the sessions of an alias whose password was changed, as the
+    // IMAP and POP3 servers do: one left open could go on changing the
+    // scripts of the alias (e.g. to redirect its mail)
+    //
+    this.subscriber = options.subscriber;
+    if (this.subscriber) {
+      this.subscriber
+        .subscribe('sqlite_auth_reset')
+        .catch((err) => this.logger.error(err, { component: 'ManageSieve' }));
+      this.subscriber.on('message', (channel, aliasId) => {
+        if (channel !== 'sqlite_auth_reset') return;
+        for (const session of this.connections) {
+          if (session.user?.alias_id !== aliasId) continue;
+          this.send(session, `${RESPONSE.BYE} "Password was changed"`);
+          session.socket.end();
+        }
+      });
+    }
+
     // Server events
     this.server.on('error', (error) => {
       this.logger.error(error, { component: 'ManageSieve' });

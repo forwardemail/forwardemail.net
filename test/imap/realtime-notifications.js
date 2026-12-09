@@ -622,3 +622,45 @@ test('a client in IDLE for hours still gets new mail', async (t) => {
   t.notRegex(output, /BYE/);
   t.regex(output, /\* 1 EXISTS/);
 });
+
+test('a message with a part mailsplit cannot read is still stored in the temporary mailbox', async (t) => {
+  const imap = await t.context.connect();
+  await imap.command('SELECT INBOX');
+  await imap.idle();
+
+  await pWaitFor(
+    () => t.context.sqlite.databaseMap.evictAndClose(t.context.alias.id),
+    { timeout: ms('10s') }
+  );
+  // (a part with no empty line after its header, so its 2 MB body is read as
+  //  its header, past mailsplit's limit of 1 MB)
+  const raw = [
+    'From: sender@example.com',
+    'To: recipient@example.com',
+    'Subject: unreadable part',
+    `Message-ID: <${Date.now()}.${Math.random()}@example.com>`,
+    'Content-Type: multipart/mixed; boundary=b',
+    '',
+    '--b',
+    'Content-Type: application/octet-stream',
+    ...Array.from({ length: 160_000 }, () => 'QUJDREVGR0g='),
+    '--b--',
+    ''
+  ].join('\r\n');
+  const result = await Promise.race([
+    t.context.wsp.request(
+      {
+        action: 'tmp',
+        aliases: [{ address: t.context.username, id: t.context.alias.id }],
+        remoteAddress: IP_ADDRESS,
+        date: new Date().toISOString(),
+        raw: Buffer.from(raw)
+      },
+      0
+    ),
+    delay(ms('20s'), 'pending')
+  ]);
+  t.deepEqual(result, {});
+
+  t.regex(await imap.read(/\* 1 EXISTS\r\n/), /\* 1 EXISTS/);
+});

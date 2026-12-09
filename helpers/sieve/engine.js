@@ -83,10 +83,12 @@ function getComparatorName(comparator) {
 //
 // The number a value starts with, as Number.parseFloat reads it, or NaN: a
 // date or time (e.g. "2026-11-04" or "10:30") is not a number, while a
-// score such as "7.50 / 15.00" is 7.5
+// score such as "7.50 / 15.00" is 7.5 (the digits after a "." only with
+// it: "\d+\.?\d*" split a long run of digits every way it could, which took
+// seconds for a header of 10,000 digits)
 //
 function toNumber(value) {
-  const match = /^\s*([+-]?(?:\d+\.?\d*|\.\d+))(?![\d.:-])/.exec(
+  const match = /^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))(?![\d.:-])/.exec(
     toHeaderString(value)
   );
   return match ? Number(match[1]) : Number.NaN;

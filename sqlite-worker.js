@@ -31,6 +31,7 @@ const {
   setWorkerCancelled,
   vacuum
 } = require('#helpers/worker');
+const { getBackupDedupKey } = require('#helpers/acquire-backup-dedup');
 const { getRekeyKey, recoverRekeys } = require('#helpers/recover-rekeys');
 const { REKEY_QUEUE } = require('#helpers/rekey-recovery');
 const {
@@ -84,6 +85,17 @@ const VACUUM_CHANNEL = `sqlite_vacuum_queue:${config.env}`;
 const BUSY_KEY = `sqlite_worker_busy:${config.env}`;
 
 //
+// Copies, integrity checks and compression run below the priority of the
+// SQLite servers on the same host (as in bree.js; threads take the priority
+// of the thread that creates them, and none was created yet).
+//
+try {
+  os.setPriority(10);
+} catch (err) {
+  logger.warn('could not lower the sqlite-worker priority', { err });
+}
+
+//
 // State
 //
 let isShuttingDown = false;
@@ -94,6 +106,26 @@ let activeJobs = 0;
 // the recovery pass must leave these alone).  Keyed by rekey operation.
 //
 const activeRekeyKeys = new Set();
+
+//
+// Backups their owner asked to download that arrived while a job ran: they
+// run next instead of being dropped (the owner was told that an email will
+// follow).  Bounded, and like any Pub/Sub message lost on a restart.
+//
+const pendingDownloads = [];
+
+//
+// A backup dropped because a job runs releases its claims (see
+// helpers/parse-payload.js and helpers/acquire-backup-dedup.js), so a later
+// request can ask again (a sign in asks only once the worker is idle).
+//
+function releaseBackupClaims(payload) {
+  const id = payload?.session?.user?.alias_id;
+  if (!id) return;
+  const keys = [`backup_check:${id}`];
+  if (!payload.email) keys.push(getBackupDedupKey(id));
+  client.del(keys).catch((err) => logger.debug(err));
+}
 
 //
 // Publish busy state to Redis so IMAP/POP3 clients can skip backup requests.
@@ -118,6 +150,16 @@ async function updateBusyCounter(delta) {
 async function processJob(payload, payloadStr) {
   activeJobs++;
   await updateBusyCounter(1);
+
+  //
+  // The busy key expires after 60 seconds (in case this process dies) and a
+  // job can run for longer, so it is renewed while the job runs: otherwise a
+  // sign in claims its daily backup (see helpers/acquire-backup-dedup.js)
+  // for a request that is dropped below.
+  //
+  const busyInterval = setInterval(() => {
+    client.expire(BUSY_KEY, 60).catch((err) => logger.debug(err));
+  }, ms('30s'));
 
   try {
     switch (payload.action) {
@@ -230,7 +272,11 @@ async function processJob(payload, payloadStr) {
       logger.fatal(err, { payload: { ...payload, session: undefined } });
     }
   } finally {
+    clearInterval(busyInterval);
     activeJobs--;
+    // (started before the await below, so no other job takes the slot first)
+    const next = isShuttingDown ? undefined : pendingDownloads.shift();
+    if (next) processJob(next.payload, next.message);
     await updateBusyCounter(-1);
   }
 }
@@ -300,10 +346,16 @@ function onMessage(channel, message) {
   // Concurrency gate: skip backup if at capacity.
   //
   if (payload.action === 'backup' && activeJobs >= MAX_CONCURRENCY) {
+    if (payload.email && pendingDownloads.length < 10) {
+      pendingDownloads.push({ payload, message });
+      return;
+    }
+
     logger.debug('sqlite-worker skipping backup due to concurrency limit', {
       activeJobs,
       alias_id: payload?.session?.user?.alias_id
     });
+    releaseBackupClaims(payload);
     return;
   }
 

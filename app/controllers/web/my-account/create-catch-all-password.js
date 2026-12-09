@@ -121,12 +121,13 @@ async function createCatchAllPassword(ctx) {
       return;
     }
 
+    // (the password can be user-supplied, as in get-alias-password-swal.js)
     const html = ctx.translate(
       'ALIAS_GENERATED_PASSWORD_NO_MOBILE_CONFIG',
       username,
       username,
-      password,
-      password
+      _.escape(password),
+      _.escape(password)
     );
 
     const swal = {

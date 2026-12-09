@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { randomUUID } = require('node:crypto');
 const { setTimeout } = require('node:timers/promises');
 
 const Stripe = require('stripe');
@@ -31,6 +32,17 @@ class RetryHttpClient {
   ) {
     const startTime = Date.now();
     let attempt = 0;
+
+    //
+    // a POST sent again after a timeout or reset may have been done the
+    // first time, so every attempt carries the same idempotency key (the
+    // library only adds one when it does the retries itself)
+    //
+    if (method === 'POST' && !headers['Idempotency-Key'])
+      headers = {
+        ...headers,
+        'Idempotency-Key': `stripe-node-retry-${randomUUID()}`
+      };
 
     // eslint-disable-next-line no-constant-condition
     while (true) {

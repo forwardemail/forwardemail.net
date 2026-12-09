@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const attempt = require('lodash/attempt');
 const camelCase = require('lodash/camelCase');
 const capitalize = require('lodash/capitalize');
 const chunk = require('lodash/chunk');
@@ -57,6 +58,7 @@ const maxBy = require('lodash/maxBy');
 const toPairs = require('lodash/toPairs');
 
 module.exports = {
+  attempt,
   camelCase,
   capitalize,
   chunk,

@@ -6,6 +6,7 @@
 const os = require('node:os');
 const punycode = require('node:punycode');
 const { Buffer } = require('node:buffer');
+const { pipeline } = require('node:stream');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createPublicKey, randomBytes, createHmac } = require('node:crypto');
 
@@ -1008,8 +1009,11 @@ async function processEmail({ email, port = 25, resolver, client }) {
       domain = await domain.save();
     }
 
+    // (with pipeline an error of any stream, such as mailsplit refusing a
+    //  header over 1 MB, rejects: with pipe it was uncaught and this never
+    //  settled)
     const unsigned = await getStream.buffer(
-      intoStream(message).pipe(splitter).pipe(joiner)
+      pipeline(intoStream(message), splitter, joiner, () => {})
     );
 
     //

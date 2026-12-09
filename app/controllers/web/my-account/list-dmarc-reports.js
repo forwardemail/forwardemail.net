@@ -248,10 +248,6 @@ async function listDmarcReports(ctx) {
       .exec()
   ]);
 
-  // Get total count for pagination
-  const itemCount = await Logs.countDocuments(baseMatch);
-  const pageCount = Math.ceil(itemCount / ctx.query.limit);
-
   // Process total stats
   const stats = totalStats[0] || {
     report_count: 0,
@@ -262,6 +258,10 @@ async function listDmarcReports(ctx) {
     quarantined: 0,
     rejected: 0
   };
+
+  // total count for pagination (the same match as the totals above)
+  const itemCount = stats.report_count;
+  const pageCount = Math.ceil(itemCount / ctx.query.limit);
 
   // Calculate percentages
   const spfAlignedPct =

@@ -2351,7 +2351,12 @@ async function forward(recipient, headers, session, body) {
       const rootDomain = parseRootDomain(
         parseHostFromDomainOrAddress(recipient.recipient)
       );
-      if (!json.domains.includes(rootDomain)) json.domains.push(rootDomain);
+      // (the list is only needed until the alert below is sent: it is not
+      //  added to after that, so what is read and written here for every
+      //  message stays small however many domains forward to the address)
+      if (json.sent) json.domains = json.domains.slice(0, 20);
+      else if (!json.domains.includes(rootDomain))
+        json.domains.push(rootDomain);
       json.email = recipient.to[0].toLowerCase();
       // rudimentary email alert to admins if we detect the count was >= 20
       if (!json.sent && json.domains.length >= 20) {

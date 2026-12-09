@@ -113,7 +113,24 @@ async function mapper(id) {
       return;
 
     // get recipients and the majority favored locale
-    const { to, locale } = await Domains.getToAndMajorityLocaleByDomain(domain);
+    let to;
+    let locale;
+    try {
+      ({ to, locale } = await Domains.getToAndMajorityLocaleByDomain(domain));
+    } catch (err) {
+      //
+      // no admin left to email (e.g. they are all banned): store that it was
+      // looked at, otherwise it keeps the oldest `last_checked_at`, is read
+      // first on every run and counts against MAX_DOMAINS_PER_RUN, ahead of
+      // the domains that can be checked
+      // (an admin that has yet to verify their email is tried again each run)
+      //
+      if (err.message === 'Domain had zero admins')
+        await Domains.findByIdAndUpdate(domain._id, {
+          $set: { last_checked_at: new Date() }
+        });
+      throw err;
+    }
 
     // set locale of domain
     domain.locale = locale;
@@ -198,6 +215,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -225,6 +245,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -254,6 +277,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {
@@ -286,6 +312,9 @@ async function mapper(id) {
           hasEncryptedTxtRecord,
           errorMessage
         }
+      }).catch((err) => {
+        // (every admin opted out of it: count it as sent)
+        if (!err.noRecipients) throw err;
       });
       // store that we sent this email
       await Domains.findByIdAndUpdate(domain._id, {

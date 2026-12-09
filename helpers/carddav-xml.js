@@ -290,7 +290,8 @@ function getFilterErrorXML(errorMessage) {
   const xml = xmlbuilder.create('d:multistatus', {
     version: '1.0',
     // eslint-disable-next-line unicorn/text-encoding-identifier-case
-    encoding: 'UTF-8'
+    encoding: 'UTF-8',
+    invalidCharReplacement: ''
   });
 
   xml.att('xmlns:d', 'DAV:');
@@ -309,10 +310,14 @@ function getFilterErrorXML(errorMessage) {
  * @returns {string} - XML string
  */
 function getMultistatusXML(responses) {
+  // (a character XML 1.0 cannot hold, e.g. a control character in a stored
+  //  vCard, is dropped, as otherwise it made every REPORT of the address
+  //  book fail)
   const xml = xmlbuilder.create('d:multistatus', {
     version: '1.0',
     // eslint-disable-next-line unicorn/text-encoding-identifier-case
-    encoding: 'UTF-8'
+    encoding: 'UTF-8',
+    invalidCharReplacement: ''
   });
 
   xml.att('xmlns:d', 'DAV:');
@@ -670,7 +675,8 @@ function getSyncCollectionXML(addressBook, changes, props) {
   const xml = xmlbuilder.create('d:multistatus', {
     version: '1.0',
     // eslint-disable-next-line unicorn/text-encoding-identifier-case
-    encoding: 'UTF-8'
+    encoding: 'UTF-8',
+    invalidCharReplacement: ''
   });
 
   xml.att('xmlns:d', 'DAV:');

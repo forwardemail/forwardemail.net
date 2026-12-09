@@ -172,12 +172,14 @@ function resolveToIANA(tzid) {
     .trim();
 
   // If it looks like an IANA name (contains '/'), validate it
+  // (and return its canonical form: Intl accepts any letter case, so each
+  //  spelling of one zone would otherwise be scanned and cached on its own)
   if (cleaned.includes('/')) {
     try {
       // Use Intl to validate the timezone name
-      // eslint-disable-next-line no-new
-      new Intl.DateTimeFormat('en-US', { timeZone: cleaned });
-      return cleaned;
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: cleaned
+      }).resolvedOptions().timeZone;
     } catch {
       // Not a valid IANA name, fall through
     }

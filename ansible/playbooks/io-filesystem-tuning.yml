@@ -167,7 +167,9 @@
       when: data_dir_check.stat.exists
       changed_when: false
 
+    # (block devices only: the rules above are for the data disk, and a full
+    # trigger replays every rule for every device, network included)
     - name: Trigger udev rules
-      command: udevadm trigger
+      command: udevadm trigger --action=change --subsystem-match=block
       when: data_dir_check.stat.exists
       changed_when: false

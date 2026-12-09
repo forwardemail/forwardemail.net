@@ -1220,14 +1220,21 @@ async function getDefaultCalendar(instance, ctx, calendars) {
  */
 function eventHasUid(icalStr, uidVariants) {
   try {
-    // Fast pre-filter: skip expensive ICAL.parse if the UID doesn't even
-    // appear as a substring in the raw ICS text.  For calendars with
+    // Fast pre-filter: skip expensive ICAL.parse unless a UID line (once
+    // unfolded) ends with one of the variants.  For calendars with
     // thousands of events this turns an O(n * parse_cost) scan into
     // O(n * indexOf_cost) for non-matching events (~1000x faster).
-    const icalLower = icalStr.toLowerCase();
+    // (a substring anywhere was not enough: the UID comes from an emailed
+    // invite, and one such as "vevent" made every event in it be parsed)
+    const endings = uidVariants.map((variant) => `:${variant.toLowerCase()}`);
     let maybeMatch = false;
-    for (const variant of uidVariants) {
-      if (icalLower.includes(variant.toLowerCase())) {
+    for (const line of icalStr
+      .replace(/\r?\n[ \t]/g, '')
+      .toLowerCase()
+      .split(/\r?\n/)) {
+      if (!line.startsWith('uid:') && !line.startsWith('uid;')) continue;
+      const value = line.trimEnd();
+      if (endings.some((ending) => value.endsWith(ending))) {
         maybeMatch = true;
         break;
       }

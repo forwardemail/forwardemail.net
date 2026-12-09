@@ -6,6 +6,7 @@
 const path = require('node:path');
 
 const Meta = require('koa-meta');
+const ms = require('ms');
 const pug = require('pug');
 const { parse } = require('node-html-parser');
 
@@ -35,22 +36,44 @@ function loadMeta(ctx) {
 // #send-mail-as-content). The redesigned page reads every answer from `faq`,
 // so without it the render throws and every scrape comes back empty. Loading
 // the index fails soft — a miss renders the empty FAQ rather than throwing.
-async function renderFaqHtml(ctx, locale) {
+//
+// The answers scraped depend only on the locale, and the markdown changes only
+// on deploy (which restarts the process), so they are kept per process and per
+// locale: rendering and parsing the whole FAQ page took far too long to do on
+// every visit to these guides. A failed index load is not kept.
+const MEMO_TTL = ms('1h');
+const memo = new Map();
+
+async function getFaqAnswers(ctx, locale) {
+  const hit = memo.get(locale);
+  if (hit && hit.expires > Date.now()) return hit.answers;
+
   const faq = await getFaqIndex(ctx.client, config.views.root, locale).catch(
     (err) => {
       ctx.logger.error(err);
       return undefined;
     }
   );
-  return pug.renderFile(FAQ_INDEX, {
-    ...ctx.state,
-    faq,
-    locale,
-    // make flash a noop so we don't interfere with messages/session
-    flash() {
-      return {};
-    }
-  });
+  const root = parse(
+    pug.renderFile(FAQ_INDEX, {
+      ...ctx.state,
+      faq,
+      locale,
+      // make flash a noop so we don't interfere with messages/session
+      flash() {
+        return {};
+      }
+    })
+  );
+  const answers = {
+    smtpInstructions: root.querySelector('#smtp-instructions')?.outerHTML,
+    sendMailAsContent: root.querySelector('#send-mail-as-content')?.outerHTML,
+    // its content only: the view's own column is #legacy-free-guide (the
+    // anchor the pricing pages link to), and the page held that id twice
+    legacyFreeGuide: root.querySelector('#legacy-free-guide')?.innerHTML
+  };
+  if (faq) memo.set(locale, { answers, expires: Date.now() + MEMO_TTL });
+  return answers;
 }
 
 async function sendEmailWithCustomDomainSMTP(ctx, next) {
@@ -58,20 +81,15 @@ async function sendEmailWithCustomDomainSMTP(ctx, next) {
 
   // dynamically load the Send Email with Custom Domain SMTP guide from FAQ
   try {
-    const root = parse(await renderFaqHtml(ctx, ctx.locale));
-    ctx.state.sendEmailWithCustomDomainSMTP =
-      root.querySelector('#smtp-instructions').outerHTML;
-  } catch (err) {
-    ctx.logger.error(err);
+    let answers = await getFaqAnswers(ctx, ctx.locale);
     //
-    // NOTE: if the locale was not "en" then try again
+    // NOTE: if the locale did not have it then use "en"
     //       (this is due to translation bug issues)
     //
-    try {
-      const root = parse(await renderFaqHtml(ctx, 'en'));
-      ctx.state.sendEmailWithCustomDomainSMTP =
-        root.querySelector('#smtp-instructions').outerHTML;
-    } catch {}
+    if (!answers.smtpInstructions) answers = await getFaqAnswers(ctx, 'en');
+    ctx.state.sendEmailWithCustomDomainSMTP = answers.smtpInstructions;
+  } catch (err) {
+    ctx.logger.error(err);
   }
 
   return next();
@@ -82,33 +100,17 @@ async function sendMailAs(ctx, next) {
 
   // dynamically load the Send Mail As guide from FAQ
   try {
-    const root = parse(await renderFaqHtml(ctx, ctx.locale));
-    ctx.state.sendMailAsContent = root.querySelector(
-      '#send-mail-as-content'
-    ).outerHTML;
-    // its content only: the view's own column is #legacy-free-guide (the
-    // anchor the pricing pages link to), and the page held that id twice
-    ctx.state.legacyFreeGuide =
-      root.querySelector('#legacy-free-guide').innerHTML;
-  } catch (err) {
+    let answers = await getFaqAnswers(ctx, ctx.locale);
     //
-    // NOTE: typical output/error is:
-    //       `TypeError: Cannot read properties of null (reading 'outerHTML')`
-    if (err.message.includes('Cannot read properties of null'))
-      ctx.logger.debug(err);
-    else ctx.logger.error(err);
-    //
-    // NOTE: if the locale was not "en" then try again
+    // NOTE: if the locale did not have it then use "en"
     //       (this is due to translation bug issues)
     //
-    try {
-      const root = parse(await renderFaqHtml(ctx, 'en'));
-      ctx.state.sendMailAsContent = root.querySelector(
-        '#send-mail-as-content'
-      ).outerHTML;
-      ctx.state.legacyFreeGuide =
-        root.querySelector('#legacy-free-guide').innerHTML;
-    } catch {}
+    if (!answers.sendMailAsContent || !answers.legacyFreeGuide)
+      answers = await getFaqAnswers(ctx, 'en');
+    ctx.state.sendMailAsContent = answers.sendMailAsContent;
+    ctx.state.legacyFreeGuide = answers.legacyFreeGuide;
+  } catch (err) {
+    ctx.logger.error(err);
   }
 
   return next();

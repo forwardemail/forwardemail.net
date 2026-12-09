@@ -3224,60 +3224,61 @@ async function getToAndMajorityLocaleByDomain(domain, user) {
 
 Domains.statics.getToAndMajorityLocaleByDomain = getToAndMajorityLocaleByDomain;
 
+//
+// (one pass from left to right, as in `helpers/get-forwarding-addresses.js`:
+// splitting off one entry and recursing on a copy of the rest was quadratic
+// in the length of the record and overflowed the stack on a long one)
+//
 function splitString(string_) {
-  if (string_.indexOf('/') === 0) {
-    // Find the end of the first regex entry by checking all flag endings.
-    // We look for the earliest (leftmost) occurrence of any ending so that
-    // we split at the first regex's boundary, not a later regex's ending.
-    const SPLIT_REGEX_FLAG_ENDINGS = ['/gi:', '/ig:', '/g:', '/i:', '/:'];
-    let index = -1;
-    if (string_.includes(',/')) {
-      // Multiple regex entries — find the closing slash-colon of the FIRST
-      const boundary = string_.indexOf(',/');
-      let earliest = -1;
+  const SPLIT_REGEX_FLAG_ENDINGS = ['/gi:', '/ig:', '/g:', '/i:', '/:'];
+  // next index of each ending (-1 for none), looked up again only once an
+  // entry starts at or past it
+  const nextEnding = new Map();
+  const entries = [];
+  let start = 0;
+  for (;;) {
+    let lastComma;
+    if (string_.startsWith('/', start)) {
+      // Find the end of the regex entry by checking all flag endings.
+      // We look for the earliest (leftmost) occurrence of any ending, which
+      // must close before the next regex entry (",/") if there is one, so
+      // that we split at this regex's boundary, not a later regex's ending.
+      const boundary = string_.indexOf(',/', start);
+      let index = -1;
       for (const ending of SPLIT_REGEX_FLAG_ENDINGS) {
-        const pos = string_.indexOf(ending, 1);
-        if (pos !== -1 && pos < boundary && (earliest === -1 || pos < earliest))
-          earliest = pos + ending.length - 1;
+        let pos = nextEnding.get(ending);
+        if (pos === undefined || (pos !== -1 && pos <= start)) {
+          pos = string_.indexOf(ending, start + 1);
+          nextEnding.set(ending, pos);
+        }
+
+        if (
+          pos !== -1 &&
+          (boundary === -1 || pos < boundary) &&
+          (index === -1 || pos < index)
+        )
+          index = pos + ending.length - 1;
       }
 
-      index = earliest;
-    } else {
-      // Single regex entry — find the earliest ending
+      // If no recognized ending found, treat the rest as one entry
       // (this avoids splitting on commas inside the regex pattern)
-      let earliest = -1;
-      for (const ending of SPLIT_REGEX_FLAG_ENDINGS) {
-        const pos = string_.indexOf(ending, 1);
-        if (pos !== -1 && (earliest === -1 || pos < earliest))
-          earliest = pos + ending.length - 1;
+      lastComma = index === -1 ? -1 : string_.indexOf(',', index);
+      if (lastComma === string_.length - 1) {
+        entries.push(string_.slice(start, lastComma));
+        return entries;
       }
-
-      index = earliest;
+    } else {
+      lastComma = string_.indexOf(',', start);
     }
 
-    // If no recognized ending found, treat entire string as one entry
-    if (index === -1) return [string_];
-    const lastComma = string_.indexOf(',', index);
     if (lastComma === -1) {
-      return [string_];
+      entries.push(string_.slice(start));
+      return entries;
     }
 
-    if (lastComma === string_.length - 1) {
-      return [string_.slice(0, lastComma)];
-    }
-
-    return [
-      string_.slice(0, lastComma),
-      ...splitString(string_.slice(lastComma + 1))
-    ];
+    entries.push(string_.slice(start, lastComma));
+    start = lastComma + 1;
   }
-
-  return string_.includes(',')
-    ? [
-        string_.slice(0, string_.indexOf(',')),
-        ...splitString(string_.slice(string_.indexOf(',') + 1))
-      ]
-    : [string_];
 }
 
 // eslint-disable-next-line max-params

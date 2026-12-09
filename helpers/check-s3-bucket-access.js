@@ -117,11 +117,24 @@ async function _anonymousRequest(url, timeout, resolver) {
   }
 
   return new Promise((resolve) => {
+    //
+    // The socket timeout below only limits the time between two bytes, and
+    // the endpoint is any server the owner of the bucket runs: a response
+    // sent a byte at a time would hold the caller (a backup, in the one job
+    // slot of the sqlite-worker) for hours.  The request as a whole therefore
+    // gets `timeout` as well.
+    //
+    let req;
+    const deadline = setTimeout(() => {
+      if (req) req.destroy();
+      resolve(false);
+    }, timeout);
+
     try {
       const parsedUrl = new URL(url);
       const transport = parsedUrl.protocol === 'https:' ? https : http;
 
-      const req = transport.get(
+      req = transport.get(
         url,
         {
           timeout,
@@ -173,14 +186,16 @@ async function _anonymousRequest(url, timeout, resolver) {
           }
         },
         (res) => {
-          // Consume the response body to free up resources
-          res.resume();
+          clearTimeout(deadline);
           // 200 means the bucket listing is publicly accessible
           resolve(res.statusCode === 200);
+          // Only the status is needed (and the body may never end)
+          res.destroy();
         }
       );
 
       req.on('error', () => {
+        clearTimeout(deadline);
         // Network error, DNS failure, etc. — treat as not public
         resolve(false);
       });
@@ -190,6 +205,7 @@ async function _anonymousRequest(url, timeout, resolver) {
         resolve(false);
       });
     } catch {
+      clearTimeout(deadline);
       // URL parsing or other error — treat as not public
       resolve(false);
     }

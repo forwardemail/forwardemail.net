@@ -52,42 +52,40 @@ async function invalidateOtherSessions(ctx) {
  * ctx.state.user that is not the current session.  Runs in the background.
  */
 async function scanAndPurgeOrphanedSessions(ctx) {
-  const stream = ctx.client.scanStream({
+  for await (const keys of ctx.client.scanStream({
     match: 'koa:sess:*',
-    type: 'string'
-  });
-
-  await new Promise((resolve) => {
-    stream.on('data', (keys) => {
-      if (!keys || keys.length === 0) return;
-      for (const key of keys) {
-        // fire-and-forget per key; errors logged individually
-        (async () => {
-          try {
-            const value = await ctx.client.get(key);
-            if (!value) return;
-            const json = JSON.parse(value);
-            const id = key.replace('koa:sess:', '');
-            if (
-              id !== ctx.sessionId &&
-              json?.passport?.user === ctx.state.user.id
-            ) {
-              await ctx.client.del(key);
-            }
-          } catch (err) {
-            ctx.logger.fatal(err);
-          }
-        })();
+    type: 'string',
+    // (a SCAN reads about this many keys: without it Redis reads 10 at a
+    // time, a round trip for every 10 keys of the whole keyspace)
+    count: 1000,
+    // hold one page at a time
+    highWaterMark: 1
+  })) {
+    if (!keys || keys.length === 0) continue;
+    try {
+      // the page's sessions in one round trip (instead of a GET for each)
+      const values = await ctx.client.mget(keys);
+      const toDelete = [];
+      for (const [i, key] of keys.entries()) {
+        if (!values[i]) continue;
+        try {
+          const json = JSON.parse(values[i]);
+          const id = key.replace('koa:sess:', '');
+          if (
+            id !== ctx.sessionId &&
+            json?.passport?.user === ctx.state.user.id
+          )
+            toDelete.push(key);
+        } catch (err) {
+          ctx.logger.fatal(err);
+        }
       }
-    });
-    stream.on('error', (err) => {
+
+      if (toDelete.length > 0) await ctx.client.del(...toDelete);
+    } catch (err) {
       ctx.logger.fatal(err);
-      resolve();
-    });
-    stream.on('end', () => {
-      resolve();
-    });
-  });
+    }
+  }
 }
 
 module.exports = invalidateOtherSessions;

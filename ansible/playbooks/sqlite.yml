@@ -133,7 +133,11 @@
         value: "{{ item.value }}"
         state: present
         reload: true
-        sysctl_file: /etc/sysctl.d/99-sqlite-wal.conf
+        # (at boot the last file to set a value wins: this one sorts after
+        #  99-sqlite.conf and after 99-sysctl.conf, the link to /etc/sysctl.conf
+        #  that security.yml writes; 99-sqlite-wal.conf sorted before both, so
+        #  a reboot put the generic values back)
+        sysctl_file: /etc/sysctl.d/99-zz-sqlite-wal.conf
       loop:
         #
         # --- Virtual Memory (SQLite-specific overrides) ---
@@ -148,11 +152,12 @@
 
         # Use absolute dirty bytes instead of ratios for predictable writeback.
         # This prevents bursty WAL checkpoints from stalling all writers.
-        # (overrides high-traffic dirty_ratio=20 / dirty_background_ratio=10)
+        # (overrides high-traffic dirty_ratio=20 / dirty_background_ratio=10:
+        #  the kernel sets each ratio to 0 when its bytes value is written.
+        #  The ratios are not written here: writing dirty_background_ratio,
+        #  even as 0, set dirty_background_bytes back to 0)
         - { name: 'vm.dirty_bytes', value: '{{ dirty_bytes }}' }
         - { name: 'vm.dirty_background_bytes', value: '{{ dirty_background_bytes }}' }
-        - { name: 'vm.dirty_ratio', value: '0' }
-        - { name: 'vm.dirty_background_ratio', value: '0' }
 
         # Shorten writeback expiry to 3s (high-traffic uses 30s).
         # Ensures WAL checkpoint writes are flushed promptly.
@@ -179,6 +184,11 @@
         # Increase inotify limits for file monitoring (PM2, etc.)
         - { name: 'fs.inotify.max_user_watches', value: '524288' }
         - { name: 'fs.inotify.max_user_instances', value: '1024' }
+
+    - name: Remove the SQLite WAL kernel parameters file under its earlier name
+      ansible.builtin.file:
+        path: /etc/sysctl.d/99-sqlite-wal.conf
+        state: absent
 
     - name: Display computed tuning values
       ansible.builtin.debug:

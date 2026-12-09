@@ -1213,7 +1213,7 @@ async function retrieveDomainBilling(ctx) {
     if (isSANB(ctx.query.paypal_order_id)) {
       const agent = await paypalAgent();
       const { body } = await agent.get(
-        `/v2/checkout/orders/${ctx.query.paypal_order_id}`
+        `/v2/checkout/orders/${encodeURIComponent(ctx.query.paypal_order_id)}`
       );
       if (
         !_.isObject(body) ||
@@ -1503,7 +1503,9 @@ ${encode(safeStringify(parseErr(err), null, 2))}</code></pre>`
     if (isSANB(ctx.query.paypal_subscription_id)) {
       const agent2 = await paypalAgent();
       let { body } = await agent2.get(
-        `/v1/billing/subscriptions/${ctx.query.paypal_subscription_id}`
+        `/v1/billing/subscriptions/${encodeURIComponent(
+          ctx.query.paypal_subscription_id
+        )}`
       );
 
       // validate subscription is active (or approved, see below)
@@ -1590,7 +1592,9 @@ ${encode(safeStringify(parseErr(err), null, 2))}</code></pre>`
 
         for (let i = 0; i < 3; i++) {
           ({ body } = await agent2.get(
-            `/v1/billing/subscriptions/${ctx.query.paypal_subscription_id}`
+            `/v1/billing/subscriptions/${encodeURIComponent(
+              ctx.query.paypal_subscription_id
+            )}`
           ));
           if (body?.status !== 'APPROVED') break;
           await timers.setTimeout(ACTIVATION_DELAY);

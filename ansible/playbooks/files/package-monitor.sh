@@ -117,17 +117,15 @@ compare_packages() {
     # Find removed packages
     local removed=$(comm -23 <(echo "$old_state" | sort) <(echo "$new_state" | sort))
 
-    # Find upgraded packages (version changed)
-    local upgraded=""
-    while IFS= read -r line; do
-        local pkg_name=$(echo "$line" | awk '{print $1}')
-        local old_version=$(echo "$old_state" | grep "^$pkg_name " 2>/dev/null | awk '{print $2}' || true)
-        local new_version=$(echo "$new_state" | grep "^$pkg_name " 2>/dev/null | awk '{print $2}' || true)
-
-        if [ -n "$old_version" ] && [ -n "$new_version" ] && [ "$old_version" != "$new_version" ]; then
-            upgraded+="$pkg_name: $old_version → $new_version\n"
-        fi
-    done <<< "$(echo "$new_state" | awk '{print $1}' | sort -u)"
+    # Find upgraded packages (version changed), in one pass over both lists
+    # (not a grep of both lists per package, thousands of processes an hour)
+    local upgraded
+    upgraded=$(awk '
+        NR == FNR { if ($2 != "") old[$1] = $2; next }
+        $2 != "" && ($1 in old) && old[$1] != $2 && !seen[$1]++ {
+            printf "%s: %s → %s\\n", $1, old[$1], $2
+        }
+    ' <(echo "$old_state") <(echo "$new_state" | sort))
 
     echo "$installed|$removed|$upgraded"
 }

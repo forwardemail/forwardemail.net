@@ -184,6 +184,43 @@ const REDACTED_FIELDS = new Set([
 ]);
 
 //
+// A Buffer in the error or meta (e.g. the raw message on a payload) is walked
+// one key per byte by `safeStringify` and cloned as an array of numbers, and a
+// socket or database handle (e.g. on an IMAP session) is walked with all that
+// it points to: a 10 MB message blocked the event loop for six seconds.  The
+// redaction in the hook below replaces these once cloned, so they are left
+// out of the clone instead (the plain objects and arrays on the way to them
+// are copied, so that what the caller passed is not mutated).
+//
+function omitHeavy(obj, ancestors = []) {
+  if (!hasMixin || !(Array.isArray(obj) || _.isPlainObject(obj))) return obj;
+  let copy;
+  ancestors.push(obj);
+  for (const key of Array.isArray(obj) ? obj.keys() : Object.keys(obj)) {
+    const val = obj[key];
+    if (typeof val !== 'object' || val === null) continue;
+    let light;
+    // (as `safeStringify` writes it, since the copy would not be the ancestor)
+    if (ancestors.includes(val)) light = '[Circular]';
+    else if (REDACTED_FIELDS.has(key)) light = 'REDACTED';
+    else if (ArrayBuffer.isView(val))
+      light = { type: 'Buffer', data: 'REDACTED' };
+    // (what `safeStringify` writes for it, without walking all that it
+    //  points to first, e.g. the app and config of a Koa request on a
+    //  CalDAV, CardDAV or API session)
+    else if (typeof val.toJSON === 'function')
+      light = omitHeavy(val.toJSON(key), ancestors);
+    else light = omitHeavy(val, ancestors);
+    if (light === val) continue;
+    if (!copy) copy = _.clone(obj);
+    copy[key] = light;
+  }
+
+  ancestors.pop();
+  return copy || obj;
+}
+
+//
 // NOTE: if you update the two constants below,
 //       then also update `app/models/log.js` similar usage
 //
@@ -250,7 +287,8 @@ function runLogSave(save) {
 // same refused message again and again).  Most name their hour, so the
 // oldest are let go first.
 //
-const LOG_HASHES_MAX = 10_000;
+// (no numeric separator: see the log hook below)
+const LOG_HASHES_MAX = 10 * 1000;
 const logHashes = new Set();
 
 function isStoredHash(hash) {
@@ -449,14 +487,13 @@ async function hook(err, message, meta) {
       //
       // (not one unique by itself, `ignore_hook: false`, which never repeats)
       //
+      // (no optional chaining or catch binding: this file is also bundled
+      //  for the browser, whose bundler parses ES2017 only)
+      //
       let hash;
-      if (log?.meta?.ignore_hook !== false) {
-        try {
-          hash = conn.models.Logs.getQueryHash(log);
-        } catch {
-          return;
-        }
-
+      if (!log.meta || log.meta.ignore_hook !== false) {
+        hash = _.attempt(() => conn.models.Logs.getQueryHash(log));
+        if (_.isError(hash)) return;
         if (isStoredHash(hash)) return;
         log.hash = hash;
       }
@@ -604,7 +641,7 @@ for (const level of logger.config.levels) {
 
     // clone the data so that we don't mutate it
     if (typeof isCodeBug === 'function' && typeof err === 'object') {
-      err = JSON.parse(safeStringify(parseErr(err)));
+      err = JSON.parse(safeStringify(omitHeavy(parseErr(err))));
       // add `isCodeBug` parsing here to `err` (safeguard)
       err.isCodeBug = isCodeBug(err);
     }
@@ -631,7 +668,7 @@ for (const level of logger.config.levels) {
       )
         resolver = meta.resolver;
 
-      meta = JSON.parse(safeStringify(meta));
+      meta = JSON.parse(safeStringify(omitHeavy(meta)));
       if (resolver) meta.resolver = resolver;
     }
 

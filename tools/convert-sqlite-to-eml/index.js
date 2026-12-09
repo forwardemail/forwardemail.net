@@ -25,6 +25,7 @@ import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline';
 import { PassThrough } from 'node:stream';
+import { finished } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import Database from 'better-sqlite3-multiple-ciphers';
 import archiver from 'archiver';
@@ -533,6 +534,12 @@ async function convert(options) {
 
     archive.pipe(output);
 
+    const done = new Promise((resolve, reject) => {
+      archive.on('error', reject);
+      output.on('error', reject);
+      output.on('close', resolve);
+    });
+
     const resourceSummary = appendContactsAndCalendarsToArchive({
       archive,
       database,
@@ -596,6 +603,11 @@ async function convert(options) {
 
       const stream = rebuildMessage(database, mimeTree);
       archive.append(stream, { name });
+      // (a message is built in memory as soon as its stream is made, so the
+      // next one is made once the archive has read this one: otherwise the
+      // whole mailbox is held in memory at once)
+      // eslint-disable-next-line no-await-in-loop
+      await Promise.race([finished(stream), done]);
 
       processed++;
       if (processed % 100 === 0 || processed === messageCount) {
@@ -609,10 +621,7 @@ async function convert(options) {
       log(`  Warning: ${error.message}`);
     });
 
-    await new Promise((resolve, reject) => {
-      archive.on('error', reject);
-      output.on('close', resolve);
-    });
+    await done;
 
     const archiveSize = fs.statSync(outputPath).size;
 

@@ -174,7 +174,9 @@ async function getPGPResults({
             email: envelope.to
           });
 
-          logger.info('binaryKey', { binaryKey });
+          // (not at the info level: a key is up to 1 MB from the
+          // recipient's server, and the logger would clone every byte of it)
+          logger.debug('binaryKey', { binaryKey });
 
           publicKey = await readKey({
             binaryKey
@@ -755,7 +757,14 @@ async function deliver(
             resolver,
             logger,
             cache,
-            client
+            client,
+            // (a message that requires TLS requires it of the next MX host
+            //  too: it is not sent there in plaintext after a TLS error)
+            envelope: {
+              requireTLS: Boolean(
+                email?.requireTLS || session.envelope.requireTLS
+              )
+            }
           },
           err
         );

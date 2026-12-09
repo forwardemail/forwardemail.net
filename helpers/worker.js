@@ -1491,7 +1491,9 @@ async function backup(payload) {
 
       err.freemem = os.freemem();
       err.minFreeMem = workerConfig.MIN_FREE_MEM;
-      err.payload = payload;
+      // (without the session: it holds the mailbox password, and this error
+      // is emailed to admins below)
+      err.payload = { ...payload, session: undefined };
       throw err;
     }
 
@@ -1590,6 +1592,14 @@ async function backup(payload) {
       logger.warn(err, { payload });
     }
 
+    //
+    // The temporary file may exist from here on, whole or in part, and is
+    // removed below however the backup ends (a copy or an archive that failed
+    // part way, e.g. on a full disk, left a file of up to the size of the
+    // mailbox on the volume for a day, see jobs/cleanup-sqlite.js)
+    //
+    backup = true;
+
     switch (payload.format) {
       case 'sqlite': {
         // create backup
@@ -1600,8 +1610,6 @@ async function backup(payload) {
         await closeDatabase(db);
 
         if (isCancelled) throw new ServerShutdownError();
-
-        backup = true;
 
         //
         // open the backup to ensure that encryption still valid
@@ -1846,9 +1854,6 @@ async function backup(payload) {
     // Close db handle for mbox/eml cases (sqlite case already closes it)
     if (db && db.open) await closeDatabase(db);
 
-    // The temporary backup now exists and must be cleaned up for every format.
-    backup = true;
-
     // calculate hash of file
     const hash = await hasha.fromFile(tmp, { algorithm: 'sha256' });
 
@@ -1888,7 +1893,9 @@ async function backup(payload) {
     if (isCancelled) throw new ServerShutdownError();
 
     if (shouldUpload) {
-      const source = fs.createReadStream(tmp);
+      // (read 1 MB at a time: the limiter is asked in Redis once per chunk,
+      // which at the default 64 KB was about 950 times a second)
+      const source = fs.createReadStream(tmp, { highWaterMark: 1024 * 1024 });
       const body = source.pipe(
         createThrottleStream(BACKUP_UPLOAD_BYTES_PER_SECOND, {
           limiter: backupUploadLimiter
@@ -1912,7 +1919,20 @@ async function backup(payload) {
           Metadata: { hash }
         }
       });
-      await upload.done();
+
+      // (an endpoint that reads a few bytes at a time never trips the idle
+      // timeout of the client, so the upload has an overall deadline: at
+      // least 64 KB/s on average, and ten minutes for the smallest)
+      const { size } = await fs.promises.stat(tmp);
+      const timer = globalThis.setTimeout(() => {
+        upload.abort();
+        source.destroy();
+      }, Math.min(Math.max(ms('10m'), (size / 65536) * 1000), 2 ** 31 - 1));
+      try {
+        await upload.done();
+      } finally {
+        clearTimeout(timer);
+      }
 
       // Immediately unlink tmp file to release page cache
       try {

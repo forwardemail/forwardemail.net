@@ -27,6 +27,7 @@ const sanitizeHtml = require('sanitize-html');
 
 const deduplicateCalendarEvents = require('#helpers/deduplicate-calendar-events');
 const ensureDavQuota = require('#helpers/ensure-dav-quota');
+const forEachInBatches = require('#helpers/for-each-in-batches');
 const Aliases = require('#models/aliases');
 const CalendarEvents = require('#models/calendar-events');
 const Calendars = require('#models/calendars');
@@ -2468,6 +2469,15 @@ class CalDAV extends API {
       return calendar;
     }
 
+    // a calendar put whole is stored in the mailbox, as an event put on its
+    // own is (see `createEvent`)
+    await ensureDavQuota(
+      ctx,
+      typeof ctx.request.body === 'string'
+        ? Buffer.byteLength(ctx.request.body)
+        : 0
+    );
+
     //
     // 1) parse `ctx.request.body` for VCALENDAR and all VEVENT's
     // 2) update the calendar metadata based off VCALENDAR
@@ -2711,10 +2721,10 @@ class CalDAV extends API {
           const calendarEvents = await CalendarEvents.create(events);
 
           // already wrapped with try/catch
-          await Promise.all(
-            calendarEvents.map((calendarEvent) =>
-              this.sendEmailWithICS(ctx, calendar, calendarEvent, 'REQUEST')
-            )
+          // (a few at a time: each one reads the alias and the domain, and
+          // a calendar put whole can hold thousands of events)
+          await forEachInBatches(calendarEvents, (calendarEvent) =>
+            this.sendEmailWithICS(ctx, calendar, calendarEvent, 'REQUEST')
           );
           ctx.logger.debug('created events', {
             count: calendarEvents.length,
@@ -2998,10 +3008,26 @@ class CalDAV extends API {
         $lte: end.toISOString()
       };
 
+    //
+    // Performance: as in getEventsForCalendar, skip the large `ical`
+    // column when the client does not request calendar-data (these rows
+    // are matched by date in SQL and are not parsed below)
+    //
     const nonRecurringEvents = await CalendarEvents.find(
       this,
       ctx.state.session,
-      nonRecurringFilter
+      nonRecurringFilter,
+      fullData
+        ? {}
+        : {
+            eventId: true,
+            href: true,
+            deleted_at: true,
+            componentType: true,
+            updated_at: true,
+            calendar: true,
+            scheduleTag: true
+          }
     );
 
     ctx.logger.debug('non-recurring events matched at SQL level', {
@@ -4674,6 +4700,9 @@ class CalDAV extends API {
             `Attachment exceeds maximum size of ${MAX_ATTACHMENT_SIZE} bytes`
           );
         }
+
+        // (as attachment-add: it stores up to as much)
+        await ensureDavQuota(ctx, contentLength || 0);
 
         const chunks = [];
         let totalBytes = 0;

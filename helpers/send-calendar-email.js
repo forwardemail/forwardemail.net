@@ -462,12 +462,17 @@ function buildICS(ctx, events, calendar, method = false, isWhole = false) {
     // causing events to not appear after sync-collection or
     // calendar-query responses.
     //
-    const healedIcal = ensureICSTimestamps(
+    // (parsed once: the healed component is used as it is)
+    const healed = ensureICSTimestamps(
       event.ical,
       event.updated_at,
-      event.created_at
+      event.created_at,
+      { asComponent: true }
     );
-    const eventComp = new ICAL.Component(ICAL.parse(healedIcal));
+    const eventComp =
+      healed instanceof ICAL.Component
+        ? healed
+        : new ICAL.Component(ICAL.parse(healed));
 
     //
     // RFC 5545 Section 3.6.5: VTIMEZONE components MUST be present

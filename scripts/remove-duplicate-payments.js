@@ -83,7 +83,9 @@ function backup(payments) {
     BACKUP_PATH,
     payments
       .map((payment) => EJSON.stringify(payment, { relaxed: false }))
-      .join('\n') + '\n'
+      .join('\n') + '\n',
+    // (payments of customers: readable by this user only)
+    { mode: 0o600 }
   );
 }
 

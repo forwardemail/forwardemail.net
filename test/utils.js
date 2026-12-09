@@ -475,6 +475,8 @@ exports.teardownApiServer = async (t) => {
   // close API server
   if (t.context._api && t.context._api.server) {
     try {
+      // (Node.js 18 waits for keep-alive and upgraded sockets to close)
+      t.context._api.server.closeAllConnections();
       await new Promise((resolve, reject) => {
         t.context._api.server.close((err) => {
           if (err) return reject(err);

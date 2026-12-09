@@ -83,9 +83,14 @@ async function mapper(user) {
     return;
 
   // ensure that user is the admin of at least one domain on a paid plan
+  // (only the fields read below and by the account summary of the email:
+  // every field of every domain of the user was read, each hour)
   const domains = await Domains.find({
     'members.user': user._id
   })
+    .select(
+      'name plan members has_mx_record ignore_mx_check has_txt_record has_dkim_record has_spf_record has_dmarc_record has_strict_dmarc'
+    )
     .sort('name')
     .lean()
     .exec();

@@ -231,29 +231,44 @@ async function downloadAliasBackup(ctx) {
 
       if (customBucket) {
         try {
-          const listResponse = await s3.send(
-            new ListObjectsV2Command({
-              Bucket: bucket,
-              Prefix: '',
-              Delimiter: ''
-            })
-          );
-
-          if (listResponse.Contents && listResponse.Contents.length > 0) {
-            // filter to only .sqlite files matching this alias
-            const matchingKeys = listResponse.Contents.filter(
-              (obj) =>
-                obj.Key &&
-                (obj.Key.endsWith(`-${alias.id}.sqlite`) ||
-                  obj.Key === `${alias.id}.sqlite`)
-            ).sort(
-              (a, b) => new Date(b.LastModified) - new Date(a.LastModified)
+          //
+          // (a page lists at most 1000 keys, oldest first since they start
+          // with the time of the backup, so the latest one is often on a
+          // later page of a bucket with the backups of many aliases)
+          //
+          let latest;
+          let ContinuationToken;
+          for (let page = 0; page < 50; page++) {
+            const listResponse = await s3.send(
+              new ListObjectsV2Command({
+                Bucket: bucket,
+                Prefix: '',
+                Delimiter: '',
+                ContinuationToken
+              })
             );
 
-            if (matchingKeys.length > 0) {
-              latestKey = matchingKeys[0].Key;
+            // only .sqlite files matching this alias
+            for (const obj of listResponse.Contents || []) {
+              if (
+                obj.Key &&
+                (obj.Key.endsWith(`-${alias.id}.sqlite`) ||
+                  obj.Key === `${alias.id}.sqlite`) &&
+                (!latest ||
+                  new Date(obj.LastModified) > new Date(latest.LastModified))
+              )
+                latest = obj;
             }
+
+            if (
+              !listResponse.IsTruncated ||
+              !listResponse.NextContinuationToken
+            )
+              break;
+            ContinuationToken = listResponse.NextContinuationToken;
           }
+
+          if (latest) latestKey = latest.Key;
         } catch (err) {
           ctx.logger.warn('Failed to list custom S3 objects, using flat key', {
             error: err

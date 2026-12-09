@@ -153,17 +153,20 @@ async function listEmails(ctx, next) {
   } else {
     // user must be domain admin or alias owner of the email
     const startOfDay = getSmtpDayStart();
-    const [userDomains, userAliases, userCount, max] = await Promise.all([
-      Domains.distinct('_id', {
-        members: {
-          $elemMatch: {
-            user: ctx.state.user._id,
-            group: 'admin'
-          }
+    const userDomains = await Domains.distinct('_id', {
+      members: {
+        $elemMatch: {
+          user: ctx.state.user._id,
+          group: 'admin'
         }
-      }),
+      }
+    });
+    const [userAliases, userCount, max] = await Promise.all([
+      // (emails of the domains above already match by domain, so only the
+      // aliases on other domains are needed, which keeps the query small)
       Aliases.distinct('_id', {
-        user: ctx.state.user._id
+        user: ctx.state.user._id,
+        domain: { $nin: userDomains }
       }),
       Emails.countDocuments({
         user: ctx.state.user._id,
@@ -235,7 +238,7 @@ async function listEmails(ctx, next) {
           'PLAN_UPGRADE_REQUIRED',
           ctx.state.l(
             `/my-account/domains/${punycode.toASCII(
-              ctx.state.domain.name
+              domain.name
             )}/billing?plan=enhanced_protection`
           )
         )

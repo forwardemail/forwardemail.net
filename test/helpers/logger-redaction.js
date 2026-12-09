@@ -3,6 +3,10 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const http = require('node:http');
+const net = require('node:net');
+
+const Koa = require('koa');
 const test = require('ava');
 
 const logger = require('#helpers/logger');
@@ -121,5 +125,45 @@ test.serial(
     t.is(header['user-agent'], 'Thunderbird');
     t.is(meta.session.request.url, '/v1/messages/1');
     t.is(meta.session.user.alias_id, 'alias-id');
+  }
+);
+
+test.serial(
+  'a logged CalDAV or CardDAV session writes its Koa request without walking the app',
+  async (t) => {
+    const app = new Koa();
+    // (a catalog of every locale is read when walked, as `config/i18n` is)
+    let read = 0;
+    const catalog = {};
+    Object.defineProperty(catalog, 'en', {
+      enumerable: true,
+      get() {
+        read++;
+        return { Hello: 'Hello' };
+      }
+    });
+    app.context.instance = { config: { i18n: { staticCatalog: catalog } } };
+
+    const req = new http.IncomingMessage(new net.Socket());
+    req.method = 'PROPFIND';
+    req.url = '/dav/addressbooks/';
+    req.headers = {
+      authorization: 'Basic aGVsbG9AZXhhbXBsZS5jb206c2VjcmV0',
+      'user-agent': 'DAVx5'
+    };
+    const ctx = app.createContext(req, new http.ServerResponse(req));
+
+    const { meta } = await logAndCapture('fatal', new Error('boom'), {
+      // do not persist this test log to Mongo
+      ignore_hook: true,
+      session: { id: 'request-id', request: ctx.request }
+    });
+
+    t.is(read, 0);
+    t.is(meta.session.request.method, 'PROPFIND');
+    t.is(meta.session.request.url, '/dav/addressbooks/');
+    t.is(meta.session.request.header['user-agent'], 'DAVx5');
+    t.is(meta.session.request.header.authorization, 'REDACTED');
+    t.is(meta.session.request.app, undefined);
   }
 );

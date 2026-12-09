@@ -182,6 +182,10 @@ module.exports = async (data) => {
       typeof data?.template === 'string' &&
       criticalTemplates.has(data.template);
 
+    // (whether it had recipients before those that unsubscribed are removed)
+    const hadRecipients =
+      _.isObject(data.message) && getRecipients(data.message).length > 0;
+
     if (
       _.isObject(data.message) &&
       typeof data?.template === 'string' &&
@@ -246,7 +250,10 @@ module.exports = async (data) => {
         msg += ` Recipients may have unsubscribed from ${humanize(
           titleize(data.template)
         )} emails.`;
-      throw Boom.badRequest(msg);
+      const err = Boom.badRequest(msg);
+      // (every recipient unsubscribed: callers may count it as sent)
+      if (hadRecipients) err.noRecipients = true;
+      throw err;
     }
 
     //
@@ -309,7 +316,8 @@ module.exports = async (data) => {
     const info = await email.send(data);
     return { info };
   } catch (err) {
-    logger.error(err, { data: summarize(data) });
+    if (err.noRecipients) logger.debug(err, { data: summarize(data) });
+    else logger.error(err, { data: summarize(data) });
     throw err;
   }
 };

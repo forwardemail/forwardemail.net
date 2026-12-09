@@ -306,6 +306,8 @@ graceful.listen();
   } catch (err) {
     await logger.error(err);
     // send an email to admins of the error
+    // (one that cannot be sent is logged by the email helper, and does not
+    //  end the run with code 1)
     await emailHelper({
       template: 'alert',
       message: {
@@ -317,7 +319,7 @@ graceful.listen();
           safeStringify(parseErr(err), null, 2)
         )}</code></pre>`
       }
-    });
+    }).catch(() => {});
   }
 
   if (parentPort) parentPort.postMessage('done');

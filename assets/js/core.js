@@ -1104,7 +1104,17 @@ window.addEventListener(
       try {
         // <https://stackoverflow.com/a/34602679>
         const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-        if (timeZone)
+        // (once per tab for each account and time zone, not on every page)
+        const timeZoneKey = `fe:timezone:${window.USER.id}`;
+        let sentTimeZone;
+        try {
+          sentTimeZone = window.sessionStorage.getItem(timeZoneKey);
+        } catch (err) {
+          // (storage is off in this browser: sent on every page as before)
+          logger.debug(err);
+        }
+
+        if (timeZone && sentTimeZone !== timeZone)
           superagent
             .post(`/${window.LOCALE}/my-account/timezone`)
             .set({
@@ -1114,7 +1124,13 @@ window.addEventListener(
             .timeout(1000 * 30)
             .retry(3)
             .send({ timeZone })
-            .then()
+            .then(() => {
+              try {
+                window.sessionStorage.setItem(timeZoneKey, timeZone);
+              } catch (err) {
+                logger.debug(err);
+              }
+            })
             .catch((err) => console.error(err));
       } catch (err) {
         console.error(err);

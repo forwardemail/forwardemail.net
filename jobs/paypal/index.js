@@ -46,6 +46,8 @@ graceful.listen();
         await syncPayPalOrderPayments();
       } catch (err) {
         await logger.error(err);
+        // (an alert that cannot be sent is logged by the email helper, and
+        //  does not end the run with code 1)
         await emailHelper({
           template: 'alert',
           message: {
@@ -57,7 +59,7 @@ graceful.listen();
               safeStringify(parseErr(err), null, 2)
             )}</code></pre>`
           }
-        });
+        }).catch(() => {});
       }
     })(),
     (async () => {
@@ -81,7 +83,7 @@ graceful.listen();
               safeStringify(parseErr(err), null, 2)
             )}</code></pre>`
           }
-        });
+        }).catch(() => {});
       }
     })()
   ]);

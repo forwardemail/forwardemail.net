@@ -292,13 +292,24 @@ function parseHeader(value, now = Date.now()) {
 // message may change its line breaks
 //
 function hashBody(value) {
-  const text = Buffer.isBuffer(value)
-    ? value.toString('latin1')
-    : String(value ?? '');
-  const body = text.replace(/[\t\n\r ]+/g, '');
+  // (its bytes are copied without the white space, each looked at once: a
+  //  string of the whole body and a regular expression over it took over
+  //  100 ms for 2 MB of short words, for each mailbox a message is stored in)
+  const bytes = Buffer.isBuffer(value)
+    ? value
+    : Buffer.from(String(value ?? ''), 'latin1');
+  const body = Buffer.allocUnsafe(bytes.length);
+  let length = 0;
+  let i = 0;
+  while (i < bytes.length) {
+    const byte = bytes[i++];
+    if (byte !== 0x09 && byte !== 0x0a && byte !== 0x0d && byte !== 0x20)
+      body[length++] = byte;
+  }
+
   return crypto
     .createHash('sha256')
-    .update(body, 'latin1')
+    .update(body.subarray(0, length))
     .digest('hex')
     .slice(0, 32);
 }

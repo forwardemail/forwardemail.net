@@ -625,10 +625,10 @@ async function listLogs(ctx) {
     // FIX: Scope distinct queries to user's domains to avoid leaking other users' data
     Logs.distinct('err.responseCode', {
       domains: { $in: filteredDomains.map((d) => d._id) }
-    }),
+    }).maxTimeMS(SIXTY_SECONDS),
     Logs.distinct('bounce_category', {
       domains: { $in: filteredDomains.map((d) => d._id) }
-    })
+    }).maxTimeMS(SIXTY_SECONDS)
   ]);
 
   ctx.state.logs = logs;

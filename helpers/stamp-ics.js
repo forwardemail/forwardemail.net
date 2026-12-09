@@ -103,9 +103,18 @@ function stampICS(icsData, now) {
  * @param {string} icsData   - Raw ICS calendar data
  * @param {Date}   updatedAt - The record's updated_at timestamp
  * @param {Date}   [createdAt] - The record's created_at timestamp (optional)
- * @returns {string} ICS data with corrected timestamps
+ * @param {Object} [options]
+ * @param {boolean} [options.asComponent] - Return the parsed component
+ *   instead of a string (when it was parsed and healed), so a caller that
+ *   parses it anyway does not parse it twice
+ * @returns {string|ICAL.Component} ICS data with corrected timestamps
  */
-function ensureICSTimestamps(icsData, updatedAt, createdAt) {
+function ensureICSTimestamps(
+  icsData,
+  updatedAt,
+  createdAt,
+  { asComponent = false } = {}
+) {
   if (!icsData || typeof icsData !== 'string') return icsData;
   if (!updatedAt) return icsData;
 
@@ -123,7 +132,7 @@ function ensureICSTimestamps(icsData, updatedAt, createdAt) {
       ...comp.getAllSubcomponents('vtodo')
     ];
 
-    if (components.length === 0) return icsData;
+    if (components.length === 0) return asComponent ? comp : icsData;
 
     let modified = false;
 
@@ -188,6 +197,8 @@ function ensureICSTimestamps(icsData, updatedAt, createdAt) {
         modified = true;
       }
     }
+
+    if (asComponent) return comp;
 
     if (!modified) return icsData;
 

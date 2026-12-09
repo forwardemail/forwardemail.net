@@ -1043,7 +1043,7 @@ p.text-center.d-lg-none
                       action=l(`/my-account/domains/${punycode.toASCII(domain.name)}/aliases/${alias.id}`),
                       method="POST",
                       data-confirm-prompt-title=t("Delete mailbox?"),
-                      data-confirm-prompt-html=t("Please confirm if you wish to delete the mailbox <strong>%s</strong>.", alias.name)
+                      data-confirm-prompt-html=t("Please confirm if you wish to delete the mailbox <strong>%s</strong>.", _.escape(alias.name))
                     )
                       input(type="hidden", name="_method", value="DELETE")
                       button.btn.btn-sm.btn-link.text-danger.btn-block(

@@ -39,19 +39,25 @@ const graceful = new Graceful({
   mongooses: [mongoose],
   servers: [mx.server],
   redisClients: [client],
+  // (the default of 5s ended the process before the 15s wait below was over;
+  // pm2 allows 30s, see `kill_timeout` in ecosystem-mx.json)
+  timeoutMs: ms('20s'),
   customHandlers: [
-    () => {
-      mx.isClosing = true;
-    },
+    //
+    // Single sequential handler: @ladjs/graceful runs customHandlers in
+    // parallel via Promise.all(), which closed the WebSocket at once
+    // instead of after the wait (see imap.js)
+    //
     async () => {
+      mx.isClosing = true;
+
       // Wait for in-flight DATA handlers to complete before closing WSP.
       // The IMAP append timeout is 1m, but most complete within seconds.
       // 15s gives active deliveries time to finish while still allowing
       // reasonably fast restarts during deploys.
       await setTimeout(ms('15s'));
-    },
-    // <https://github.com/vitalets/websocket-as-promised#wspclosecode-reason--promiseevent>
-    () => {
+
+      // <https://github.com/vitalets/websocket-as-promised#wspclosecode-reason--promiseevent>
       try {
         wsp.close();
       } catch (err) {

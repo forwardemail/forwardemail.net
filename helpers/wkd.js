@@ -309,7 +309,12 @@ function WKD(resolver, client) {
 
       // TODO: this is a temporary fix until the PR noted in `helpers/wkd.js` is merged
       // <https://github.com/sindresorhus/is-html/blob/bc57478683406b11aac25c4a7df78b66c42cc27c/index.js#L1-L11>
-      const str = new TextDecoder().decode(cache);
+      //
+      // (only its start, where a page of HTML shows as one: is-html tests
+      // all of what it is given, in time that grows with the square of the
+      // length for a body of unclosed tags, minutes for one of 1 MB, and
+      // the process answers nothing else meanwhile)
+      const str = new TextDecoder().decode(cache.subarray(0, 1000));
       if (str && isHTML(str)) throw new Error('Invalid WKD lookup HTML result');
 
       client

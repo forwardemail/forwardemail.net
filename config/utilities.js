@@ -7,6 +7,7 @@ const { execSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const punycode = require('node:punycode');
+const { isMainThread } = require('node:worker_threads');
 
 const RE2 = require('re2');
 const ajc = require('array-join-conjunction');
@@ -35,7 +36,7 @@ const titleize = require('titleize');
 const toEmoji = require('gemoji/name-to-emoji');
 const validator = require('@forwardemail/validator');
 const { boolean } = require('boolean');
-const { convert } = require('html-to-text');
+const { compile } = require('html-to-text');
 const { parse } = require('node-html-parser');
 const { randomstring } = require('@sidoshi/random-string');
 const _ = require('#helpers/lodash');
@@ -807,26 +808,34 @@ for (const dir of fs.readdirSync(pathToDocs, { withFileTypes: true })) {
   let gitCreatedDate = stats.ctime;
   let gitModifiedDate = stats.mtime;
 
-  try {
-    // Get the first commit date (when the file was created)
-    const firstCommitDate = execSync(
-      `git log --follow --format="%aI" --diff-filter=A -- "${indexPugPath}" 2>/dev/null | tail -1`,
-      { encoding: 'utf8', cwd: path.join(__dirname, '..') }
-    ).trim();
-    if (firstCommitDate) {
-      gitCreatedDate = new Date(firstCommitDate);
-    }
+  //
+  // (a worker thread keeps the filesystem dates: only the feeds of the web
+  // server read these dates, and every bree job worker loads this file, so
+  // each worker ran these two git commands for every article as it started,
+  // the first of which walks the whole history)
+  //
+  if (isMainThread) {
+    try {
+      // Get the first commit date (when the file was created)
+      const firstCommitDate = execSync(
+        `git log --follow --format="%aI" --diff-filter=A -- "${indexPugPath}" 2>/dev/null | tail -1`,
+        { encoding: 'utf8', cwd: path.join(__dirname, '..') }
+      ).trim();
+      if (firstCommitDate) {
+        gitCreatedDate = new Date(firstCommitDate);
+      }
 
-    // Get the last commit date (when the file was last modified)
-    const lastCommitDate = execSync(
-      `git log -1 --format="%aI" -- "${indexPugPath}" 2>/dev/null`,
-      { encoding: 'utf8', cwd: path.join(__dirname, '..') }
-    ).trim();
-    if (lastCommitDate) {
-      gitModifiedDate = new Date(lastCommitDate);
+      // Get the last commit date (when the file was last modified)
+      const lastCommitDate = execSync(
+        `git log -1 --format="%aI" -- "${indexPugPath}" 2>/dev/null`,
+        { encoding: 'utf8', cwd: path.join(__dirname, '..') }
+      ).trim();
+      if (lastCommitDate) {
+        gitModifiedDate = new Date(lastCommitDate);
+      }
+    } catch {
+      // Git not available or not a git repo, use filesystem dates
     }
-  } catch {
-    // Git not available or not a git repo, use filesystem dates
   }
 
   try {
@@ -965,11 +974,18 @@ const platforms = _.uniq([
   ...WINDOWS_PLATFORMS.keys()
 ]).sort();
 
+//
+// compiled once: `convert` of html-to-text builds its selector tree again on
+// each call (it is compile(options)(html)), about a millisecond every time,
+// and a page renders its title and description through this about ten times
+//
+const toText = compile({
+  wordwrap: false,
+  linkBrackets: false
+});
+
 function convertFn(str) {
-  return convert(str, {
-    wordwrap: false,
-    linkBrackets: false
-  });
+  return toText(str);
 }
 
 const emailClients = _.sortBy(

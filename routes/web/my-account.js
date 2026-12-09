@@ -81,10 +81,15 @@ router
     web.myAccount.setConversionAndRefundStateHelpers,
     web.myAccount.remove
   )
-  .get('/analytics', web.myAccount.listAnalytics)
+  .get(
+    '/analytics',
+    rateLimit(1000, 'list analytics'),
+    web.myAccount.listAnalytics
+  )
   .get(
     '/dmarc-reports',
     paginate.middleware(25, 100),
+    rateLimit(1000, 'list dmarc reports'),
     web.myAccount.listDmarcReports
   )
   .get(
@@ -689,12 +694,16 @@ router
     web.myAccount.retrieveAPIToken
   )
   .delete('/security/api-token', web.myAccount.disableAPIToken)
-  .post('/invalidate-other-sessions', async (ctx) => {
-    await invalidateOtherSessions(ctx);
-    ctx.flash('success', ctx.translate('LOGGED_OUT_OTHER_DEVICES'));
-    if (ctx.accepts('html')) ctx.redirect('back');
-    else ctx.body = { reloadPage: true };
-  })
+  .post(
+    '/invalidate-other-sessions',
+    rateLimit(20, 'invalidate other sessions'),
+    async (ctx) => {
+      await invalidateOtherSessions(ctx);
+      ctx.flash('success', ctx.translate('LOGGED_OUT_OTHER_DEVICES'));
+      if (ctx.accepts('html')) ctx.redirect('back');
+      else ctx.body = { reloadPage: true };
+    }
+  )
   .post('/revoke-session', async (ctx) => {
     const targetId = ctx.request.body.session_id;
     if (!isSANB(targetId))

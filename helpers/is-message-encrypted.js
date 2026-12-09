@@ -23,36 +23,29 @@ function isMessageEncrypted(raw) {
 
   if (!Buffer.isBuffer(raw)) throw new TypeError('Raw must be a Buffer');
 
-  const lastBytes = [];
   let headerEnd = raw.length;
 
   // split the message into header and body
+  // (the bytes before `i` are read from `raw` itself: an array of the last
+  // ones, shifted for every byte, took seconds for a header of megabytes,
+  // and this runs for every message forwarded or sent)
   for (let i = 0, len = raw.length; i < len; i++) {
-    lastBytes.unshift(raw[i]);
-    if (lastBytes.length > 10) {
-      lastBytes.length = 4;
-    }
-
-    if (lastBytes.length < 2) {
-      continue;
-    }
-
     let pos = 0;
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 
-    if (lastBytes[pos] !== 0x0a) {
+    if (raw[i - pos] !== 0x0a) {
       continue;
     }
 
     pos++;
-    if (lastBytes[pos] === 0x0d) {
+    if (raw[i - pos] === 0x0d) {
       pos++;
     }
 

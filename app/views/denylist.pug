@@ -13,7 +13,7 @@ block body
               = " "
               if isSANB(ctx.query.q) && ctx.query.q !== 'true'
                 a.alert-link.text-decoration-underline(
-                  href=l(`/my-account/billing/upgrade?plan=enhanced_protection&denylist=${ctx.query.q}`)
+                  href=l(`/my-account/billing/upgrade?plan=enhanced_protection&denylist=${encodeURIComponent(ctx.query.q)}`)
                 )= t("Upgrade for $3")
               else
                 a.alert-link.text-decoration-underline(

@@ -131,7 +131,7 @@ async function ips(ctx, next) {
     // if cache not set then cache for 1 day
     if (!cache)
       ctx.client
-        .set('cache', JSON.stringify(obj), 'PX', ms('1d'))
+        .set('ips', JSON.stringify(obj), 'PX', ms('1d'))
         .then()
         .catch((err) => ctx.logger.fatal(err));
 

@@ -45,11 +45,26 @@ async function listUserSessions(ctx, user) {
   )
     return [];
 
+  // every session in one round trip (instead of a GET for each)
+  const values = await ctx.client.mget(
+    user.sessions.map((id) => `koa:sess:${id}`)
+  );
+
+  // sessions that expired are only ever added to `user.sessions`, so drop
+  // them here (the array is loaded with the user on every request)
+  const expired = user.sessions.filter((id, index) => !values[index]);
+  if (expired.length > 0)
+    // (required here: the model loads far more than parseUA needs)
+    require('#models/users')
+      .updateOne({ id: user.id }, { $pullAll: { sessions: expired } })
+      .then()
+      .catch((err) => ctx.logger.fatal(err));
+
   const sessions = await pMap(
     user.sessions,
-    async (id) => {
+    async (id, index) => {
       try {
-        const value = await ctx.client.get(`koa:sess:${id}`);
+        const value = values[index];
         if (!value) return null;
 
         const json = JSON.parse(value);

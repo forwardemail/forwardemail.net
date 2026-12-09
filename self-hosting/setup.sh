@@ -613,7 +613,8 @@ setup_firewall() {
 
   ufw default deny incoming >/dev/null 2>&1
 
-  PORTS=(22 25 80 443 465 587 993 995 2993 2995 3456 4000 5000)
+  # (not the SQLite server's 3456: only the services on this host use it)
+  PORTS=(22 25 80 443 465 587 993 995 2993 2995 4000 5000)
 
   for port in "${PORTS[@]}"; do
     ufw allow "${port}/tcp" >/dev/null 2>&1

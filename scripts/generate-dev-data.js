@@ -3,13 +3,15 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
-// eslint-disable-next-line import/no-unassigned-import
-require('#config/env');
-
 const process = require('node:process');
 
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/env');
+
+// (it creates fake users, inquiries and payments, so never on a real database)
+if (process.env.NODE_ENV === 'production')
+  throw new Error('This script only runs outside production');
+
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/mongoose');
 

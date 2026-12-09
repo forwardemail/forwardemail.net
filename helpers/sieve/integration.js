@@ -18,7 +18,7 @@
  */
 
 const { Buffer } = require('node:buffer');
-const { Readable, Transform } = require('node:stream');
+const { Readable, Transform, pipeline } = require('node:stream');
 
 const libmime = require('libmime');
 const mongoose = require('mongoose');
@@ -1457,8 +1457,17 @@ class SieveIntegration {
       }
     });
 
+    // (with pipeline an error of any stream, such as mailsplit refusing a
+    // header over 1 MB, rejects: with pipe it was uncaught and this never
+    // settled)
     return getStream.buffer(
-      Readable.from(raw).pipe(new Splitter()).pipe(transform).pipe(new Joiner())
+      pipeline(
+        Readable.from(raw),
+        new Splitter(),
+        transform,
+        new Joiner(),
+        () => {}
+      )
     );
   }
 

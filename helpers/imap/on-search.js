@@ -49,6 +49,15 @@ function getIdsCondition(ids) {
   return { $or: chunks };
 }
 
+//
+// Each id is a value bound to the statement.  SQLite takes quadratic time to
+// prepare and bind them (seconds for 20,000 ids, with every other mailbox on
+// this server waiting) and refuses a statement of more than 32,766 values,
+// however they are chunked.  So a larger set than this, of the ids every
+// result is in, is checked against each row instead.
+//
+const MAX_BOUND_IDS = 4500;
+
 async function onSearch(mailboxId, options, session, fn) {
   this.logger.debug('SEARCH', { mailboxId, options, session, fn });
 
@@ -120,6 +129,8 @@ async function onSearch(mailboxId, options, session, fn) {
 
     // (the criteria of the query, AND'd)
     const $and = [];
+    // (the ids of each criterion that `addIds` made of ids)
+    const idsByCondition = new Map();
 
     //
     // The messages a criterion matched by their ids (TEXT, BODY, HEADER and
@@ -131,7 +142,9 @@ async function onSearch(mailboxId, options, session, fn) {
     // eslint-disable-next-line no-inner-declarations
     function addIds(parent, ids) {
       if (parent !== $and) {
-        parent.push(getIdsCondition(ids));
+        const condition = getIdsCondition(ids);
+        idsByCondition.set(condition, ids);
+        parent.push(condition);
         return;
       }
 
@@ -202,9 +215,21 @@ async function onSearch(mailboxId, options, session, fn) {
             }
 
             if (!matchesAll && $or.length > 0) {
-              parent.push({
-                $or
-              });
+              //
+              // An OR of parts that each matched by ids (a mail client's
+              // search of every field, `OR FROM x OR SUBJECT x BODY x`) is
+              // one set of ids, of all the parts, and not the ids of every
+              // part bound to the statement (see `MAX_BOUND_IDS`)
+              //
+              if ($or.every((part) => idsByCondition.has(part))) {
+                addIds(parent, [
+                  ...new Set($or.flatMap((part) => idsByCondition.get(part)))
+                ]);
+              } else {
+                parent.push({
+                  $or
+                });
+              }
             }
 
             break;
@@ -446,18 +471,28 @@ async function onSearch(mailboxId, options, session, fn) {
                       'select _id, flags, labels from Messages where mailbox = $mailbox;'
                     )
                     .all({ mailbox: mailbox._id.toString() });
+                  // (most messages have one of a few sets of flags, and
+                  // each is stored compressed: a set is decoded once, not
+                  // once for every message that has it)
+                  const decoded = new Map();
                   for (const row of flagRows) {
-                    keywordsById.set(
-                      row._id,
-                      new Set(
+                    const key = [row.flags, row.labels]
+                      .map((value) => value?.toString('base64'))
+                      .join('\n');
+                    let keywords = decoded.get(key);
+                    if (!keywords) {
+                      keywords = new Set(
                         getImapFlags({
                           flags: decodeMetadata(row.flags, recursivelyParse),
                           labels: row.labels
                             ? decodeMetadata(row.labels, recursivelyParse)
                             : []
                         }).map((f) => f.toLowerCase())
-                      )
-                    );
+                      );
+                      decoded.set(key, keywords);
+                    }
+
+                    keywordsById.set(row._id, keywords);
                   }
                 }
 
@@ -837,6 +872,9 @@ async function onSearch(mailboxId, options, session, fn) {
     // This avoids a full-table iterate + per-row Set.has() check that
     // dominated CPU in profiling (57% of total CPU time).
     //
+    // (a set too large to bind is checked per row, see `MAX_BOUND_IDS`)
+    const filterIds = mustIncludeIds && set.size > MAX_BOUND_IDS;
+
     if (mustIncludeIds) {
       if (set.size === 0) {
         // Subqueries matched nothing — short-circuit with empty result
@@ -844,7 +882,7 @@ async function onSearch(mailboxId, options, session, fn) {
         return;
       }
 
-      $and.push(getIdsCondition([...set]));
+      if (!filterIds) $and.push(getIdsCondition([...set]));
     }
 
     if ($and.length > 0) query.$and = $and;
@@ -860,6 +898,7 @@ async function onSearch(mailboxId, options, session, fn) {
 
     try {
       for (const message of session.db.prepare(sql.query).iterate(sql.values)) {
+        if (filterIds && !set.has(message._id)) continue;
         if (highestModseq < message.modseq) highestModseq = message.modseq;
         uidList.add(message.uid);
       }

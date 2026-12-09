@@ -2117,7 +2117,14 @@ async function getBody(ctx) {
   return body;
 }
 
-const getBodyMemoized = memoize(getBody, { length: 1, maxAge: ms('60m') });
+// (cached by locale, the only part of `ctx` the body depends on; a failed
+// load is not cached)
+const getBodyMemoized = memoize(getBody, {
+  length: 1,
+  maxAge: ms('60m'),
+  promise: true,
+  normalizer: (args) => args[0].locale
+});
 
 async function dashboard(ctx) {
   if (ctx.accepts('html')) {

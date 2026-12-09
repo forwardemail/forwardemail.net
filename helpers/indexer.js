@@ -392,6 +392,16 @@ class Indexer extends WildDuckIndexer {
             attachmentId = mimeTree.attachmentMap[node.attachmentId];
           }
 
+          //
+          // An attachment outside the bytes asked for (a partial FETCH, e.g.
+          // the first kilobytes of a message, or one chunk of it) is skipped
+          // by `getCurrentBounds` below, so it is not read either:
+          // `getAttachment` reads and decompresses its whole body.
+          //
+          const isSkipped =
+            curWritePos + node.size < startFrom ||
+            (maxLength > 0 && writeLength >= maxLength);
+
           let attachmentData;
           try {
             //
@@ -399,12 +409,14 @@ class Indexer extends WildDuckIndexer {
             // since it uses MongoDB for lookups, but we use SQLite
             // so we have to pass the instance and session as well
             // (this calls `attachmentStorage.get`)
-            attachmentData = await this.getAttachment(
-              mimeTree,
-              attachmentId,
-              instance,
-              session
-            );
+            attachmentData = isSkipped
+              ? {}
+              : await this.getAttachment(
+                  mimeTree,
+                  attachmentId,
+                  instance,
+                  session
+                );
           } catch (err) {
             if (err.code === 'FileNotFound') {
               this.loggelf({

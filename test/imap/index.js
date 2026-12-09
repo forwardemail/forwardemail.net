@@ -60,6 +60,7 @@ const getPathToDatabase = require('#helpers/get-path-to-database');
 const openDatabaseHandle = require('#helpers/open-database-handle');
 const { vacuum } = require('#helpers/worker');
 const { encrypt } = require('#helpers/encrypt-decrypt');
+const { encoder } = require('#helpers/encoder-decoder');
 const { getBandwidthUsage } = require('#helpers/bandwidth-limiter');
 const createPassword = require('#helpers/create-password');
 const IMAPError = require('#helpers/imap-error');
@@ -793,6 +794,117 @@ ZXhhbXBsZQo=
 
   // ensure is_encrypted was set to true by the pre-validate hook
   t.true(msg.is_encrypted);
+});
+
+test('onAppend with a WKD body of unclosed tags is stored at once', async (t) => {
+  const user = await t.context.userFactory
+    .withState({
+      plan: 'enhanced_protection',
+      [config.userFields.planSetAt]: dayjs().startOf('day').toDate()
+    })
+    .create();
+
+  await t.context.paymentFactory
+    .withState({
+      user: user._id,
+      amount: 300,
+      invoice_at: dayjs().startOf('day').toDate(),
+      method: 'free_beta_program',
+      duration: ms('30d'),
+      plan: user.plan,
+      kind: 'one-time'
+    })
+    .create();
+
+  await user.save();
+
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [{ user: user._id, group: 'admin' }],
+      plan: user.plan,
+      resolver: t.context.imap.resolver,
+      has_smtp: true
+    })
+    .create();
+
+  const alias = await t.context.aliasFactory
+    .withState({
+      user: user._id,
+      domain: domain._id,
+      recipients: [user.email],
+      has_imap: true,
+      has_pgp: true
+    })
+    .create();
+
+  const pass = await alias.createToken();
+  await alias.save();
+  const session = {
+    user: {
+      id: alias.id,
+      username: `${alias.name}@${domain.name}`,
+      alias_id: alias.id,
+      alias_name: alias.name,
+      domain_id: domain.id,
+      domain_name: domain.name,
+      password: encrypt(pass),
+      storage_location: alias.storage_location,
+      alias_has_pgp: alias.has_pgp,
+      locale: 'en',
+      owner_full_email: `${alias.name}@${domain.name}`
+    }
+  };
+
+  await getDatabase(t.context.imap, alias, session);
+
+  const map = new Map();
+  map.set(
+    `txt:${domain.name}`,
+    t.context.imap.resolver.spoofPacket(
+      domain.name,
+      'TXT',
+      [`${config.paidPrefix}${domain.verification_record}`],
+      true,
+      ms('5m')
+    )
+  );
+  await t.context.imap.resolver.options.cache.mset(map);
+
+  // (what the alias's own web server answered for its WKD key, cached:
+  //  is-html took seconds on all of it)
+  await t.context.client.set(
+    `wkd:${alias.name}@${domain.name}`,
+    encoder.pack(Buffer.from('<a '.repeat(43_000))),
+    'PX',
+    ms('5m')
+  );
+
+  const imapFlow = new ImapFlow({
+    host: IP_ADDRESS,
+    port: t.context.port,
+    secure: t.context.secure,
+    logger,
+    tls,
+    auth: {
+      user: `${alias.name}@${domain.name}`,
+      pass
+    }
+  });
+
+  await imapFlow.connect();
+  await imapFlow.mailboxCreate('append-with-wkd-unclosed-tags');
+
+  const started = Date.now();
+  const append = await imapFlow.append(
+    'append-with-wkd-unclosed-tags',
+    Buffer.from(
+      `To: ${alias.name}@${domain.name}\r\nFrom: ${alias.name}@${domain.name}\r\nSubject: test\r\n\r\ntest\r\n`
+    ),
+    ['\\Seen'],
+    new Date()
+  );
+  t.is(append.uid, 1);
+  t.true(Date.now() - started < 2000, `${Date.now() - started}ms`);
 });
 
 test('onAppend with public PGP', async (t) => {
@@ -2904,7 +3016,8 @@ test('a sync pages by date and id past failed messages of the same date', async 
   const { prepare } = syncDb;
   syncDb.prepare = function (sql, ...args) {
     const stmt = prepare.call(this, sql, ...args);
-    if (!sql.startsWith('select * from "TemporaryMessages"')) return stmt;
+    if (!sql.startsWith('select "_id", "date" from "TemporaryMessages"'))
+      return stmt;
     const { all } = stmt;
     stmt.all = function (values) {
       pages.push({ sql, values });

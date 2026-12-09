@@ -79,6 +79,8 @@ const RATELIMIT_ALLOWLIST =
     : [];
 
 let signingKeys;
+// the signed security.txt for the text it was made from (see below)
+let signedSecurityTxt;
 if (isSANB(env.GPG_SECURITY_KEY) && isSANB(env.GPG_SECURITY_PASSPHRASE)) {
   try {
     const privateKeyArmored = fs.readFileSync(env.GPG_SECURITY_KEY, 'utf8');
@@ -534,7 +536,8 @@ module.exports = (redis) => ({
     // - fonts are not revisioned but change about never, so a year without
     //   `immutable` (a hard reload still revalidates)
     // - unrevisioned discovery files (robots.txt, llms.txt, .well-known/*)
-    //   get an hour so crawlers and agents see edits the same day
+    //   and images get an hour so crawlers, agents and browsers see edits
+    //   the same day
     //
     const REVISIONED_ASSET =
       /[.-][\da-f]{8,10}\.(?:css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|otf|eot|json|pdf|mp4|webm|txt|xml)$/;
@@ -560,6 +563,9 @@ module.exports = (redis) => ({
         ctx.set('Cache-Control', 'public, max-age=31536000');
       } else if (
         DISCOVERY_FILES.has(path) ||
+        // (images that pages link by their plain name, such as those in
+        // articles and the FAQ, were asked for again on every page view)
+        path.startsWith('/img/') ||
         (path.startsWith('/.well-known/') &&
           !path.startsWith('/.well-known/openpgpkey/') &&
           path !== '/.well-known/security.txt')
@@ -673,14 +679,23 @@ module.exports = (redis) => ({
 
         if (signingKeys) {
           try {
-            const unsignedMessage = await openpgp.createCleartextMessage({
-              text
-            });
-            const cleartextMessage = await openpgp.sign({
-              message: unsignedMessage,
-              signingKeys
-            });
-            ctx.body = cleartextMessage;
+            //
+            // signed once for each text (it changes when the year of its
+            // "Expires" does): this is served ahead of the rate limiter,
+            // and a signature for every request is CPU for anyone to spend
+            //
+            if (!signedSecurityTxt || signedSecurityTxt.text !== text) {
+              const unsignedMessage = await openpgp.createCleartextMessage({
+                text
+              });
+              const cleartextMessage = await openpgp.sign({
+                message: unsignedMessage,
+                signingKeys
+              });
+              signedSecurityTxt = { text, body: cleartextMessage };
+            }
+
+            ctx.body = signedSecurityTxt.body;
           } catch (err) {
             err.isCodeBug = true;
             ctx.logger.fatal(err);
@@ -846,7 +861,10 @@ module.exports = (redis) => ({
         // Keep IP and UA current (user may roam networks or switch devices)
         ctx.session._meta.ip = ctx.ip;
         ctx.session._meta.ua = ctx.get('user-agent');
-        ctx.session._meta.last_active = new Date().toISOString();
+        // (at most once a minute, the precision the session list shows, so
+        // that a request that changes nothing else does not write the session)
+        if (!(Date.now() - Date.parse(ctx.session._meta.last_active) < 60000))
+          ctx.session._meta.last_active = new Date().toISOString();
 
         // Capture Client Hints headers for accurate OS version detection.
         // Chromium-based browsers send these when Accept-CH is set.
@@ -959,6 +977,22 @@ module.exports = (redis) => ({
     });
   },
   hookBeforePassport(app) {
+    //
+    // koa-redirect-loop (outside of this) calls `ctx.saveSession()` once the
+    // request is done, which reads the session from Redis again and writes
+    // it, and then the session middleware writes it once more. The session
+    // middleware saves any change anyway, so that call is a no-op from here
+    // on (calls made by routes, inside this, are unchanged).
+    //
+    app.use(async (ctx, next) => {
+      try {
+        await next();
+      } finally {
+        if (typeof ctx.saveSession === 'function')
+          ctx.saveSession = async () => {};
+      }
+    });
+
     // the response status for views (e.g. the error page, which is also
     // rendered for a 4xx such as a 429, shows it, see app/views/500.pug)
     app.use((ctx, next) => {

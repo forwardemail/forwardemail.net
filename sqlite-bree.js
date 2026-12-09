@@ -10,6 +10,7 @@ require('#config/env');
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/mongoose');
 
+const os = require('node:os');
 const process = require('node:process');
 
 const Bree = require('bree');
@@ -18,6 +19,18 @@ const mongoose = require('mongoose');
 
 const logger = require('#helpers/logger');
 const setupMongoose = require('#helpers/setup-mongoose');
+const { trackExitCodes, trackWorkerErrors } = require('#helpers/bree-job-gate');
+
+//
+// Run the job threads below the priority of the SQLite servers on the same
+// host (as in bree.js; threads take the priority of the thread that creates
+// them, and every job worker is created by this one, after this line).
+//
+try {
+  os.setPriority(10);
+} catch (err) {
+  logger.warn('could not lower the sqlite-bree process priority', { err });
+}
 
 // SQLite Bree job configuration
 const sqliteJobs = [
@@ -31,11 +44,12 @@ const sqliteJobs = [
     //
     name: 'cleanup-sqlite',
     interval: '1h',
-    timeout: 0
+    // (not at once on a restart, when the SQLite servers restart too)
+    timeout: '10m'
   },
   {
     name: 'cleanup-r2-backups',
-    timeout: 0,
+    timeout: '30m',
     interval: '1d'
   }
 ];
@@ -44,6 +58,13 @@ const bree = new Bree({
   logger,
   jobs: sqliteJobs
 });
+
+// exit code of each job's last run (bree removes the worker before
+// "worker deleted", so it cannot be read from there)
+const exitCodes = trackExitCodes(bree);
+
+// why each job's last run failed (its error, and the last error it logged)
+const getWorkerError = trackWorkerErrors(bree);
 
 // Track job start times for duration calculation
 const jobStartTimes = new Map();
@@ -79,11 +100,11 @@ bree.on('worker deleted', async (name) => {
   const duration = startTime ? endTime - startTime : null;
   const jobConfig = getJobConfig(name);
 
-  // Get worker to check for errors
-  const worker = bree.workers.get(name);
-  const hasError = worker && worker.exitCode && worker.exitCode !== 0;
+  const exitCode = exitCodes.has(name) ? exitCodes.get(name) : 0;
+  exitCodes.delete(name);
+  const failure = getWorkerError(name);
 
-  if (hasError) {
+  if (Number.isFinite(exitCode) && exitCode !== 0) {
     logger.error('job:error', {
       ignore_hook: false,
       job: {
@@ -92,14 +113,19 @@ bree.on('worker deleted', async (name) => {
         startedAt: startTime ? new Date(startTime).toISOString() : null,
         finishedAt: new Date(endTime).toISOString(),
         duration,
-        exitCode: worker.exitCode,
+        exitCode,
         interval: jobConfig.interval,
         cron: jobConfig.cron,
         timeout: jobConfig.timeout
       },
       err: {
-        message: `Job exited with code ${worker.exitCode}`,
-        code: worker.exitCode
+        name: failure.name,
+        message: failure.message || `Job exited with code ${exitCode}`,
+        code: exitCode,
+        ...(failure.code ? { errorCode: failure.code } : {}),
+        stack: failure.stack,
+        // the last error the job logged before it exited
+        output: failure.output
       }
     });
   } else {
@@ -111,7 +137,7 @@ bree.on('worker deleted', async (name) => {
         startedAt: startTime ? new Date(startTime).toISOString() : null,
         finishedAt: new Date(endTime).toISOString(),
         duration,
-        exitCode: worker ? worker.exitCode : 0,
+        exitCode,
         interval: jobConfig.interval,
         cron: jobConfig.cron,
         timeout: jobConfig.timeout
@@ -125,6 +151,8 @@ bree.on('worker deleted', async (name) => {
 const graceful = new Graceful({
   brees: [bree],
   mongooses: [mongoose],
+  // time for running jobs to end after "cancel" (under pm2's kill_timeout)
+  timeoutMs: 60000,
   logger
 });
 graceful.listen();

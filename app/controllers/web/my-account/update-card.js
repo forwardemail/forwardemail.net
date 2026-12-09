@@ -33,6 +33,8 @@ async function redirectToPortal(ctx) {
     if (ctx.accepts('html')) ctx.redirect(session.url);
     else ctx.body = { redirectTo: session.url };
   } catch (err) {
+    // (an account with no subscription is told so, admins are not emailed)
+    if (err && err.isBoom) throw err;
     ctx.logger.fatal(err);
     // email admins here
     try {

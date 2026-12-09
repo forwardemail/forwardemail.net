@@ -133,6 +133,9 @@ async function sendEmail(alias, to) {
     await email(getEmailOptions(alias, to));
     return to;
   } catch (err) {
+    // (a recipient that unsubscribed from our emails is not sent it, but is
+    //  marked pending all the same, or it is tried again every 15 seconds)
+    if (err.noRecipients) return to;
     logger.error(err);
   }
 }

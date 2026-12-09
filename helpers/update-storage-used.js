@@ -91,16 +91,13 @@ async function updateStorageUsed(id, client) {
             storage_used: size
           }
         }),
-        // reset cache for alias with alias-specific storage and quota values
-        Aliases.isOverQuota(
-          {
-            id: alias.id,
-            domain: alias.domain
-          },
-          0,
-          client,
-          true // indicates reset occurred
-        )
+        //
+        // reset cache for alias with alias-specific quota values (they are
+        // read again by the next check: `Aliases.isOverQuota` was called here
+        // to do so, which ran five queries, one a sum over every alias of
+        // the domain, each time the size of a mailbox changed)
+        //
+        client.del(`alias_quota_v2:${alias.id}`)
       ])
         .then()
         .catch((err) => logger.fatal(err));

@@ -273,7 +273,12 @@ async function getName(client, resolver, sender) {
 // remove it
 //
 async function list(client, name, duration, why) {
-  await client.set(`denylist:${name}`, true, 'PX', duration);
+  const key = `denylist:${name}`;
+  // (one listed for longer already, e.g. by an admin or for a truth source's
+  //  rejection, is not cut short: -1 is no expiry, -2 not listed)
+  const left = await client.pttl(key);
+  if (left !== -1 && left < duration)
+    await client.set(key, true, 'PX', duration);
   const days = Math.round(duration / 86_400_000);
   logger.info(`${name} was denylisted for ${days} days: ${why}`, META);
   // (not waited for, and the sender stays listed if it cannot be sent)

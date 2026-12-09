@@ -145,10 +145,14 @@ function analyticsMiddleware(options = {}) {
       }
     }
 
-    // Increment page count for session
-    if (ctx.session && service === 'web') {
-      ctx.session._analytics_page_count =
-        (ctx.session._analytics_page_count || 0) + 1;
+    // Mark the session as past its first request (only read as a flag above;
+    // a count would write the session on every request)
+    if (
+      ctx.session &&
+      service === 'web' &&
+      !ctx.session._analytics_page_count
+    ) {
+      ctx.session._analytics_page_count = 1;
     }
 
     // Whether this is the landing page (first page view in session)

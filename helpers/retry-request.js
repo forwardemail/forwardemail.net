@@ -192,6 +192,15 @@ async function retryRequest(url, opts = {}, count = 1) {
     }
 
     response.signal = opts.signal;
+
+    // Close the per-request dispatcher once the response was read, so that
+    // its socket is not kept alive for a request that is never made again
+    // (for as long as the host asks for, up to 10 minutes).
+    if (ownsDispatcher && opts.dispatcher) {
+      opts.dispatcher.close().catch(() => {});
+      opts.dispatcher = undefined;
+    }
+
     return response;
   } catch (err) {
     if (timer) {
