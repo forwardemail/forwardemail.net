@@ -566,7 +566,10 @@ test.serial(
       return warn.apply(logger, args);
     };
 
-    // (none is, of a message that is not slow)
+    // (none is, of a message under the threshold: a high one, since the
+    //  first message a process delivers can take over the default 5 s on a
+    //  machine running the other test shards)
+    config.mxSlowMessage = ms('1m');
     await send(
       message(domain, { headers: ['Message-ID: <quick@acme-mail.net>'] })
     );
