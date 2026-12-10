@@ -14,6 +14,7 @@
  */
 
 const { Buffer } = require('node:buffer');
+const { setImmediate } = require('node:timers/promises');
 
 const ms = require('ms');
 const tools = require('@zone-eu/wildduck/lib/tools');
@@ -53,10 +54,59 @@ function getIdsCondition(ids) {
 // Each id is a value bound to the statement.  SQLite takes quadratic time to
 // prepare and bind them (seconds for 20,000 ids, with every other mailbox on
 // this server waiting) and refuses a statement of more than 32,766 values,
-// however they are chunked.  So a larger set than this, of the ids every
-// result is in, is checked against each row instead.
+// however they are chunked.  So the ids every result is in are read this
+// many to a statement, by the index of the primary key: left to choose,
+// SQLite (which has no statistics) took the index of the mailbox or of
+// another criterion, and read every message of the mailbox to find a few.
 //
-const MAX_BOUND_IDS = 4500;
+const MAX_BOUND_IDS = 900;
+const ID_INDEX = 'sqlite_autoindex_Messages_1';
+
+//
+// The ids of the messages of a mailbox that match `condition`, which has no
+// index (TEXT, BODY and HEADER read every message's text or headers), read
+// this many messages at a time.  As one statement such a search of a large
+// mailbox ran for 10 to 18 seconds, and every other mailbox on the process
+// waited for it.
+//
+const SCAN_ROWS = 100;
+
+async function scanIds(db, from, condition, values) {
+  // (from the mailbox index alone, which holds the rowid)
+  const rowids = db
+    .prepare(
+      'select rowid from Messages where mailbox = $mailbox order by rowid;'
+    )
+    .pluck()
+    .all({ mailbox: values.mailbox });
+  const statement = db
+    .prepare(
+      `select Messages._id from ${from} where Messages.mailbox = $mailbox and Messages.rowid between $first and $last and ${condition};`
+    )
+    .pluck();
+  const ids = [];
+  for (let i = 0; i < rowids.length; i += SCAN_ROWS) {
+    for (const id of statement.iterate({
+      ...values,
+      first: rowids[i],
+      last: rowids[Math.min(i + SCAN_ROWS, rowids.length) - 1]
+    }))
+      ids.push(id);
+    await setImmediate();
+  }
+
+  return ids;
+}
+
+// (every message of the mailbox but those given)
+function getOtherIds(db, mailbox, ids) {
+  const matched = new Set(ids);
+  return db
+    .prepare('select _id from Messages where mailbox = $mailbox;')
+    .pluck()
+    .all({ mailbox })
+    .filter((id) => !matched.has(id));
+}
 
 async function onSearch(mailboxId, options, session, fn) {
   this.logger.debug('SEARCH', { mailboxId, options, session, fn });
@@ -252,6 +302,18 @@ async function onSearch(mailboxId, options, session, fn) {
             // FTS5 query syntax injection (*, ", OR, AND, NOT, NEAR, column:)
             // to prevent users from crafting malicious MATCH expressions.
             //
+            // (without FTS5, and when its table does not exist yet)
+            const scanText = () =>
+              scanIds(
+                session.db,
+                'Messages',
+                `text ${bodyNe ? 'NOT LIKE' : 'LIKE'} $p1 ESCAPE '\\'`,
+                {
+                  mailbox: mailbox._id.toString(),
+                  p1: `%${escapeSqliteLike(term.value)}%`
+                }
+              );
+
             let sql;
             if (env.SQLITE_FTS5_ENABLED) {
               // Sanitize FTS5 query to prevent injection of operators
@@ -277,23 +339,14 @@ async function onSearch(mailboxId, options, session, fn) {
                   }
                 };
               }
-            } else {
-              // Escape LIKE metacharacters (%, _, \) so they match literally
-              const escaped = escapeSqliteLike(term.value);
-              sql = {
-                query: `select _id from Messages where mailbox = $mailbox and text ${
-                  bodyNe ? 'NOT LIKE' : 'LIKE'
-                } $p1 ESCAPE '\\';`,
-                values: {
-                  mailbox: mailbox._id.toString(),
-                  p1: `%${escaped}%`
-                }
-              };
             }
 
             let ids;
             try {
-              ids = session.db.prepare(sql.query).pluck().all(sql.values);
+              // (LIKE metacharacters are escaped so they match literally)
+              ids = sql
+                ? session.db.prepare(sql.query).pluck().all(sql.values)
+                : await scanText();
             } catch (err) {
               // Graceful fallback: if Messages_fts table doesn't exist yet
               // (migration pending), retry with LIKE query
@@ -302,20 +355,7 @@ async function onSearch(mailboxId, options, session, fn) {
                 err.message &&
                 err.message.includes('Messages_fts')
               ) {
-                const escaped = escapeSqliteLike(term.value);
-                const fallbackSql = {
-                  query: `select _id from Messages where mailbox = $mailbox and text ${
-                    bodyNe ? 'NOT LIKE' : 'LIKE'
-                  } $p1 ESCAPE '\\';`,
-                  values: {
-                    mailbox: mailbox._id.toString(),
-                    p1: `%${escaped}%`
-                  }
-                };
-                ids = session.db
-                  .prepare(fallbackSql.query)
-                  .pluck()
-                  .all(fallbackSql.values);
+                ids = await scanText();
               } else {
                 throw err;
               }
@@ -326,27 +366,21 @@ async function onSearch(mailboxId, options, session, fn) {
             // From), as a HEADER search does: lowercased, with LIKE
             //
             if (isText) {
-              const matched = new Set(ids);
               const pattern = `%${escapeSqliteLike(
                 Buffer.from(term.value, 'binary').toString().toLowerCase()
               )}%`;
-              for (const id of session.db
-                .prepare(
-                  `select Messages._id from Messages, json_each(Messages.headers) where Messages.mailbox = $mailbox and json_extract(value, '$.value') LIKE $p1 ESCAPE '\\';`
-                )
-                .pluck()
-                .iterate({ mailbox: mailbox._id.toString(), p1: pattern })) {
-                matched.add(id);
-              }
+              const matched = new Set([
+                ...ids,
+                ...(await scanIds(
+                  session.db,
+                  'Messages, json_each(Messages.headers)',
+                  `json_extract(value, '$.value') LIKE $p1 ESCAPE '\\'`,
+                  { mailbox: mailbox._id.toString(), p1: pattern }
+                ))
+              ]);
 
               ids = ne
-                ? session.db
-                    .prepare(
-                      'select _id from Messages where mailbox = $mailbox;'
-                    )
-                    .pluck()
-                    .all({ mailbox: mailbox._id.toString() })
-                    .filter((id) => !matched.has(id))
+                ? getOtherIds(session.db, mailbox._id.toString(), matched)
                 : [...matched];
             }
 
@@ -532,60 +566,25 @@ async function onSearch(mailboxId, options, session, fn) {
                 Buffer.from(term.value, 'binary').toString().toLowerCase()
               )}%`;
 
-              if (term.value) {
-                if (ne) {
-                  const sql = {
-                    // NOT HEADER X value: messages where the header is absent
-                    // OR the header value does not match the pattern.
-                    // Using NOT IN (positive match set) captures both cases.
-                    query: `select _id from Messages where mailbox = $mailbox and _id NOT IN (select _id from Messages, json_each(Messages.headers) where Messages.mailbox = $mailbox and json_extract(value, '$.key') = $p1 and json_extract(value, '$.value') LIKE $p2 ESCAPE '\\');`,
-                    values: {
-                      mailbox: mailbox._id.toString(),
-                      p1: term.header,
-                      p2: pattern
-                    }
-                  };
-                  const ids = session.db
-                    .prepare(sql.query)
-                    .pluck()
-                    .all(sql.values);
-                  addIds(parent, ids);
-                } else {
-                  const sql = {
-                    query: `select _id from Messages, json_each(Messages.headers) where Messages.mailbox = $mailbox and json_extract(value, '$.key') = $p1 and json_extract(value, '$.value') LIKE $p2 ESCAPE '\\';`,
-                    values: {
-                      mailbox: mailbox._id.toString(),
-                      p1: term.header,
-                      p2: pattern
-                    }
-                  };
-                  const ids = session.db
-                    .prepare(sql.query)
-                    .pluck()
-                    .all(sql.values);
-                  addIds(parent, ids);
+              // (the messages that have the header, with the value if one
+              //  is given; NOT HEADER is every other message, so also those
+              //  without the header)
+              const ids = await scanIds(
+                session.db,
+                'Messages, json_each(Messages.headers)',
+                term.value
+                  ? `json_extract(value, '$.key') = $p1 and json_extract(value, '$.value') LIKE $p2 ESCAPE '\\'`
+                  : `json_extract(value, '$.key') = $p1`,
+                {
+                  mailbox: mailbox._id.toString(),
+                  p1: term.header,
+                  ...(term.value ? { p2: pattern } : {})
                 }
-              } else if (ne) {
-                const sql = {
-                  query: `select _id from Messages where mailbox = $mailbox and _id NOT IN (select _id from Messages, json_each(Messages.headers) where json_extract(value, '$.key') = $p1);`,
-                  values: { mailbox: mailbox._id.toString(), p1: term.header }
-                };
-                const ids = session.db
-                  .prepare(sql.query)
-                  .pluck()
-                  .all(sql.values);
-                addIds(parent, ids);
-              } else {
-                const sql = {
-                  query: `select _id from Messages, json_each(Messages.headers) where Messages.mailbox = $mailbox and json_extract(value, '$.key') = $p1;`,
-                  values: { mailbox: mailbox._id.toString(), p1: term.header }
-                };
-                const ids = session.db
-                  .prepare(sql.query)
-                  .pluck()
-                  .all(sql.values);
-                addIds(parent, ids);
-              }
+              );
+              addIds(
+                parent,
+                ne ? getOtherIds(session.db, mailbox._id.toString(), ids) : ids
+              );
 
               // wildduck/mongodb version
               // const entry = term.value
@@ -872,35 +871,49 @@ async function onSearch(mailboxId, options, session, fn) {
     // This avoids a full-table iterate + per-row Set.has() check that
     // dominated CPU in profiling (57% of total CPU time).
     //
-    // (a set too large to bind is checked per row, see `MAX_BOUND_IDS`)
-    const filterIds = mustIncludeIds && set.size > MAX_BOUND_IDS;
-
-    if (mustIncludeIds) {
-      if (set.size === 0) {
-        // Subqueries matched nothing — short-circuit with empty result
-        fn(null, { uidList: [], highestModseq: 0 });
-        return;
-      }
-
-      if (!filterIds) $and.push(getIdsCondition([...set]));
+    // (see `MAX_BOUND_IDS`)
+    if (mustIncludeIds && set.size === 0) {
+      // Subqueries matched nothing — short-circuit with empty result
+      fn(null, { uidList: [], highestModseq: 0 });
+      return;
     }
 
-    if ($and.length > 0) query.$and = $and;
-
+    const ids = [...set];
     const condition = query;
 
-    const sql = builder.build({
-      type: 'select',
-      table: 'Messages',
-      condition,
-      fields: ['_id', 'uid', 'modseq']
-    });
-
     try {
-      for (const message of session.db.prepare(sql.query).iterate(sql.values)) {
-        if (filterIds && !set.has(message._id)) continue;
-        if (highestModseq < message.modseq) highestModseq = message.modseq;
-        uidList.add(message.uid);
+      for (let i = 0; i === 0 || i < ids.length; i += MAX_BOUND_IDS) {
+        const chunk = mustIncludeIds
+          ? [{ _id: { $in: ids.slice(i, i + MAX_BOUND_IDS) } }]
+          : [];
+        if ($and.length + chunk.length > 0) query.$and = [...$and, ...chunk];
+
+        const sql = builder.build({
+          type: 'select',
+          table: 'Messages',
+          condition,
+          fields: ['_id', 'uid', 'modseq']
+        });
+
+        let statement;
+        try {
+          // (a mailbox without that index is read as before)
+          if (mustIncludeIds)
+            statement = session.db.prepare(
+              sql.query.replace(
+                'from "Messages" where',
+                `from "Messages" indexed by "${ID_INDEX}" where`
+              )
+            );
+        } catch {}
+
+        statement ||= session.db.prepare(sql.query);
+        for (const message of statement.iterate(sql.values)) {
+          if (highestModseq < message.modseq) highestModseq = message.modseq;
+          uidList.add(message.uid);
+        }
+
+        if (mustIncludeIds) await setImmediate();
       }
     } catch (err) {
       err.isCodeBug = true;

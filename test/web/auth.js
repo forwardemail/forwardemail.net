@@ -652,6 +652,34 @@ test('logging in issues a new session id and the previous one does not authentic
   t.true(previous.header.location.startsWith('/en/login'));
 });
 
+test('Redis keeps an anonymous session for a day and a signed-in one as long as its cookie', async (t) => {
+  const { _web } = t.context;
+  const key = _web.config.cookiesKey;
+  const password = falso.randPassword();
+  let user = await t.context.userFactory.make();
+  user = await Users.register(user, password);
+  user[config.userFields.hasSetPassword] = true;
+  user[config.userFields.hasVerifiedEmail] = true;
+  await user.save();
+
+  const getTTL = (cookies) =>
+    _web.client.pttl(`koa:sess:${decodeURIComponent(cookies[key])}`);
+
+  const anonymous = await request(_web.server).get('/en/my-account/security');
+  const before = getSetCookies(anonymous);
+  const ttl = await getTTL(before);
+  t.true(ttl > 0 && ttl <= config.anonymousSessionMaxAge, `${ttl}`);
+
+  const login = await request(_web.server)
+    .post('/en/login')
+    .set('Accept', 'application/json')
+    .set('Cookie', toCookieHeader(before))
+    .send({ email: user.email, password });
+  t.is(login.status, 200);
+  const signedIn = await getTTL({ ...before, ...getSetCookies(login) });
+  t.true(signedIn > ms('29d'), `${signedIn}`);
+});
+
 test('a lockout from failed login attempts ends after the lockout window', async (t) => {
   const { _web } = t.context;
   const { attemptsField, lastLoginField, maxAttempts } =

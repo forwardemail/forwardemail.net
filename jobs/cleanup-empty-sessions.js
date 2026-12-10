@@ -21,6 +21,7 @@ const sharedConfig = require('@ladjs/shared-config');
 
 const logger = require('#helpers/logger');
 const config = require('#config');
+const cookieOptions = require('#config/cookies');
 const setupMongoose = require('#helpers/setup-mongoose');
 
 const breeSharedConfig = sharedConfig('BREE');
@@ -34,90 +35,68 @@ const graceful = new Graceful({
 
 graceful.listen();
 
+//
+// Applies `config.anonymousSessionMaxAge` to the sessions stored before it
+// was (see `session.ttl` in config/web.js): a session no one is signed in to
+// is deleted once it is older than that, and expires at that age otherwise.
+// Run by hand (`node jobs/cleanup-empty-sessions.js`); pass `--dry-run` to
+// only count.  A page of keys is read and changed in one round trip each.
+//
 (async () => {
   await setupMongoose(logger);
 
   try {
-    logger.info('Starting empty session cleanup job');
-
-    const sessionPrefix = config.sessionPrefix || 'koa:sess:';
+    const isDryRun = process.argv.includes('--dry-run');
+    const maxAge = config.anonymousSessionMaxAge;
+    const stats = { scanned: 0, signedIn: 0, deleted: 0, shortened: 0 };
     let cursor = '0';
-    let totalScanned = 0;
-    let totalEmpty = 0;
-    let totalDeleted = 0;
-    let totalErrors = 0;
-
-    // Scan all session keys
     do {
-      const result = await client.scan(
+      const [next, keys] = await client.scan(
         cursor,
         'MATCH',
-        `${sessionPrefix}*`,
+        'koa:sess:*',
         'COUNT',
-        100
+        1000
       );
+      cursor = next;
+      if (keys.length === 0) continue;
+      stats.scanned += keys.length;
 
-      cursor = result[0];
-      const keys = result[1];
-
-      totalScanned += keys.length;
-
-      // Check each key
-      for (const key of keys) {
+      const values = await client.mget(keys);
+      const anonymous = keys.filter((key, i) => {
+        let session;
         try {
-          // Skip destroyed session markers
-          if (key.includes(':destroyed:')) {
-            continue;
-          }
+          session = JSON.parse(values[i]);
+        } catch {}
 
-          const value = await client.get(key);
+        // (one that does not parse is left alone, as is a key that is gone)
+        if (!session || typeof session !== 'object') return false;
+        if (!session.passport?.user) return true;
+        stats.signedIn++;
+        return false;
+      });
+      if (anonymous.length === 0) continue;
 
-          if (!value) {
-            continue;
-          }
-
-          // Parse session data
-          let session;
-          try {
-            session = typeof value === 'string' ? JSON.parse(value) : value;
-          } catch {
-            // Invalid JSON, skip
-            continue;
-          }
-
-          // Check if session is empty (no user data)
-          const isEmpty =
-            !session ||
-            typeof session !== 'object' ||
-            Object.keys(session).length === 0 ||
-            (Object.keys(session).length === 1 && session.cookie) ||
-            (!session.user &&
-              !session.passport &&
-              !session._csrf &&
-              Object.keys(session).every(
-                (k) => k === 'cookie' || k.startsWith('_')
-              ));
-
-          if (isEmpty) {
-            totalEmpty++;
-            // Delete empty session
-            await client.del(key);
-            totalDeleted++;
-            logger.debug('Deleted empty session', { key });
-          }
-        } catch (err) {
-          totalErrors++;
-          logger.error('Error processing session key', { key, error: err });
+      const ttls = await client
+        .pipeline(anonymous.map((key) => ['pttl', key]))
+        .exec();
+      const pipeline = client.pipeline();
+      for (const [i, [, ttl]] of ttls.entries()) {
+        // (the age of a session is what is gone of the cookie's lifetime)
+        if (ttl >= 0 && ttl <= maxAge) continue;
+        if (ttl >= 0 && cookieOptions.maxAge - ttl < maxAge) {
+          stats.shortened++;
+          pipeline.pexpire(anonymous[i], maxAge - (cookieOptions.maxAge - ttl));
+        } else {
+          stats.deleted++;
+          pipeline.unlink(anonymous[i]);
         }
       }
+
+      if (!isDryRun) await pipeline.exec();
     } while (cursor !== '0');
 
-    logger.info('Empty session cleanup completed', {
-      totalScanned,
-      totalEmpty,
-      totalDeleted,
-      totalErrors
-    });
+    logger.info('anonymous session cleanup completed', { isDryRun, ...stats });
   } catch (err) {
     await logger.error(err);
   }

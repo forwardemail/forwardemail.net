@@ -642,3 +642,55 @@ test.serial(
     t.true(writes < count / 4, `${writes} requests for ${count} aliases`);
   }
 );
+
+test.serial(
+  'cleanup-empty-sessions deletes anonymous sessions older than a day, a page of keys at a time',
+  async (t) => {
+    const run = randomBytes(6).toString('hex');
+    const proxy = await createCountingProxy();
+    t.teardown(async () => {
+      await proxy.close();
+      await removeKeys(`koa:sess:${run}*`);
+    });
+
+    // stored for the cookie's 30 days: anonymous sessions two days old
+    // (deleted) and an hour old (expire at a day old), signed-in sessions
+    // (left alone); anonymous sessions stored for a day (left alone)
+    const COUNT = 1500;
+    const anonymous = JSON.stringify({ cookie: {}, _analytics_page_count: 1 });
+    const signedIn = JSON.stringify({ cookie: {}, passport: { user: 'x' } });
+    const keys = { old: [], recent: [], signedIn: [], current: [] };
+    const p = redis.pipeline();
+    for (let i = 0; i < COUNT; i++) {
+      keys.old.push(`koa:sess:${run}:old:${i}`);
+      keys.recent.push(`koa:sess:${run}:recent:${i}`);
+      keys.signedIn.push(`koa:sess:${run}:user:${i}`);
+      keys.current.push(`koa:sess:${run}:current:${i}`);
+      p.set(keys.old[i], anonymous, 'PX', cookieOptions.maxAge - ms('2d'));
+      p.set(keys.recent[i], anonymous, 'PX', cookieOptions.maxAge - ms('1h'));
+      p.set(keys.signedIn[i], signedIn, 'PX', cookieOptions.maxAge - ms('2d'));
+      p.set(keys.current[i], anonymous, 'PX', ms('20h'));
+    }
+
+    await p.exec();
+
+    const result = await runJob('cleanup-empty-sessions', {
+      ...databases(run),
+      BREE_REDIS_HOST: '127.0.0.1',
+      BREE_REDIS_PORT: String(proxy.port)
+    });
+    t.is(result.error, undefined);
+    t.is(result.exitCode, 0);
+
+    t.is(await redis.exists(...keys.old), 0);
+    for (const pttl of await pttls(keys.recent))
+      t.true(pttl > ms('22h') && pttl <= ms('23h'), `${pttl}`);
+    for (const pttl of await pttls(keys.signedIn))
+      t.true(pttl > cookieOptions.maxAge - ms('2d') - ms('10m'), `${pttl}`);
+    for (const pttl of await pttls(keys.current))
+      t.true(pttl > ms('19h') && pttl <= ms('20h'), `${pttl}`);
+
+    // a round trip for each session would be 6000 or more
+    t.true(proxy.counts.writes < 1000, `${proxy.counts.writes}`);
+  }
+);

@@ -2242,6 +2242,10 @@ const config = {
   // <https://github.com/ladjs/store-ip-address>
   storeIPAddress: false,
 
+  // how long Redis keeps a web session no one is signed in to
+  // (see `session.ttl` in config/web.js and jobs/cleanup-empty-sessions.js)
+  anonymousSessionMaxAge: ms('1d'),
+
   // field name for a user's last locale
   // (this gets re-used by email-templates and @ladjs/i18n; see below)
   lastLocaleField: 'last_locale',

@@ -18,6 +18,7 @@ const path = require('node:path');
 const { Buffer } = require('node:buffer');
 const net = require('node:net');
 const { createHash, randomUUID } = require('node:crypto');
+const { monitorEventLoopDelay } = require('node:perf_hooks');
 const { setTimeout } = require('node:timers/promises');
 
 const Axe = require('axe');
@@ -7534,4 +7535,103 @@ test('onSearch refuses more keys that each read the whole mailbox, however few t
     });
   const flagged = await t.throwsAsync(imapFlow.exec('SEARCH', flags));
   t.is(flagged.responseText, 'Too many search terms');
+});
+
+test('onSearch of a large mailbox lets other requests run meanwhile, with the same results', async (t) => {
+  t.timeout(ms('5m'));
+  const { imapFlow, sqlite, alias } = t.context;
+  await imapFlow.mailboxCreate('pages');
+  await imapFlow.mailboxCreate('elsewhere');
+
+  // 250 messages (read 100 at a time): every 7th has the word in its body
+  // and every 11th in its subject; and between them messages of another
+  // mailbox with both
+  const build = (i, word, subject) =>
+    Buffer.from(
+      [
+        `Date: ${new Date().toISOString()}`,
+        'MIME-Version: 1.0',
+        'From: pat@example.com',
+        'To: someone@example.com',
+        `Subject: ${subject ? 'quince' : 'message'} ${i}`,
+        'Content-Type: text/plain; charset=UTF-8',
+        '',
+        word ? 'a pineapple' : 'nothing'
+      ].join('\r\n')
+    );
+  const withWord = [];
+  const withSubject = [];
+  for (let i = 1; i <= 250; i++) {
+    if (i % 7 === 0) withWord.push(i);
+    if (i % 11 === 0) withSubject.push(i);
+    await imapFlow.append('pages', build(i, i % 7 === 0, i % 11 === 0));
+    if (i % 50 === 0) await imapFlow.append('elsewhere', build(i, true, true));
+  }
+
+  await imapFlow.mailboxOpen('pages');
+  const search = async (query) => {
+    const seq = await imapFlow.search(query);
+    return seq.sort((a, b) => a - b);
+  };
+
+  const all = Array.from({ length: 250 }, (_, i) => i + 1);
+  const without = (list) => all.filter((i) => !list.includes(i));
+
+  t.deepEqual(await search({ body: 'pineapple' }), withWord);
+  t.deepEqual(await search({ text: 'pineapple' }), withWord);
+  t.deepEqual(await search({ not: { body: 'pineapple' } }), without(withWord));
+  t.deepEqual(await search({ header: { subject: 'quince' } }), withSubject);
+  t.deepEqual(
+    await search({ not: { header: { subject: 'quince' } } }),
+    without(withSubject)
+  );
+  t.deepEqual(
+    await search({ body: 'pineapple', header: { subject: 'quince' } }),
+    [77, 154, 231]
+  );
+
+  //
+  // The mailbox many times over (copies of its rows, 64,000 messages): a
+  // search that reads them all must not hold the process for the time it
+  // takes, during which every other mailbox on it waits
+  //
+  const db = sqlite.databaseMap.get(alias.id);
+  const columns = db
+    .pragma('table_info(Messages)')
+    .map((column) => column.name)
+    .filter((name) => name !== '_id' && name !== 'uid');
+  const list = columns.map((name) => `"${name}"`).join(', ');
+  for (let copy = 1; copy < 256; copy++)
+    db.prepare(
+      `insert into Messages ("_id", "uid", ${list}) select "_id" || '-' || $copy, "uid" + $copy * 1000, ${list} from Messages where "_id" not like '%-%';`
+    ).run({ copy });
+
+  const delay = monitorEventLoopDelay({ resolution: 1 });
+  const started = Date.now();
+  delay.enable();
+  const answered = await imapFlow.exec('SEARCH', [
+    { type: 'ATOM', value: 'BODY' },
+    { type: 'STRING', value: 'pineapple' },
+    { type: 'ATOM', value: 'HEADER' },
+    { type: 'ATOM', value: 'subject' },
+    { type: 'STRING', value: 'quince' }
+  ]);
+  delay.disable();
+  const elapsed = Date.now() - started;
+  t.is(answered.response.command, 'OK');
+  answered.next();
+  const longest = delay.max / 1e6;
+  t.true(longest < elapsed / 4, `held for ${longest} ms of ${elapsed} ms`);
+
+  // (and all of the matches are found, more than one statement reads)
+  await imapFlow.mailboxClose();
+  await imapFlow.mailboxOpen('pages');
+  const found = await imapFlow.search({ body: 'pineapple' }, { uid: true });
+  t.is(found.length, withWord.length * 256);
+  t.is(new Set(found).size, found.length);
+  const seen = await imapFlow.search(
+    { body: 'pineapple', seen: false, header: { subject: 'quince' } },
+    { uid: true }
+  );
+  t.is(seen.length, 3 * 256);
 });

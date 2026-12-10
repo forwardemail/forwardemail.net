@@ -350,6 +350,17 @@ module.exports = (redis) => ({
   },
   sessionKeys,
   session: {
+    //
+    // A session no one is signed in to is kept for a day, not for the 30
+    // days of the cookie: every request without a cookie starts one (its
+    // referrer and landing page, for the sign-up that may follow), and
+    // scanners that keep no cookies left 27 million of them (16 GB) in
+    // Redis.  A signed-in session is kept as long as its cookie (no value
+    // here: koa-generic-session then uses the cookie's maxAge).
+    //
+    ttl(sess) {
+      if (!sess?.passport?.user) return config.anonymousSessionMaxAge;
+    },
     errorHandler(err, type, ctx) {
       if (
         // <https://github.com/luin/ioredis/issues/1716>
