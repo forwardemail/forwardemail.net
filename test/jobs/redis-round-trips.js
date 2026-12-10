@@ -13,6 +13,7 @@
 //
 
 const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -644,7 +645,7 @@ test.serial(
 );
 
 test.serial(
-  'cleanup-empty-sessions deletes anonymous sessions older than a day, a page of keys at a time',
+  'cleanup-empty-sessions deletes anonymous sessions older than a day and no signed-in one, a page of keys at a time',
   async (t) => {
     const run = randomBytes(6).toString('hex');
     const proxy = await createCountingProxy();
@@ -657,9 +658,29 @@ test.serial(
     // (deleted) and an hour old (expire at a day old), signed-in sessions
     // (left alone); anonymous sessions stored for a day (left alone)
     const COUNT = 1500;
-    const anonymous = JSON.stringify({ cookie: {}, _analytics_page_count: 1 });
-    const signedIn = JSON.stringify({ cookie: {}, passport: { user: 'x' } });
+    const cookie = { httpOnly: true, path: '/', maxAge: cookieOptions.maxAge };
+    const anonymous = JSON.stringify({
+      cookie,
+      signup_landing_route: '/:locale',
+      _analytics_page_count: 1
+    });
+    const signedIn = JSON.stringify({
+      cookie,
+      _analytics_page_count: 1,
+      passport: { user: '6af8b3eb2491bd4de5e9f3f6' },
+      _meta: { ip: '127.0.0.1', ua: 'x', created_at: new Date().toISOString() }
+    });
     const keys = { old: [], recent: [], signedIn: [], current: [] };
+    // two days old as well: signed out (deleted), and not a session this
+    // can read (left alone)
+    const signedOut = [
+      JSON.stringify({ cookie, passport: {} }),
+      JSON.stringify({ cookie, passport: { user: null } })
+    ].map((value, i) => [`koa:sess:${run}:out:${i}`, value]);
+    const unread = ['', 'not json', '"text"', '[1]'].map((value, i) => [
+      `koa:sess:${run}:unread:${i}`,
+      value
+    ]);
     const p = redis.pipeline();
     for (let i = 0; i < COUNT; i++) {
       keys.old.push(`koa:sess:${run}:old:${i}`);
@@ -672,17 +693,39 @@ test.serial(
       p.set(keys.current[i], anonymous, 'PX', ms('20h'));
     }
 
+    for (const [key, value] of [...signedOut, ...unread])
+      p.set(key, value, 'PX', cookieOptions.maxAge - ms('2d'));
     await p.exec();
 
-    const result = await runJob('cleanup-empty-sessions', {
+    const env = {
       ...databases(run),
       BREE_REDIS_HOST: '127.0.0.1',
       BREE_REDIS_PORT: String(proxy.port)
-    });
-    t.is(result.error, undefined);
-    t.is(result.exitCode, 0);
+    };
+
+    // without `--delete` it only counts
+    const counted = await runJob('cleanup-empty-sessions', env);
+    t.is(counted.error, undefined);
+    t.is(counted.exitCode, 0);
+    t.is(await redis.exists(...keys.old), COUNT);
+    for (const pttl of await pttls(keys.recent))
+      t.true(pttl > cookieOptions.maxAge - ms('2h'), `${pttl}`);
+
+    // (as it is run by hand)
+    await promisify(execFile)(
+      process.execPath,
+      [path.join(ROOT, 'jobs', 'cleanup-empty-sessions.js'), '--delete'],
+      {
+        cwd: ROOT,
+        env: { ...process.env, NODE_ENV: 'test', AXE_SILENT: 'true', ...env },
+        timeout: 300_000
+      }
+    );
 
     t.is(await redis.exists(...keys.old), 0);
+    t.is(await redis.exists(...signedOut.map(([key]) => key)), 0);
+    t.is(await redis.exists(...unread.map(([key]) => key)), unread.length);
+    t.is(await redis.exists(...keys.signedIn), COUNT);
     for (const pttl of await pttls(keys.recent))
       t.true(pttl > ms('22h') && pttl <= ms('23h'), `${pttl}`);
     for (const pttl of await pttls(keys.signedIn))
@@ -690,7 +733,7 @@ test.serial(
     for (const pttl of await pttls(keys.current))
       t.true(pttl > ms('19h') && pttl <= ms('20h'), `${pttl}`);
 
-    // a round trip for each session would be 6000 or more
+    // a round trip for each session would be 12,000 or more
     t.true(proxy.counts.writes < 1000, `${proxy.counts.writes}`);
   }
 );

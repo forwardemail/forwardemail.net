@@ -669,6 +669,12 @@ test('Redis keeps an anonymous session for a day and a signed-in one as long as 
   const before = getSetCookies(anonymous);
   const ttl = await getTTL(before);
   t.true(ttl > 0 && ttl <= config.anonymousSessionMaxAge, `${ttl}`);
+  // (a stored session has its cookie and, signed out, no user)
+  const visitor = JSON.parse(
+    await _web.client.get(`koa:sess:${decodeURIComponent(before[key])}`)
+  );
+  t.is(typeof visitor.cookie, 'object');
+  t.falsy(visitor.passport?.user);
 
   const login = await request(_web.server)
     .post('/en/login')
@@ -678,6 +684,21 @@ test('Redis keeps an anonymous session for a day and a signed-in one as long as 
   t.is(login.status, 200);
   const signedIn = await getTTL({ ...before, ...getSetCookies(login) });
   t.true(signedIn > ms('29d'), `${signedIn}`);
+
+  // (what marks the stored session as signed in, for that and for
+  //  jobs/cleanup-empty-sessions.js, which must never delete one)
+  const stored = JSON.parse(
+    await _web.client.get(
+      `koa:sess:${decodeURIComponent(getSetCookies(login)[key])}`
+    )
+  );
+  t.is(stored.passport.user, user.id);
+  t.is(
+    JSON.parse(
+      await _web.client.get(`koa:sess:${decodeURIComponent(before[key])}`)
+    ),
+    null
+  );
 });
 
 test('a lockout from failed login attempts ends after the lockout window', async (t) => {
