@@ -1592,19 +1592,30 @@ async function getForwardingAddresses(
       // (to tell a mailbox, which looks nothing else up, see below)
       const { lookups } = recursionBudget;
       const mailboxes = recursionBudget.mailboxes || 0;
+      //
+      // (another domain a name forwards to, e.g. "name:example.com", is
+      //  looked up as the name at it, which is where its mail is sent: if
+      //  the domain is ours, its address is found here like any other, and
+      //  not sent on from our own server, past the domain's settings)
+      //
+      const isName =
+        Boolean(username) &&
+        isFQDN(forwardingAddress) &&
+        forwardingAddress.toLowerCase() !== domain;
       const data = await getForwardingAddresses.call(
         this,
-        // (a domain a name forwards to, e.g. "name:example.com", is looked
-        //  up as the name at it, which is where its mail is sent: if the
-        //  domain is ours, its address is found here like any other, and
-        //  not sent on from our own server, past the domain's settings)
-        username && isFQDN(forwardingAddress)
-          ? `${username}@${forwardingAddress}`
-          : forwardingAddress,
+        isName ? `${username}@${forwardingAddress}` : forwardingAddress,
         newRecursive,
         ignoreBilling,
         session
       );
+
+      //
+      // (unless the name at it lists the domain too: its own mail server,
+      //  e.g. behind a tunnel or on a custom port, which the mail is sent
+      //  on to as before, and the name's other addresses get it from there)
+      //
+      if (isName && data.addresses?.includes(forwardingAddress)) continue;
 
       // (an address that stores mail, is forwarded nowhere and looked
       // nothing else up, see MAX_MAILBOX_LOOKUPS)

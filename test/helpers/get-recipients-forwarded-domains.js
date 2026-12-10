@@ -328,3 +328,36 @@ test('each domain on the way refuses, and another way to the same mailbox still 
     );
   }
 });
+
+//
+// An alias that lists its own domain is delivered to the domain's own mail
+// server too (behind a tunnel, or on a custom port), as the name at it.
+//
+test('an alias that lists its own domain is still sent on to the domain’s mail server', async (t) => {
+  const domain = await insertDomain({}, { recipients: [WEBHOOK] });
+  await Aliases.collection.updateOne(
+    { id: domain.aliasId },
+    { $set: { recipients: [WEBHOOK, domain.name] } }
+  );
+  const destinations = (normalized) =>
+    normalized.map((r) => r.webhook || r.to.join(',')).sort();
+  const expected = [`bob@${domain.name}`, WEBHOOK];
+
+  const own = await getRecipients.call(
+    context(domain.txt),
+    session(`bob@${domain.name}`)
+  );
+  t.deepEqual(destinations(own.normalized), expected);
+
+  // (and a name another domain forwards to it is sent on to it as before,
+  //  for the domain to deliver to its webhook and its mail server itself)
+  const from = {
+    name: 'own-server-source.net',
+    txt: { 'own-server-source.net': [`forward-email=bob:${domain.name}`] }
+  };
+  const other = await getRecipients.call(
+    context({ ...domain.txt, ...from.txt }),
+    session(`bob@${from.name}`)
+  );
+  t.deepEqual(destinations(other.normalized), [`bob@${domain.name}`]);
+});
