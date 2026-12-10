@@ -12,6 +12,7 @@ const os = require('node:os');
 const process = require('node:process');
 const { Buffer } = require('node:buffer');
 const { setTimeout: delay } = require('node:timers/promises');
+const { parentPort } = require('node:worker_threads');
 
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/mongoose');
@@ -120,6 +121,13 @@ const graceful = new Graceful({
 });
 
 graceful.listen();
+
+// (on a stop bree sends "cancel" and waits for the worker to end: it ends
+//  as it does on SIGTERM, rather than smtp-bree waiting out its timeout)
+if (parentPort)
+  parentPort.once('message', (message) => {
+    if (message === 'cancel') graceful.exit();
+  });
 
 //
 // TODO: need to test across all SMTP servers

@@ -475,6 +475,13 @@ const Aliases = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  // (set once a pass finds no rows left in the old format: the flag above
+  //  was also set after passes whose paging skipped rows, see
+  //  `helpers/get-database.js`)
+  has_storage_format_migration_v2: {
+    type: Boolean,
+    default: false
+  },
   // tracks whether VACUUM INTO auto_vacuum migration has been completed
   has_auto_vacuum_migration: {
     type: Boolean,

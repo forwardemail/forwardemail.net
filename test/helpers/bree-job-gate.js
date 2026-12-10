@@ -382,7 +382,9 @@ test('a failed job is recorded without the credentials it printed', async (t) =>
 console.error('connect failed mongodb://admin:hunter2@db.example.com:27017 Authorization: Bearer abc.def password=hunter3');
 process.exit(1);
 `,
-    throws: `throw new Error('redis://:hunter4@redis.example.com failed');`
+    throws: `throw new Error('redis://:hunter4@redis.example.com failed');`,
+    // (a credential where the 4 KB that are kept end)
+    long: `throw new Error('x'.repeat(4072) + ' mongodb://admin:hunter6@db.example.com');`
   });
   const bree = new Bree({
     root,
@@ -390,7 +392,8 @@ process.exit(1);
     errorHandler() {},
     jobs: [
       { name: 'prints', interval: '1h', timeout: 0 },
-      { name: 'throws', interval: '1h', timeout: 0 }
+      { name: 'throws', interval: '1h', timeout: 0 },
+      { name: 'long', interval: '1h', timeout: 0 }
     ]
   });
   const getWorkerError = trackWorkerErrors(bree);
@@ -400,11 +403,11 @@ process.exit(1);
   });
 
   await bree.start();
-  t.true(await waitFor(() => Object.keys(failures).length === 2));
+  t.true(await waitFor(() => Object.keys(failures).length === 3));
   await bree.stop();
 
   const recorded = JSON.stringify(failures);
-  for (const secret of ['hunter2', 'hunter3', 'hunter4', 'abc.def'])
+  for (const secret of ['hunter2', 'hunter3', 'hunter4', 'abc.def', 'hunter6'])
     t.false(recorded.includes(secret), `${secret} was recorded`);
   // (what helps find the cause stays)
   t.regex(failures.prints.output, /connect failed mongodb:\/\/REDACTED@db/);

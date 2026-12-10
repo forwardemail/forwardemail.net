@@ -19,6 +19,7 @@ function json(alias) {
     : _domainJSON(alias.domain);
   // Exclude internal migration tracking field from API responses
   delete object.has_storage_format_migration;
+  delete object.has_storage_format_migration_v2;
   // TODO: if alias is not on paid plan or !alias.has_recipient_verification
   //       then we should omit `alias.pending_recipients` and `alias.verified_recipients`
   return pickOriginal(

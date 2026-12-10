@@ -46,6 +46,7 @@ const CLONED_FIELDS = [
   'storage_location',
   // (its copy of the mailbox has the same migrations as the original)
   'has_storage_format_migration',
+  'has_storage_format_migration_v2',
   'has_auto_vacuum_migration'
 ];
 

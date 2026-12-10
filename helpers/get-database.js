@@ -1929,11 +1929,13 @@ async function _runDeferredMaintenance(instance, db, session, checks) {
       // statement each, which on a large mailbox blocks this process for
       // seconds.  (getDatabase checks `alias.has_storage_format_migration`,
       // but the `alias` it is given is `{ id, storage_location }`, so the
-      // flag is read here, once the cached check has expired.)
+      // flag is read here, once the cached check has expired; a flag of its
+      // own, since `has_storage_format_migration` was also set after passes
+      // that paged past rows and left them in the old format.)
       //
       const isMigrated = await Aliases.exists({
         _id: session.user.alias_id,
-        has_storage_format_migration: true
+        has_storage_format_migration_v2: true
       });
 
       if (!isMigrated) {
@@ -1961,7 +1963,10 @@ async function _runDeferredMaintenance(instance, db, session, checks) {
         if (migrated === 0 && errors === 0 && !db.readonly) {
           try {
             await Aliases.findByIdAndUpdate(session.user.alias_id, {
-              $set: { has_storage_format_migration: true }
+              $set: {
+                has_storage_format_migration: true,
+                has_storage_format_migration_v2: true
+              }
             });
           } catch (err) {
             logger.warn(err, { session });

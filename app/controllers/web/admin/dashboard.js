@@ -2118,10 +2118,11 @@ async function getBody(ctx) {
 }
 
 // (cached by locale, the only part of `ctx` the body depends on; a failed
-// load is not cached)
+// load is not cached; keyed by `ctx`, it was never read back, so admins saw
+// live numbers, and five minutes keeps them close)
 const getBodyMemoized = memoize(getBody, {
   length: 1,
-  maxAge: ms('60m'),
+  maxAge: ms('5m'),
   promise: true,
   normalizer: (args) => args[0].locale
 });

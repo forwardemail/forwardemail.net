@@ -1298,7 +1298,11 @@ test.serial(
         $in: [box.address, forwarded]
       }
     }).lean();
-    t.is(logs.length, 1);
+    // (one for each refusal, not for each message: the forwarded copy's
+    //  deferral, and the mailbox's, which also says it was delivered to its
+    //  other destinations)
+    t.true(logs.length > 0);
+    t.is(new Set(logs.map((log) => log.message)).size, logs.length);
     for (const log of logs) {
       t.is(log.bounce_category, 'spam');
       t.is(log.err.responseCode, 421);

@@ -30,6 +30,7 @@ const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const getDatabase = require('#helpers/get-database');
 const { encrypt } = require('#helpers/encrypt-decrypt');
+const { sendAlert } = require('#helpers/imap/send-imap-alert');
 
 let getPort;
 import('get-port').then((obj) => {
@@ -615,4 +616,38 @@ test('IMAP ALERT does not interfere with normal IMAP operations', async (t) => {
   } finally {
     await env.cleanup();
   }
+});
+
+test('an ALERT waits for a COMPRESS that was answered to take effect', async (t) => {
+  // (imap-core turns DEFLATE on in the turn after it answers COMPRESS: what
+  //  is sent in between reached the client uncompressed after it turned
+  //  DEFLATE on, and broke the connection: "invalid distance too far back")
+  const sent = [];
+  const connection = {
+    compression: false,
+    session: { commandCounters: { COMPRESS: 1 } },
+    send(line) {
+      sent.push({ line, compressed: this.compression });
+    }
+  };
+  sendAlert(connection, 'Your mailbox is almost full');
+  setImmediate(() => {
+    connection.compression = true;
+  });
+  await pWaitFor(() => sent.length > 0, { timeout: ms('1s') });
+  t.deepEqual(sent, [
+    { line: '* OK [ALERT] Your mailbox is almost full', compressed: true }
+  ]);
+
+  // (one that was refused never takes effect, and the ALERT is still sent)
+  const refused = {
+    compression: false,
+    session: { commandCounters: { COMPRESS: 1 } },
+    send(line) {
+      sent.push({ line, compressed: this.compression });
+    }
+  };
+  sendAlert(refused, 'Your mailbox is full');
+  await pWaitFor(() => sent.length > 1, { timeout: ms('1s') });
+  t.is(sent[1].line, '* OK [ALERT] Your mailbox is full');
 });

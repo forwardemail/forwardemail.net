@@ -755,9 +755,15 @@ function getQueryHash(log) {
   // an allowlisted sender's message has a log for each thing that happened
   // to it, its retries sharing it: not one for the message, by which the
   // first one stored (e.g. its spam scan's) left out the rest (e.g. its
-  // deferral, which the domain's admins then did not see)
+  // deferral, which the domain's admins then did not see); a message an
+  // authenticated sender submitted is the sender's (one log an hour, below),
+  // from wherever it connected (a local address counts as allowlisted)
   //
-  if (log?.meta?.session?.isAllowlisted && log?.meta?.session?.fingerprint)
+  if (
+    log?.meta?.session?.isAllowlisted &&
+    log?.meta?.session?.fingerprint &&
+    !isSANB(log?.meta?.session?.user?.id)
+  )
     return revHash(
       safeStringify([
         log.meta.session.fingerprint,

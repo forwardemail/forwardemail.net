@@ -196,7 +196,43 @@ function rfc822(subject) {
 
 // append over IMAP, then look the message up in the API by its UID
 async function appendMessage(t, path, subject) {
-  const { uid } = await t.context.imapFlow.append(path, rfc822(subject));
+  const { imap, imapFlow, session, alias } = t.context;
+  const { uid } = await imapFlow.append(path, rfc822(subject));
+
+  //
+  // The APPEND is journaled after its response (EXISTS, for this client to
+  // ignore), and the client's connection reads the journal when notified,
+  // some 100 ms later.  A change made before it has read that entry comes in
+  // the same batch, and imap-core drops a FETCH for a uid it sees added in
+  // that batch, so the change would never be told.  The tests below make a
+  // change at once, so they wait for the connection to have read it.
+  //
+  await getDatabase(imap, alias, session);
+  const mailbox = await Mailboxes.findOne(imap, session, { path });
+  let modseq;
+  await pWaitFor(
+    () =>
+      new Promise((resolve, reject) => {
+        imap.server.notifier.getUpdates(mailbox, 0, (err, updates) => {
+          if (err) return reject(err);
+          const entry = updates.find(
+            (u) => u.command === 'EXISTS' && u.uid === uid
+          );
+          modseq = entry?.modseq;
+          resolve(Boolean(entry));
+        });
+      }),
+    { timeout: ms('10s') }
+  );
+  await pWaitFor(
+    () =>
+      [...imap.server.connections].every(
+        (connection) =>
+          !connection.selected || connection.selected.modifyIndex >= modseq
+      ),
+    { timeout: ms('10s') }
+  );
+
   const res = await t.context.api
     .get(`/v1/messages?folder=${encodeURIComponent(path)}`)
     .set('Authorization', t.context.auth);

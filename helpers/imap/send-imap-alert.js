@@ -46,13 +46,30 @@ const ALERT_TTL = {
 //    presented to the user in a fashion that calls the user's
 //    attention to the message."
 //
-function sendAlert(connection, message) {
+function sendAlert(connection, message, attempts = 0) {
   if (
     !connection ||
     typeof connection.send !== 'function' ||
     connection._closing ||
     connection._closed
   ) {
+    return;
+  }
+
+  //
+  // A COMPRESS that was answered takes effect on the next turn of the event
+  // loop (imap-core), and what is sent before then reaches the client
+  // uncompressed after it turned DEFLATE on, which breaks the connection
+  // ("invalid distance too far back").  The alerts are ready as soon as
+  // the client signs in, when mail apps send COMPRESS, so they wait for it.
+  // (a COMPRESS that was refused never takes effect: sent after a few turns)
+  //
+  if (
+    connection.session?.commandCounters?.COMPRESS &&
+    !connection.compression &&
+    attempts < 10
+  ) {
+    setImmediate(() => sendAlert(connection, message, attempts + 1));
     return;
   }
 

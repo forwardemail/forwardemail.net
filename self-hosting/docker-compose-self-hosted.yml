@@ -56,6 +56,8 @@ services:
       - "${DOMAIN}:127.0.0.1"
       - "smtp.${DOMAIN}:127.0.0.1"
       - "imap.${DOMAIN}:127.0.0.1"
+      # (the SQLite port is not open to the network, see setup.sh)
+      - "sqlite.${DOMAIN}:127.0.0.1"
     depends_on:
       mongodb:
         condition: service_started
@@ -76,6 +78,8 @@ services:
     extra_hosts:
       - "${DOMAIN}:127.0.0.1"
       - "smtp.${DOMAIN}:127.0.0.1"
+      # (the SQLite port is not open to the network, see setup.sh)
+      - "sqlite.${DOMAIN}:127.0.0.1"
     depends_on:
       mongodb:
         condition: service_started
@@ -131,6 +135,8 @@ services:
     extra_hosts:
       - "${DOMAIN}:127.0.0.1"
       - "smtp.${DOMAIN}:127.0.0.1"
+      # (the SQLite port is not open to the network, see setup.sh)
+      - "sqlite.${DOMAIN}:127.0.0.1"
     depends_on:
       mongodb:
         condition: service_started

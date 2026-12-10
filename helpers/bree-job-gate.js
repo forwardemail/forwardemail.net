@@ -390,11 +390,14 @@ const CREDENTIALS = [
 
 function truncate(value) {
   if (typeof value !== 'string') return undefined;
-  if (value.length > MAX_FAILURE_LENGTH)
-    value = `${value.slice(0, MAX_FAILURE_LENGTH)}...`;
+  // (credentials are removed before the cut, which could leave part of one
+  //  unrecognized; on a bounded copy, so the patterns stay cheap)
+  value = value.slice(0, MAX_FAILURE_LENGTH * 2);
   for (const [regex, replacement] of CREDENTIALS)
     value = value.replace(regex, replacement);
-  return value;
+  return value.length > MAX_FAILURE_LENGTH
+    ? `${value.slice(0, MAX_FAILURE_LENGTH)}...`
+    : value;
 }
 
 /**
