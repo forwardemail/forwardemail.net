@@ -7,8 +7,6 @@ const crypto = require('node:crypto');
 
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
-const reservedAdminList = require('reserved-email-addresses-list/admin-list.json');
-const reservedEmailAddressesList = require('reserved-email-addresses-list');
 
 const {
   shouldAskToDowngradeAccount,
@@ -47,17 +45,22 @@ async function updateMember(ctx, next) {
 
   const isCurrentUserBeingUpdated = member.user.id === ctx.state.user.id;
 
-  //
-  // NOTE: this list is already filtered for the given user
-  //       (but we kept this here as a safeguard)
-  //
-  const aliases = ctx.state.domain.aliases.filter(
-    (alias) => alias.user && alias.user.id === member.user.id
-  );
-
   ctx.state.domain = await Domains.findById(ctx.state.domain._id);
   if (!ctx.state.domain)
     throw Boom.notFound(ctx.translateError('DOMAIN_DOES_NOT_EXIST'));
+
+  //
+  // all of the member's aliases on the domain (not the page of them the
+  // request listed, which its `name`, `recipient`, `page` and `limit`
+  // narrow, see `retrieve-aliases.js`)
+  //
+  const aliases = await Aliases.find({
+    domain: ctx.state.domain._id,
+    user: member.user._id
+  })
+    .select('id name')
+    .lean()
+    .exec();
 
   //
   // becoming an admin of a domain takes the member accepting it (an admin can
@@ -180,24 +183,11 @@ async function updateMember(ctx, next) {
   // and the user has aliases that are either "*" or reserved
   // then we need to re-assign them to the currently logged in user
   if (ctx.request.body.group === 'user') {
-    const updatedAliases = aliases.filter((alias) => {
-      // + "*"
-      // + reserved email addresses list
-      // + reserved admin list
-      if (alias.name === '*') return true;
-
-      const string = alias.name.replace(/[^\da-z]/g, '');
-      let reservedMatch = reservedEmailAddressesList.find(
-        (addr) => addr === string
-      );
-      if (!reservedMatch)
-        reservedMatch = reservedAdminList.find(
-          (addr) =>
-            addr === string || string.startsWith(addr) || string.endsWith(addr)
-        );
-      if (reservedMatch) return true;
-      return false;
-    });
+    // (those only an admin may have: the catch-all, regular expressions,
+    //  and reserved and restricted names, see `isAdminOnlyName`)
+    const updatedAliases = aliases.filter((alias) =>
+      Aliases.isAdminOnlyName(alias.name, ctx.state.domain)
+    );
 
     if (updatedAliases.length > 0) {
       if (isCurrentUserBeingUpdated) {

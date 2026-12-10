@@ -15,8 +15,19 @@
 
 const { Buffer } = require('node:buffer');
 
+const libmime = require('libmime');
+
+// (S/MIME types of application/pkcs7-mime that are not encrypted, RFC 8551
+//  section 3.2.2)
+const NOT_ENVELOPED = new Set(['signed-data', 'certs-only', 'compressed-data']);
+
+//
+// Which encryption a message already has: "pgp", "smime" or false (each
+// encrypting helper leaves alone only a message encrypted its own way, see
+// `helpers/encrypt-message.js` and `helpers/encrypt-message-smime.js`)
+//
 // <https://github.com/nodemailer/wildduck/blob/a15878c7d709473c5b0d4eec2062e9425c9b5e31/lib/message-handler.js#L1688>
-function isMessageEncrypted(raw) {
+function getEncryption(raw) {
   if (typeof raw === 'string') raw = Buffer.from(raw);
   else if (typeof raw === 'object' && Array.isArray(raw.chunks) && raw.chunklen)
     raw = Buffer.concat(raw.chunks, raw.chunklen);
@@ -56,47 +67,49 @@ function isMessageEncrypted(raw) {
 
   const header = raw.slice(0, headerEnd);
 
-  // modify headers
-  const headers = [];
-  const bodyHeaders = [];
-  let lastHeader = false;
+  //
+  // its Content-Type (unfolded, the first one), and the encryption it names:
+  // what a message says of itself is not taken at its word, as any sender
+  // could otherwise have their plaintext stored or forwarded unencrypted to
+  // a recipient who asked for encryption, by calling it encrypted:
+  //
+  // - OpenPGP (RFC 3156): multipart/encrypted for application/pgp-encrypted,
+  //   with an OpenPGP message in it
+  // - S/MIME (RFC 8551): application/pkcs7-mime that is not only signed,
+  //   certificates or compressed (its smime-type; none is enveloped-data)
+  //
+  const field = header
+    .toString('binary')
+    .split(/\r?\n(?![ \t])/)
+    .find((line) => /^content-type\s*:/i.test(line));
+  if (!field) return false;
 
-  const headerLines = header.toString('binary').split('\r\n');
-  // use for, so we could escape from it if needed
-  for (let i = 0, len = headerLines.length; i < len; i++) {
-    const line = headerLines[i];
-    if (!i || !lastHeader || !/^\s/.test(line)) {
-      lastHeader = [line];
-      if (/^content-type:/i.test(line)) {
-        const parts = line.split(':');
-        const value = parts.slice(1).join(':');
-        const contentType = value.split(';').shift().trim().toLowerCase();
+  const { value, params } = libmime.parseHeaderValue(
+    field.slice(field.indexOf(':') + 1).replace(/\r?\n[ \t]+/g, ' ')
+  );
+  const type = value.trim().toLowerCase();
 
-        // Check for PGP encrypted message
-        if (contentType === 'multipart/encrypted') {
-          return true;
-        }
+  if (
+    type === 'multipart/encrypted' &&
+    String(params.protocol || '').toLowerCase() ===
+      'application/pgp-encrypted' &&
+    raw.includes('-----BEGIN PGP MESSAGE-----', headerEnd)
+  )
+    return 'pgp';
 
-        // Check for S/MIME encrypted message
-        if (
-          contentType === 'application/pkcs7-mime' ||
-          contentType === 'application/x-pkcs7-mime'
-        ) {
-          return true;
-        }
-
-        bodyHeaders.push(lastHeader);
-      } else if (/^content-transfer-encoding:/i.test(line)) {
-        bodyHeaders.push(lastHeader);
-      } else {
-        headers.push(lastHeader);
-      }
-    } else {
-      lastHeader.push(line);
-    }
-  }
+  if (
+    (type === 'application/pkcs7-mime' ||
+      type === 'application/x-pkcs7-mime') &&
+    !NOT_ENVELOPED.has(String(params['smime-type'] || '').toLowerCase())
+  )
+    return 'smime';
 
   return false;
 }
 
+function isMessageEncrypted(raw) {
+  return getEncryption(raw) !== false;
+}
+
 module.exports = isMessageEncrypted;
+module.exports.getEncryption = getEncryption;

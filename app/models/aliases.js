@@ -35,6 +35,7 @@ const createTangerine = require('#helpers/create-tangerine');
 const emailHelper = require('#helpers/email');
 const getCertInfo = require('#helpers/get-cert-info');
 const getKeyInfo = require('#helpers/get-key-info');
+const getUsernameVariants = require('#helpers/get-username-variants');
 const i18n = require('#helpers/i18n');
 const logger = require('#helpers/logger');
 const { detectInvisibleUnicode } = require('#helpers/detect-invisible-unicode');
@@ -1479,7 +1480,42 @@ Aliases.pre('save', async function (next) {
         i18n.translateError('INVALID_MEMBER', alias.locale)
       );
 
-    const string = alias.name.replace(/[^\da-z]/g, '');
+    //
+    // a name that is another written form of someone else's alias (in
+    // punycode, or with its accents decomposed, e.g. "xn--jos-dma" for
+    // "josé") gets mail written to that alias instead of it, or as well
+    // (see `getForwardingConfiguration`), so it is taken, also for an admin,
+    // who can remove or take the other alias first
+    // (aliases named so before can still be changed, not renamed so)
+    //
+    if (
+      (alias.isNew || alias.isModified('name')) &&
+      !alias.name.startsWith('/')
+    ) {
+      const names = getUsernameVariants.getQueryNames(
+        getUsernameVariants(alias.name)
+      );
+      // (and its punycode, or the name it is the punycode of, as they are:
+      //  for an alias saved neither composed nor decomposed)
+      for (const convert of [punycode.toASCII, punycode.toUnicode]) {
+        try {
+          names.push(convert(alias.name));
+        } catch {}
+      }
+
+      if (
+        names.some((name) => name !== alias.name) &&
+        (await alias.constructor.exists({
+          _id: { $ne: alias._id },
+          domain: domain._id,
+          name: { $in: names },
+          user: { $ne: userId }
+        }))
+      )
+        throw Boom.badRequest(
+          i18n.translateError('ALIAS_ALREADY_EXISTS', alias.locale)
+        );
+    }
 
     if (member.group !== 'admin') {
       // ubuntu-related aliases for non-admins cannot edit their username
@@ -1520,54 +1556,7 @@ Aliases.pre('save', async function (next) {
       // <https://github.com/forwardemail/reserved-email-addresses-list>
       //
 
-      let reservedMatch = reservedEmailAddressesList.find(
-        (addr) => addr === string
-      );
-
-      //
-      // the lists also hold look-alike forms (e.g. "аdmin" with a Cyrillic
-      // "а"), which the ASCII-only `string` above cannot match, so the
-      // name itself (NFKC, e.g. fullwidth letters as ASCII) is checked too
-      //
-      const normalizedName = alias.name.normalize('NFKC').toLowerCase();
-      if (!reservedMatch)
-        reservedMatch =
-          reservedEmailAddressesList.find((addr) => addr === normalizedName) ||
-          reservedAdminList.find((addr) => addr === normalizedName);
-
-      if (!reservedMatch) {
-        if (
-          domain.plan === 'team' &&
-          domain.has_txt_record &&
-          Object.keys(config.ubuntuTeamMapping).includes(domain.name)
-        ) {
-          reservedMatch = reservedAdminList.find((addr) => addr === string);
-        } else {
-          reservedMatch = reservedAdminList.find(
-            (addr) =>
-              addr === string ||
-              string.startsWith(addr) ||
-              string.endsWith(addr)
-          );
-        }
-      }
-
-      if (
-        !reservedMatch &&
-        domain.plan === 'team' &&
-        Array.isArray(domain.restricted_alias_names) &&
-        domain.restricted_alias_names.length > 0
-      )
-        reservedMatch = domain.restricted_alias_names.find((name) => {
-          if (name.normalize('NFKC') === normalizedName) return true;
-          // (compared like the reserved lists above, so a restricted
-          // "billing-team" also covers "billing.team" and "billingteam";
-          // only for an ASCII name, as stripping the letters of another
-          // script, e.g. "josé" to "jos", would cover an unrelated name)
-          if (!/^[ -~]+$/.test(name)) return false;
-          const restricted = name.replace(/[^\da-z]/g, '');
-          return restricted !== '' && restricted === string;
-        });
+      const reservedMatch = getReservedMatch(alias.name, domain);
 
       if (reservedMatch) {
         const err = Boom.badRequest(
@@ -1935,7 +1924,89 @@ async function getStorageUsed(alias, locale = i18n.config.defaultLocale) {
   );
 }
 
+//
+// Whether a name is one only an admin of a domain may have (other than "*"
+// and regular expressions, see `isAdminOnlyName`): a reserved word, e.g.
+// "admin" or "postmaster" (also as a look-alike, e.g. in fullwidth letters),
+// or one of the domain's restricted names on the team plan
+//
+function getReservedMatch(name, domain) {
+  //
+  // prevent regular users (non-admins) from registering reserved words
+  // note that we don't take the approach here in the README I wrote
+  // because we want to enforce more strict controls on people abusing this
+  // (e.g. they could use `"admin@"@example.com` without the `.replace`)
+  // <https://github.com/forwardemail/reserved-email-addresses-list>
+  //
+  const string = name.replace(/[^\da-z]/g, '');
+  let reservedMatch = reservedEmailAddressesList.find(
+    (addr) => addr === string
+  );
+
+  //
+  // the lists also hold look-alike forms (e.g. "аdmin" with a Cyrillic
+  // "а"), which the ASCII-only `string` above cannot match, so the
+  // name itself (NFKC, e.g. fullwidth letters as ASCII) is checked too
+  //
+  const normalizedName = name.normalize('NFKC').toLowerCase();
+  if (!reservedMatch)
+    reservedMatch =
+      reservedEmailAddressesList.find((addr) => addr === normalizedName) ||
+      reservedAdminList.find((addr) => addr === normalizedName);
+
+  if (!reservedMatch) {
+    if (
+      domain.plan === 'team' &&
+      domain.has_txt_record &&
+      Object.keys(config.ubuntuTeamMapping).includes(domain.name)
+    ) {
+      reservedMatch = reservedAdminList.find((addr) => addr === string);
+    } else {
+      reservedMatch = reservedAdminList.find(
+        (addr) =>
+          addr === string || string.startsWith(addr) || string.endsWith(addr)
+      );
+    }
+  }
+
+  if (
+    !reservedMatch &&
+    domain.plan === 'team' &&
+    Array.isArray(domain.restricted_alias_names) &&
+    domain.restricted_alias_names.length > 0
+  )
+    reservedMatch = domain.restricted_alias_names.find((restrictedName) => {
+      if (restrictedName.normalize('NFKC') === normalizedName) return true;
+      // (compared like the reserved lists above, so a restricted
+      // "billing-team" also covers "billing.team" and "billingteam";
+      // only for an ASCII name, as stripping the letters of another
+      // script, e.g. "josé" to "jos", would cover an unrelated name)
+      if (!/^[ -~]+$/.test(restrictedName)) return false;
+      const restricted = restrictedName.replace(/[^\da-z]/g, '');
+      return restricted !== '' && restricted === string;
+    });
+
+  return reservedMatch;
+}
+
+//
+// Whether a name is one only an admin of the domain may have: the catch-all
+// "*", a regular expression, or a reserved or restricted name (see
+// `getReservedMatch`); an admin set back to a user, or removed, has theirs
+// reassigned (see `app/controllers/web/my-account/update-member.js`)
+//
+function isAdminOnlyName(name, domain) {
+  if (typeof name !== 'string' || name === '') return false;
+  return (
+    name === '*' ||
+    name.startsWith('/') ||
+    Boolean(getReservedMatch(name, domain))
+  );
+}
+
 Aliases.statics.getStorageUsed = getStorageUsed;
+
+Aliases.statics.isAdminOnlyName = isAdminOnlyName;
 
 Aliases.statics.isOverQuota = async function (
   alias,

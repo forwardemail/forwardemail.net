@@ -31,7 +31,11 @@ const SieveScriptChecker = require('./script-checker');
 const SieveFilterHandler = require('./filter-handler');
 const ManageSieveServer = require('./managesieve-server');
 const { MemorySieveStore } = require('./store');
-const { SieveIntegration, createSieveIntegration } = require('./integration');
+const {
+  SieveIntegration,
+  createSieveIntegration,
+  parseMimeEntity
+} = require('./integration');
 const {
   CORE_CAPABILITIES,
   SUPPORTED_CAPABILITIES,
@@ -128,6 +132,7 @@ module.exports = {
   // Integration exports
   SieveIntegration,
   createSieveIntegration,
+  parseMimeEntity,
 
   // Constants
   SUPPORTED_CAPABILITIES,

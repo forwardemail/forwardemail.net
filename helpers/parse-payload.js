@@ -85,7 +85,7 @@ const { enqueueCloneJob } = require('#helpers/clone-queue');
 const { encrypt } = require('#helpers/encrypt-decrypt');
 const { finalizeRekey } = require('#helpers/rekey-recovery');
 const { getRekeyLockKey, releaseRekeyLock } = require('#helpers/rekey-lock');
-const { createSieveIntegration } = require('#helpers/sieve');
+const { createSieveIntegration, parseMimeEntity } = require('#helpers/sieve');
 const { checkAndProcessImipMessage } = require('#helpers/process-imip-reply');
 
 const onAppend = require('#helpers/imap/on-append');
@@ -2013,16 +2013,11 @@ async function handlePayload(data, ws) {
                         //
                         // RFC 5230 section 4.4: the reason is a MIME entity,
                         // its headers (without 8bit text, section 5) taking
-                        // the place of the Content- ones
+                        // the place of the Content- ones (and only those,
+                        // see `parseMimeEntity`)
                         //
-                        const entity = String(vacation.message || '').replace(
-                          /\r?\n/g,
-                          '\r\n'
-                        );
-                        const end = entity.indexOf('\r\n\r\n');
-                        const entityHeaders =
-                          end === -1 ? entity : entity.slice(0, end);
-                        if (!/^[\t\r\n -~]*$/.test(entityHeaders))
+                        const entity = parseMimeEntity(vacation.message);
+                        if (!/^[\t\r\n -~]*$/.test(entity.head))
                           throw new TypeError(
                             'Sieve vacation :mime headers must not have 8bit text'
                           );
@@ -2039,7 +2034,11 @@ async function handlePayload(data, ws) {
                               )
                               .join('\r\n') + '\r\n'
                           ),
-                          Buffer.from(end === -1 ? `${entity}\r\n\r\n` : entity)
+                          Buffer.from(
+                            `${entity.headers
+                              .map((field) => `${field}\r\n`)
+                              .join('')}\r\n${entity.body}`
+                          )
                         ]);
                       } else {
                         rootNode.setContent(vacation.message || '');

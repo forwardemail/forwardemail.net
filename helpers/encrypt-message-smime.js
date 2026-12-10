@@ -11,6 +11,7 @@ const asn1js = require('asn1js');
 const { Crypto } = require('@peculiar/webcrypto');
 
 const config = require('#config');
+const { getEncryption } = require('#helpers/is-message-encrypted');
 
 // Set up WebCrypto provider
 const webcrypto = new Crypto();
@@ -39,14 +40,10 @@ async function encryptMessageSMIME(certPem, raw) {
 
   if (!Buffer.isBuffer(raw)) throw new TypeError('Raw must be a Buffer');
 
-  // Check if message is already S/MIME encrypted
-  const headerStr = raw.slice(0, Math.min(raw.length, 2048)).toString('utf8');
-  if (
-    headerStr.includes('application/pkcs7-mime') ||
-    headerStr.includes('application/x-pkcs7-mime')
-  ) {
-    return raw;
-  }
+  // (one S/MIME encrypted already is left as it is, by its Content-Type and
+  //  not by text anywhere in its first bytes, e.g. a Subject naming the
+  //  type, see `getEncryption`)
+  if (getEncryption(raw) === 'smime') return raw;
 
   // Parse the certificate
   const cert = new x509.X509Certificate(certPem);
@@ -98,21 +95,14 @@ async function encryptMessageSMIME(certPem, raw) {
   const bodyHeaders = [];
   let lastHeader = false;
 
-  const headerLines = header.toString('binary').split('\r\n');
+  // (CRLF or LF line ends: a header left out of the split would stay as
+  //  it is above the new ones, see `getEncryption`)
+  const headerLines = header.toString('binary').split(/\r?\n/);
   for (let i = 0, len = headerLines.length; i < len; i++) {
     const line = headerLines[i];
     if (!i || !lastHeader || !/^\s/.test(line)) {
       lastHeader = [line];
       if (/^content-type:/i.test(line)) {
-        const parts = line.split(':');
-        const value = parts.slice(1).join(':');
-        if (
-          value.split(';').shift().trim().toLowerCase() ===
-          'application/pkcs7-mime'
-        ) {
-          return raw;
-        }
-
         bodyHeaders.push(lastHeader);
       } else if (/^content-transfer-encoding:/i.test(line)) {
         bodyHeaders.push(lastHeader);

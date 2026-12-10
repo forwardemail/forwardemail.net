@@ -1537,6 +1537,29 @@ async function getForwardingAddresses(
   const { length } = forwardingAddresses;
   // (looked up once, rather than the list searched for each address)
   const recursiveSet = new Set(recursive);
+
+  //
+  // The domains of ours an address or mailbox was reached through, when this
+  // address forwards to an address of another domain: their settings apply
+  // to it, as when their address is written to directly (see
+  // `getRecipients`).  Each way it was reached is a list of them in order
+  // (the last one names the address or has the mailbox).  Not for the
+  // addresses this one names itself, nor its own mailbox.
+  //
+  const via = { addresses: new Map(), aliasIds: new Map() };
+  const ownAddresses = new Set(forwardingAddresses);
+  const addVia = (map, key, host, nested = [[]]) => {
+    const chains = map.get(key) || [];
+    for (const hosts of nested) {
+      const chain = [host, ...hosts];
+      // (each way once)
+      if (!chains.some((hosts) => hosts.join(',') === chain.join(',')))
+        chains.push(chain);
+    }
+
+    map.set(key, chains);
+  };
+
   for (let x = 0; x < length; x++) {
     // Preserve the historical single recursive lookup while preventing a
     // substitution result from recursively producing another new address.
@@ -1571,7 +1594,13 @@ async function getForwardingAddresses(
       const mailboxes = recursionBudget.mailboxes || 0;
       const data = await getForwardingAddresses.call(
         this,
-        forwardingAddress,
+        // (a domain a name forwards to, e.g. "name:example.com", is looked
+        //  up as the name at it, which is where its mail is sent: if the
+        //  domain is ours, its address is found here like any other, and
+        //  not sent on from our own server, past the domain's settings)
+        username && isFQDN(forwardingAddress)
+          ? `${username}@${forwardingAddress}`
+          : forwardingAddress,
         newRecursive,
         ignoreBilling,
         session
@@ -1591,6 +1620,7 @@ async function getForwardingAddresses(
         recursionBudget.lookups--;
       }
 
+      const host = parseHostFromDomainOrAddress(forwardingAddress);
       if (data.hasIMAP) hasIMAP = true;
       if (
         data.aliasIds &&
@@ -1599,7 +1629,11 @@ async function getForwardingAddresses(
       ) {
         if (!aliasIds) aliasIds = [];
         for (const id of data.aliasIds) {
+          const key = String(id);
+          // (its own mailbox)
+          if (aliasIds.includes(id) && !via.aliasIds.has(key)) continue;
           if (!aliasIds.includes(id)) aliasIds.push(id);
+          addVia(via.aliasIds, key, host, data.via?.aliasIds.get(key));
         }
       }
 
@@ -1614,6 +1648,13 @@ async function getForwardingAddresses(
       // add the recursively forwarded addresses
       for (const element of data.addresses) {
         forwardingAddresses.push(element);
+        if (!ownAddresses.has(element))
+          addVia(
+            via.addresses,
+            element,
+            host,
+            data.via?.addresses.get(element)
+          );
       }
     } catch (err) {
       if (!err.notConfigured && !err.isDnsRecheck)
@@ -1652,8 +1693,34 @@ async function getForwardingAddresses(
       aliasHasWkdDisabled,
       vacationResponder,
       catchAllDomain,
-      addresses: forwardingAddresses
+      addresses: forwardingAddresses,
+      via
     };
+
+  // (with the filter of the address, e.g. "user+filter@example.com")
+  const withFilter = (forwardingAddress) => {
+    if (
+      isFQDN(forwardingAddress) ||
+      isIP(forwardingAddress) ||
+      isURL(forwardingAddress, config.isURLOptions)
+    )
+      return forwardingAddress;
+
+    return `${parseUsername(forwardingAddress)}+${parseFilter(
+      address
+    )}@${parseHostFromDomainOrAddress(forwardingAddress)}`;
+  };
+
+  // (two addresses that differ in their filter are one with this one: an
+  //  address this one names itself stays its own)
+  const own = new Set([...ownAddresses].map((element) => withFilter(element)));
+  const viaWithFilter = new Map();
+  for (const [element, chains] of via.addresses) {
+    const key = withFilter(element);
+    if (!own.has(key))
+      viaWithFilter.set(key, [...(viaWithFilter.get(key) || []), ...chains]);
+  }
+
   return {
     aliasIds,
     hasIMAP,
@@ -1662,18 +1729,11 @@ async function getForwardingAddresses(
     aliasHasWkdDisabled,
     vacationResponder,
     catchAllDomain,
-    addresses: forwardingAddresses.map((forwardingAddress) => {
-      if (
-        isFQDN(forwardingAddress) ||
-        isIP(forwardingAddress) ||
-        isURL(forwardingAddress, config.isURLOptions)
-      )
-        return forwardingAddress;
-
-      return `${parseUsername(forwardingAddress)}+${parseFilter(
-        address
-      )}@${parseHostFromDomainOrAddress(forwardingAddress)}`;
-    })
+    // (unique, as they are without a filter)
+    addresses: _.uniq(
+      forwardingAddresses.map((element) => withFilter(element))
+    ),
+    via: { aliasIds: via.aliasIds, addresses: viaWithFilter }
   };
 }
 

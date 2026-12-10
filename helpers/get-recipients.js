@@ -56,6 +56,85 @@ function matchesDomainEntry(host, list) {
 }
 
 //
+// Whether the sender of a message is in a domain's allowlist or denylist.
+// An entry is matched by any of the following:
+// - session.remoteAddress (an IP address)
+// - session.resolvedClientHostname (or its root)
+// - session.originalFromAddress (an email address, or its domain)
+// - the envelope sender (an email address, or its domain)
+//
+// A domain name entry matches that domain and its subdomains, and a
+// wildcard public-suffix rule (e.g. `*.uk`) the domains under it
+// (see `matchesDomainEntry` above)
+//
+function isListed(session, list) {
+  if (list.includes(session.remoteAddress)) return true;
+
+  if (
+    matchesDomainEntry(
+      session.resolvedClientHostname || session.resolvedRootClientHostname,
+      list
+    )
+  )
+    return true;
+
+  if (session.originalFromAddress) {
+    if (list.includes(session.originalFromAddress)) return true;
+    if (matchesDomainEntry(session.originalFromAddress.split('@')[1], list))
+      return true;
+  }
+
+  if (isSANB(session.envelope.mailFrom.address)) {
+    const envelopeSender = checkSRS(
+      session.envelope.mailFrom.address
+    ).toLowerCase();
+    if (list.includes(envelopeSender)) return true;
+    if (matchesDomainEntry(parseHostFromDomainOrAddress(envelopeSender), list))
+      return true;
+  }
+
+  return false;
+}
+
+//
+// Why a domain's settings refuse a message, if they do (it requires TLS for
+// inbound connections, or has an allowlist or a denylist).  The error names
+// `name`, the domain the sender wrote to: the settings may be those of
+// another domain of ours it forwards to (see `getRecipients`), which the
+// sender is not told of.
+//
+function getSettingsError(session, body, name) {
+  if (!_.isObject(body)) return;
+
+  if (body.require_tls_inbound === true && !session.secure)
+    return new SMTPError(
+      `Domain ${name} requires TLS for inbound connections. Please use STARTTLS or connect to port 465.`,
+      { responseCode: 530, bounceCategory: 'policy' }
+    );
+
+  if (
+    Array.isArray(body.allowlist) &&
+    body.allowlist.length > 0 &&
+    session.resolvedRootClientHostname !== env.WEB_HOST &&
+    !isListed(session, body.allowlist)
+  )
+    return new SMTPError(
+      `Your IP address, client hostname, From header, or envelope sender is not yet allowlisted by admins of ${name}`,
+      { ignore_hook: true }
+    );
+
+  if (
+    Array.isArray(body.denylist) &&
+    body.denylist.length > 0 &&
+    isListed(session, body.denylist)
+  )
+    return new SMTPError(
+      `Your IP address, client hostname, From header, or envelope sender was denylisted by admins of ${name}`,
+      { ignore_hook: true }
+    );
+}
+
+//
 // Whether an earlier attempt of this message already relayed it to an
 // address (or is relaying it now), e.g. a reply to an SRS address that used
 // its last reverse delivery and was refused for now for another recipient,
@@ -106,6 +185,15 @@ function protectionOfSettings(body) {
   };
 }
 
+// (what any of these blocks)
+function strictestProtection(protections) {
+  return {
+    adult: protections.some((protection) => protection.adult),
+    phishing: true,
+    executable: protections.some((protection) => protection.executable)
+  };
+}
+
 async function getRecipients(session) {
   const bounces = [];
   const normalized = [];
@@ -121,8 +209,6 @@ async function getRecipients(session) {
       let hasTunnel = false;
       let tunnelId;
       try {
-        let customAllowlist = [];
-        let customDenylist = [];
         let webhookKey;
         // lookup the port (e.g. if `forward-email-port=` or custom set on the domain)
         const domain = parseHostFromDomainOrAddress(to.address);
@@ -139,97 +225,17 @@ async function getRecipients(session) {
             });
           }
 
-          if (Array.isArray(body.allowlist)) customAllowlist = body.allowlist;
-
-          if (Array.isArray(body.denylist)) customDenylist = body.denylist;
-
           if (isSANB(body.webhook_key)) webhookKey = body.webhook_key;
 
           if (body.has_tunnel === true && isSANB(body.tunnel_id)) {
             hasTunnel = true;
             tunnelId = body.tunnel_id;
           }
-
-          //
-          // Check if domain requires TLS for inbound connections
-          // If require_tls_inbound is enabled and connection is not secure, reject
-          //
-          if (body.require_tls_inbound === true && !session.secure) {
-            throw new SMTPError(
-              `Domain ${domain} requires TLS for inbound connections. Please use STARTTLS or connect to port 465.`,
-              { responseCode: 530, bounceCategory: 'policy' }
-            );
-          }
         }
 
-        //
-        // NOTE: section is for a domain's specific allowlist and denylist
-        //
-        // An entry is matched by any of the following:
-        // - session.remoteAddress (an IP address)
-        // - session.resolvedClientHostname (or its root)
-        // - session.originalFromAddress (an email address, or its domain)
-        // - the envelope sender (an email address, or its domain)
-        //
-        // A domain name entry matches that domain and its subdomains, and a
-        // wildcard public-suffix rule (e.g. `*.uk`) the domains under it
-        // (see `matchesDomainEntry` below)
-        //
-        const isListed = (list) => {
-          if (list.includes(session.remoteAddress)) return true;
-
-          if (
-            matchesDomainEntry(
-              session.resolvedClientHostname ||
-                session.resolvedRootClientHostname,
-              list
-            )
-          )
-            return true;
-
-          if (session.originalFromAddress) {
-            if (list.includes(session.originalFromAddress)) return true;
-            if (
-              matchesDomainEntry(
-                session.originalFromAddress.split('@')[1],
-                list
-              )
-            )
-              return true;
-          }
-
-          if (isSANB(session.envelope.mailFrom.address)) {
-            const envelopeSender = checkSRS(
-              session.envelope.mailFrom.address
-            ).toLowerCase();
-            if (list.includes(envelopeSender)) return true;
-            if (
-              matchesDomainEntry(
-                parseHostFromDomainOrAddress(envelopeSender),
-                list
-              )
-            )
-              return true;
-          }
-
-          return false;
-        };
-
-        if (
-          customAllowlist.length > 0 &&
-          session.resolvedRootClientHostname !== env.WEB_HOST &&
-          !isListed(customAllowlist)
-        )
-          throw new SMTPError(
-            `Your IP address, client hostname, From header, or envelope sender is not yet allowlisted by admins of ${domain}`,
-            { ignore_hook: true }
-          );
-
-        if (customDenylist.length > 0 && isListed(customDenylist))
-          throw new SMTPError(
-            `Your IP address, client hostname, From header, or envelope sender was denylisted by admins of ${domain}`,
-            { ignore_hook: true }
-          );
+        // (the domain requires TLS, or has an allowlist or a denylist)
+        const settingsError = getSettingsError(session, body, domain);
+        if (settingsError) throw settingsError;
 
         // get all forwarding addresses for individual address
         const {
@@ -243,7 +249,8 @@ async function getRecipients(session) {
           catchAllDomain,
           ignored,
           softRejected,
-          hardRejected
+          hardRejected,
+          via
         } = await getForwardingAddresses.call(
           this,
           to.address,
@@ -290,23 +297,109 @@ async function getRecipients(session) {
             hardRejected: true
           };
 
+        //
+        // An address may forward to an address of another domain of ours,
+        // whose mailbox, addresses and webhooks then receive the message
+        // without it being sent on (see `via` in
+        // `helpers/get-forwarding-addresses.js`).  They are that domain's
+        // too: what its settings refuse is not delivered to them, they are
+        // signed with its webhook key, and what its Spam Scanner settings
+        // block is blocked for them (as is what the settings of the domain
+        // written to block), as when its address is written to directly.
+        // (Otherwise an address of any domain that forwards to it gets past
+        // them.)
+        //
+        const owners = new Map(
+          await Promise.all(
+            _.uniq(
+              [...via.addresses.values(), ...via.aliasIds.values()].flat(2)
+            )
+              .filter((host) => host !== domain)
+              .map(async (host) => {
+                const settings = await getDomainSettings.call(this, host);
+                return [
+                  host,
+                  {
+                    err: getSettingsError(session, settings, domain),
+                    webhookKey: isSANB(settings?.webhook_key)
+                      ? settings.webhook_key
+                      : undefined,
+                    protection: protectionOfSettings(settings)
+                  }
+                ];
+              })
+          )
+        );
+        owners.set(domain, {
+          webhookKey,
+          // (what Spam Scanner blocks for it, see `isBlockedInbound` in
+          //  `helpers/on-data-mx.js`)
+          protection: protectionOfSettings(body)
+        });
+
+        //
+        // (one of these is reached through domains that all accept the
+        //  message, by any of the ways it is reached, and has the webhook
+        //  key of the last of them, which names it)
+        //
+        let refused;
+        const routes = new Map();
+        const isAccepted = (key, chains) => {
+          if (!chains) return true;
+          const hosts = chains.find((hosts) =>
+            hosts.every((host) => !owners.get(host).err)
+          );
+          if (hosts)
+            routes.set(key, {
+              webhookKey: owners.get(hosts[hosts.length - 1]).webhookKey,
+              protection: strictestProtection(
+                [domain, ...hosts].map((host) => owners.get(host).protection)
+              )
+            });
+          else
+            refused = chains[0]
+              .map((host) => owners.get(host).err)
+              .find(Boolean);
+          return Boolean(hosts);
+        };
+
+        const accepted = {
+          addresses: addresses.filter((address) =>
+            isAccepted(address, via.addresses.get(address))
+          ),
+          aliasIds: Array.isArray(aliasIds)
+            ? aliasIds.filter((id) =>
+                isAccepted(String(id), via.aliasIds.get(String(id)))
+              )
+            : aliasIds
+        };
+
+        // (nothing else receives it: the sender is told, as when the
+        //  settings of the domain written to refuse it)
+        if (
+          refused &&
+          accepted.addresses.length === 0 &&
+          _.isEmpty(accepted.aliasIds)
+        )
+          throw refused;
+
         return {
           address: to.address,
-          addresses,
+          addresses: accepted.addresses,
           port,
-          hasIMAP,
+          hasIMAP: hasIMAP && !(refused && _.isEmpty(accepted.aliasIds)),
           aliasPublicKey,
           aliasSmimeCertificate,
           aliasHasWkdDisabled,
           vacationResponder,
           catchAllDomain,
-          aliasIds,
-          webhookKey,
+          aliasIds: accepted.aliasIds,
           hasTunnel,
           tunnelId,
-          // (what Spam Scanner blocks for it, see `isBlockedInbound` in
-          //  `helpers/on-data-mx.js`)
-          protection: protectionOfSettings(body)
+          ...owners.get(domain),
+          // (the webhook key and Spam Scanner settings of the addresses and
+          //  mailboxes of another domain)
+          owners: routes
         };
       } catch (err) {
         //
@@ -455,25 +548,32 @@ async function getRecipients(session) {
 
             if (denylistErr) throw denylistErr;
 
+            // (another domain of ours, when the address is one it forwards
+            //  to, see `owners` above)
+            const owner = recipient.owners?.get(address);
+
             // if it was a URL webhook then return early
             if (isURL(address, config.isURLOptions)) {
-              addresses.push({ to: address, is_webhook: true });
+              addresses.push({ to: address, is_webhook: true, owner });
             } else if (isIP(address)) {
               // if it was an IP or FQDN then rewrite it (since it's a catch-all)
               addresses.push({
                 to: `${parseUsername(recipient.address)}@[${address}]`,
-                host: address
+                host: address,
+                owner
               });
             } else if (isFQDN(address)) {
               // if it was an IP or FQDN then rewrite it (since it's a catch-all)
               addresses.push({
                 to: `${parseUsername(recipient.address)}@${address}`,
-                host: address
+                host: address,
+                owner
               });
             } else {
               addresses.push({
                 to: address,
-                host: parseHostFromDomainOrAddress(address)
+                host: parseHostFromDomainOrAddress(address),
+                owner
               });
             }
           } catch (err) {
@@ -630,19 +730,36 @@ async function getRecipients(session) {
           address: recipient.address,
           id: aliasId,
           vacationResponder: recipient.vacationResponder,
-          protection: recipient.protection
+          protection: (recipient.owners?.get(String(aliasId)) || recipient)
+            .protection
         });
       }
     }
 
     for (const address of recipient.addresses) {
+      // (of the domain that owns the address, see `owners` above)
+      const { webhookKey, protection } = address.owner || recipient;
+
       // if it's a webhook then return early
       if (address.is_webhook) {
         //
         // NOTE: we group webhooks based off their endpoint
         //       to reduce the number of requests sent across
         //
-        const match = normalized.find((r) => r.webhook === address.to);
+        // (only for recipients of one domain: the request is signed with
+        //  its webhook key, the message checked with its protections, and
+        //  the delivery logged for its aliases; recipients of another
+        //  domain with the same endpoint get their own request, so that no
+        //  domain's key, protections or webhook response are another's)
+        //
+        const match = normalized.find(
+          (r) =>
+            r.webhook === address.to &&
+            r.webhookKey === webhookKey &&
+            _.isEqual(r.protection, protection) &&
+            parseHostFromDomainOrAddress(r.recipient) ===
+              parseHostFromDomainOrAddress(recipient.address)
+        );
 
         if (match) {
           if (!match.to.includes(address.to)) match.to.push(address.to);
@@ -657,8 +774,8 @@ async function getRecipients(session) {
             aliasSmimeCertificate: recipient.aliasSmimeCertificate,
             aliasHasWkdDisabled: recipient.aliasHasWkdDisabled,
             vacationResponder: recipient.vacationResponder,
-            webhookKey: recipient.webhookKey,
-            protection: recipient.protection,
+            webhookKey,
+            protection,
             webhook: address.to,
             to: [address.to],
             recipient: recipient.address,
@@ -691,7 +808,7 @@ async function getRecipients(session) {
         aliasSmimeCertificate: recipient.aliasSmimeCertificate,
         aliasHasWkdDisabled: recipient.aliasHasWkdDisabled,
         vacationResponder: recipient.vacationResponder,
-        protection: recipient.protection,
+        protection,
         host: address.host,
         port: recipient.port,
         recipient: recipient.address,

@@ -20,6 +20,8 @@ const dayjs = require('dayjs-with-plugins');
 const openpgp = require('openpgp');
 const tools = require('@zone-eu/wildduck/lib/tools');
 
+const { getEncryption } = require('#helpers/is-message-encrypted');
+
 const config = require('#config');
 
 openpgp.config.commentString = 'Plaintext message encrypted by Forward Email';
@@ -46,6 +48,11 @@ async function encryptMessage(pubKeyArmored, raw, isArmored = true) {
     raw = Buffer.concat(raw.chunks, raw.chunklen);
 
   if (!Buffer.isBuffer(raw)) throw new TypeError('Raw must be a Buffer');
+
+  // (one OpenPGP encrypted already is left as it is: an OpenPGP message in
+  //  multipart/encrypted, and not any message that only says it is, see
+  //  `getEncryption`)
+  if (getEncryption(raw) === 'pgp') return raw;
 
   let headerEnd = raw.length;
   let headerLength = 0;
@@ -94,23 +101,15 @@ async function encryptMessage(pubKeyArmored, raw, isArmored = true) {
   let lastHeader = false;
   const boundary = 'nm_' + crypto.randomBytes(14).toString('hex');
 
-  const headerLines = header.toString('binary').split('\r\n');
+  // (CRLF or LF line ends: a header left out of the split would stay as
+  //  it is above the new ones, see `getEncryption`)
+  const headerLines = header.toString('binary').split(/\r?\n/);
   // use for, so we could escape from it if needed
   for (let i = 0, len = headerLines.length; i < len; i++) {
     const line = headerLines[i];
     if (!i || !lastHeader || !/^\s/.test(line)) {
       lastHeader = [line];
       if (/^content-type:/i.test(line)) {
-        const parts = line.split(':');
-        const value = parts.slice(1).join(':');
-        if (
-          value.split(';').shift().trim().toLowerCase() ===
-          'multipart/encrypted'
-        ) {
-          // message is already encrypted, do nothing
-          return raw;
-        }
-
         bodyHeaders.push(lastHeader);
       } else if (/^content-transfer-encoding:/i.test(line)) {
         bodyHeaders.push(lastHeader);

@@ -789,3 +789,4 @@ async function getForwardingConfiguration({
 }
 
 module.exports = getForwardingConfiguration;
+module.exports.isVerifiedHost = isVerifiedHost;

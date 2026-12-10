@@ -32,9 +32,16 @@ async function removeMember(ctx, next) {
     throw Boom.notFound(ctx.translateError('UNKNOWN_ERROR'));
 
   // re-assign aliases that belong to this user before removing them
-  const aliases = ctx.state.domain.aliases.filter(
-    (alias) => alias.user && alias.user.id === member.user.id
-  );
+  // (all of them on the domain, not the page of them the request listed,
+  //  which its `name`, `recipient`, `page` and `limit` narrow, see
+  //  `retrieve-aliases.js`)
+  const aliases = await Aliases.find({
+    domain: ctx.state.domain._id,
+    user: member.user._id
+  })
+    .select('id name')
+    .lean()
+    .exec();
 
   if (aliases.length > 0) {
     // if the user is removing themselves

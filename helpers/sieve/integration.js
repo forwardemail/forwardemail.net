@@ -126,6 +126,27 @@ function toCRLF(value) {
 }
 
 //
+// The headers about its content (the "Content-" ones, RFC 5703 section 5)
+// and the body of a MIME entity a script gives, by `replace :mime` or as a
+// vacation `:mime` reason (RFC 5230 section 4.4): any other header, such as
+// From, Sender, Received or Authentication-Results, could otherwise be set
+// where a script cannot add it, even from text of the message
+//
+function parseMimeEntity(text) {
+  const entity = toCRLF(text);
+  const end = entity.indexOf('\r\n\r\n');
+  const head = end === -1 ? entity : entity.slice(0, end);
+  const headers = head.split(/\r\n(?![ \t])/).filter((field) => {
+    const colon = field.indexOf(':');
+    return (
+      colon > 0 &&
+      field.slice(0, colon).trim().toLowerCase().startsWith('content-')
+    );
+  });
+  return { head, headers, body: end === -1 ? '' : entity.slice(end + 4) };
+}
+
+//
 // Make a mailsplit node the part a replace action gives (RFC 5703 section
 // 5), changing its headers, and return its new body: without :mime the
 // replacement as text/plain in UTF-8, with :mime the MIME entity it is (its
@@ -143,22 +164,12 @@ function setReplacement(node, action) {
 
   let body;
   if (action.mime) {
-    const entity = toCRLF(action.replacement);
-    const end = entity.indexOf('\r\n\r\n');
-    const head = end === -1 ? entity : entity.slice(0, end);
-    body = Buffer.from(end === -1 ? '' : entity.slice(end + 4));
+    // (only its MIME headers, see `parseMimeEntity`)
+    const entity = parseMimeEntity(action.replacement);
+    body = Buffer.from(entity.body);
     let index = headers.getList().length;
-    // (only its MIME headers, the "Content-" ones, RFC 5703 section 5: any
-    // other, such as Received or Authentication-Results, could otherwise be
-    // set where a script cannot add it, even from text of the message)
-    for (const field of head.split(/\r\n(?![ \t])/)) {
-      const colon = field.indexOf(':');
-      if (
-        colon > 0 &&
-        field.slice(0, colon).trim().toLowerCase().startsWith('content-')
-      )
-        headers.addFormatted(field.slice(0, colon), field, index++);
-    }
+    for (const field of entity.headers)
+      headers.addFormatted(field.slice(0, field.indexOf(':')), field, index++);
   } else {
     const text = toCRLF(action.replacement);
     // (7bit when it can be, base64 otherwise)
@@ -1633,5 +1644,6 @@ function getDefaultSieveStore() {
 
 module.exports = {
   SieveIntegration,
-  createSieveIntegration
+  createSieveIntegration,
+  parseMimeEntity
 };

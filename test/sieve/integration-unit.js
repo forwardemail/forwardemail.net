@@ -1204,3 +1204,35 @@ describe('Sieve scripts saved before stricter checks still run', () => {
     }
   });
 });
+
+describe('parseMimeEntity', () => {
+  it('keeps only the Content- headers of a :mime entity (replace and vacation)', () => {
+    const { parseMimeEntity } = require('../../helpers/sieve');
+    const entity = parseMimeEntity(
+      [
+        'Content-Type: text/plain;',
+        '  charset=utf-8',
+        'From: ceo@victim.example',
+        'Sender: ceo@victim.example',
+        'Reply-To: attacker@attacker.example',
+        'Authentication-Results: mx.example; dkim=pass',
+        'ARC-Seal: i=1; a=rsa-sha256; cv=none',
+        'Content-Transfer-Encoding: 7bit',
+        '',
+        'Away until Monday.'
+      ].join('\n')
+    );
+    assert.deepStrictEqual(entity.headers, [
+      'Content-Type: text/plain;\r\n  charset=utf-8',
+      'Content-Transfer-Encoding: 7bit'
+    ]);
+    assert.strictEqual(entity.body, 'Away until Monday.');
+    // (headers only, no body)
+    assert.deepStrictEqual(parseMimeEntity('Content-Type: text/plain'), {
+      head: 'Content-Type: text/plain',
+      headers: ['Content-Type: text/plain'],
+      body: ''
+    });
+    assert.deepStrictEqual(parseMimeEntity(undefined).headers, []);
+  });
+});

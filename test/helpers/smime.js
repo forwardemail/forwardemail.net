@@ -297,3 +297,125 @@ test('encryptMessageSMIME - handles multipart messages', async (t) => {
       encryptedStr.includes('application/x-pkcs7-mime')
   );
 });
+
+//
+// A message is left unencrypted only when it is encrypted already, by its
+// Content-Type, and not because of what it says of itself elsewhere (see
+// `getEncryption` in `helpers/is-message-encrypted.js`)
+//
+test('encryptMessageSMIME - encrypts a message that only names the S/MIME type in its Subject or text', async (t) => {
+  const cert = await generateTestCertificate({
+    algorithm: 'RSA',
+    keySize: 2048
+  });
+  for (const message of [
+    'From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: application/pkcs7-mime\r\n\r\nSecret',
+    'From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n\r\nContent-Type: application/x-pkcs7-mime\r\nSecret'
+  ]) {
+    const result = await encryptMessageSMIME(cert, message);
+    const encrypted = result.toString();
+    t.false(encrypted.includes('Secret'));
+    t.regex(encrypted, /^Content-Type: application\/pkcs7-mime/m);
+  }
+});
+
+test('encryptMessageSMIME - encrypts a message that is only signed (smime-type=signed-data)', async (t) => {
+  const cert = await generateTestCertificate({
+    algorithm: 'RSA',
+    keySize: 2048
+  });
+  const signed =
+    'From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n' +
+    'Content-Type: application/pkcs7-mime; smime-type=signed-data; name=smime.p7m\r\n' +
+    'Content-Transfer-Encoding: base64\r\n\r\n' +
+    Buffer.from('Secret').toString('base64');
+  const result = await encryptMessageSMIME(cert, signed);
+  const encrypted = result.toString();
+  t.not(encrypted, signed);
+  t.true(encrypted.includes('enveloped-data'));
+});
+
+test('isMessageEncrypted - only an S/MIME enveloped message or an OpenPGP message in multipart/encrypted', (t) => {
+  const isMessageEncrypted = require('../../helpers/is-message-encrypted');
+  const { getEncryption } = isMessageEncrypted;
+  const head = 'From: sender@example.com\r\nSubject: Test\r\n';
+  const pgp =
+    head +
+    'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted";\r\n' +
+    ' boundary="b"\r\n\r\n--b\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n' +
+    '--b\r\nContent-Type: application/octet-stream\r\n\r\n-----BEGIN PGP MESSAGE-----\r\n\r\nwV4D\r\n-----END PGP MESSAGE-----\r\n--b--\r\n';
+  t.is(getEncryption(pgp), 'pgp');
+  t.is(
+    getEncryption(
+      head +
+        'Content-Type: application/pkcs7-mime; smime-type=enveloped-data;\r\n name=smime.p7m\r\n\r\nMIIB'
+    ),
+    'smime'
+  );
+  // (legacy, without its smime-type)
+  t.is(
+    getEncryption(head + 'Content-Type: application/x-pkcs7-mime\r\n\r\nMIIB'),
+    'smime'
+  );
+
+  for (const raw of [
+    // (multipart/encrypted with no OpenPGP message, or of no protocol)
+    head +
+      'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="b"\r\n\r\n--b\r\n\r\nSecret\r\n--b--\r\n',
+    pgp.replace('protocol="application/pgp-encrypted";', ''),
+    // (S/MIME that is only signed, certificates or compressed)
+    head +
+      'Content-Type: application/pkcs7-mime; smime-type=signed-data\r\n\r\nMIIB',
+    head +
+      'Content-Type: application/pkcs7-mime;\r\n smime-type="certs-only"\r\n\r\nMIIB',
+    head +
+      'Content-Type: application/pkcs7-mime; smime-type=compressed-data\r\n\r\nMIIB',
+    // (the type in the Subject or text only)
+    'Subject: application/pkcs7-mime\r\n\r\nSecret',
+    'Subject: Test\r\n\r\nContent-Type: multipart/encrypted\r\n-----BEGIN PGP MESSAGE-----'
+  ])
+    t.false(isMessageEncrypted(raw), `${JSON.stringify(raw)}`);
+});
+
+test('encryptMessage - encrypts a message that only says it is OpenPGP encrypted, and leaves one that is', async (t) => {
+  const openpgp = require('openpgp');
+  const encryptMessage = require('../../helpers/encrypt-message');
+  const { publicKey } = await openpgp.generateKey({
+    type: 'ecc',
+    curve: 'curve25519',
+    userIDs: [{ email: 'recipient@example.com' }]
+  });
+  const forged =
+    'From: sender@example.com\r\nTo: recipient@example.com\r\nSubject: Test\r\n' +
+    'Content-Type: multipart/encrypted; protocol="application/pgp-encrypted"; boundary="b"\r\n\r\n' +
+    '--b\r\nContent-Type: text/plain\r\n\r\nSecret\r\n--b--\r\n';
+  const result = await encryptMessage(publicKey, forged);
+  const encrypted = result.toString();
+  t.false(encrypted.includes('Secret'));
+  t.true(encrypted.includes('-----BEGIN PGP MESSAGE-----'));
+  // (encrypted already: as it is)
+  const again = await encryptMessage(publicKey, encrypted);
+  t.is(again.toString(), encrypted);
+
+  // (also one with LF line ends, encrypted once)
+  const lf = await encryptMessage(
+    publicKey,
+    'Subject: Test\nContent-Type: text/plain\n\nSecret\n'
+  );
+  const lfAgain = await encryptMessage(publicKey, lf);
+  t.is(lfAgain.toString(), lf.toString());
+  t.false(lf.toString().includes('Secret'));
+});
+
+test('encryptMessageSMIME - encrypts a message with LF line ends once', async (t) => {
+  const cert = await generateTestCertificate({
+    algorithm: 'RSA',
+    keySize: 2048
+  });
+  const once = await encryptMessageSMIME(
+    cert,
+    'Subject: Test\nContent-Type: text/plain\n\nSecret\n'
+  );
+  const twice = await encryptMessageSMIME(cert, once);
+  t.is(twice.toString(), once.toString());
+});
