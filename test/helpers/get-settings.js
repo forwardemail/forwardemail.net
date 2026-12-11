@@ -118,17 +118,17 @@ test('a subdomain without records of its own has the settings of a root domain t
   const resolver = resolverOf({ [root]: [verification(domain)] });
   assertDomainSettings(t, await getSettings(`anything.${root}`, resolver));
   assertDomainSettings(t, await getSettings(`a.b.${root}`, resolver));
-  // (a port record alone is no forwarding of its own)
-  assertDomainSettings(
-    t,
-    await getSettings(
-      `port.${root}`,
-      resolverOf({
-        [root]: [verification(domain)],
-        [`port.${root}`]: ['forward-email-port=2526']
-      })
-    )
+  // (a port record alone is no forwarding of its own: the subdomain has the
+  //  domain's settings, and the port it names itself, as before it had them)
+  const withPort = await getSettings(
+    `port.${root}`,
+    resolverOf({
+      [root]: [verification(domain)],
+      [`port.${root}`]: ['forward-email-port=2526']
+    })
   );
+  assertDomainSettings(t, { ...withPort, port: '2525' });
+  t.is(withPort.port, '2526');
 
   // (a subdomain with records of its own keeps its own)
   const own = await getSettings(

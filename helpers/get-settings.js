@@ -133,6 +133,7 @@ async function getSettings(name, resolver, locale = i18n.config.defaultLocale) {
     }
 
     const ports = getValues(records, 'port');
+    const hasVerification = getValues(records, 'site-verification').length > 0;
     // (its own forwarding records, which are not a parent domain's aliases;
     //  a port record alone is none, as for forwarding)
     const hasOwnRecords = records.some((element) =>
@@ -192,9 +193,16 @@ async function getSettings(name, resolver, locale = i18n.config.defaultLocale) {
 
       if (Array.isArray(domain.allowlist)) allowlist = domain.allowlist;
       if (Array.isArray(domain.denylist)) denylist = domain.denylist;
-    } else if (getValues(records, 'site-verification').length > 0) {
+    } else if (hasVerification) {
       logger.warn(i18n.translateError('DOMAIN_DOES_NOT_EXIST', locale));
-    } else if (ports.length > 0) {
+    }
+
+    //
+    // (a host with a port record and no verification value of its own has
+    //  the port it names: also a subdomain that otherwise has the settings
+    //  of its root domain, as it had that port before it had those)
+    //
+    if (!hasVerification && ports.length > 0) {
       if (ports.length > 1)
         logger.warn(i18n.translateError('MULTIPLE_PORT_RECORDS', locale));
       port = ports[0];
