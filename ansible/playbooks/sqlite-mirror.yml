@@ -20,7 +20,8 @@
 # - Email notifications for sync errors and failures
 # - Health monitoring with periodic status checks
 # - Safety checks to prevent accidental data loss
-# - IOnice/nice for low-priority I/O
+# - Runs in a systemd scope with its own memory, I/O and CPU limits, so it
+#   does not push the mailboxes out of the page cache or off the disks
 #
 # Usage:
 #   ansible-playbook ansible/playbooks/sqlite-mirror.yml -l sqlite
@@ -30,6 +31,8 @@
 #   MIRROR_TARGET      - Target directory (default: /mnt/storage_do_2)
 #   MIRROR_INTERVAL    - Cron interval in minutes (default: 2)
 #   MIRROR_BANDWIDTH_LIMIT - Rsync limit in KiB/s (default: 61035 = 500Mbps)
+#   MIRROR_MEMORY_HIGH - Page cache the mirror may hold (default: 4G)
+#   MIRROR_IO_LIMIT    - Bytes per second it may read from, and write to, each volume (default: 300M)
 #   ALERT_EMAIL_RECIPIENTS - Email recipients for alerts (default: security@forwardemail.net)
 #   MIRROR_SKIP_SAFETY - Set to "true" to skip safety checks (default: false)
 #
@@ -44,6 +47,8 @@
     mirror_target: "{{ lookup('env', 'MIRROR_TARGET') | default('/mnt/storage_do_2', true) }}"
     mirror_interval: "{{ lookup('env', 'MIRROR_INTERVAL') | default('2', true) }}"
     mirror_bandwidth_limit: "{{ lookup('env', 'MIRROR_BANDWIDTH_LIMIT') | default('61035', true) }}"
+    mirror_memory_high: "{{ lookup('env', 'MIRROR_MEMORY_HIGH') | default('4G', true) }}"
+    mirror_io_limit: "{{ lookup('env', 'MIRROR_IO_LIMIT') | default('300M', true) }}"
     alert_email_recipients: "{{ lookup('env', 'ALERT_EMAIL_RECIPIENTS') | default(lookup('env', 'MSMTP_RCPTS') | default('security@forwardemail.net', true), true) }}"
     mirror_skip_safety: "{{ lookup('env', 'MIRROR_SKIP_SAFETY') | default('false', true) }}"
   handlers:
@@ -66,6 +71,8 @@
             Target: {{ mirror_target }}
             Interval: every {{ mirror_interval }} minutes
             Bandwidth Limit: {{ mirror_bandwidth_limit }} KiB/s
+            Memory High: {{ mirror_memory_high }}
+            I/O Limit: {{ mirror_io_limit }} per second and volume
             Skip Safety: {{ mirror_skip_safety }}
 
     - name: Check if source directory exists
@@ -255,6 +262,34 @@
             exit 1
           fi
 
+          #
+          # The limits rsync runs under.  nice and ionice alone did not keep
+          # it out of the way: the idle I/O class does nothing on NVMe (no
+          # I/O scheduler), --bwlimit only counts the changed blocks it
+          # sends, not what it reads to find them (the delta transfer reads
+          # every changed file whole, on both volumes, over 1 GB/s), and all
+          # of that passed through the page cache, pushing the mailboxes
+          # out of it: the SQLite processes then read them back from disk.
+          #
+          # In a scope of its own the page cache it fills is charged to it
+          # and reclaimed first (MemoryHigh), its reads and writes on both
+          # volumes are capped, and it yields CPU and I/O to everything else.
+          #
+          LIMITS=(
+            systemd-run --scope --quiet --collect
+            -p MemoryHigh={{ mirror_memory_high }}
+            -p CPUWeight=10
+            -p IOWeight=10
+            -p "IOReadBandwidthMax=$SOURCE {{ mirror_io_limit }}"
+            -p "IOReadBandwidthMax=$TARGET {{ mirror_io_limit }}"
+            -p "IOWriteBandwidthMax=$TARGET {{ mirror_io_limit }}"
+          )
+          # (a host that cannot apply them still mirrors, as before)
+          if ! "${LIMITS[@]}" true >> "$LOG" 2>&1; then
+            echo "[$(date -Iseconds)] WARN: Mirroring without resource limits" >> "$LOG"
+            LIMITS=()
+          fi
+
           # Run rsync with low I/O priority
           # --archive: preserve permissions, timestamps, symlinks
           # --no-perms --omit-dir-times: reduce unnecessary metadata updates
@@ -276,7 +311,7 @@
           # NOTE: WAL/SHM/journal files are NOT excluded. They must be
           # mirrored to ensure the target has a complete, recoverable copy
           # of each database.
-          ionice -c 3 nice -n 19 \
+          "${LIMITS[@]}" ionice -c 3 nice -n 19 \
             /usr/bin/rsync \
               --archive \
               --no-perms \
@@ -511,6 +546,8 @@
             Target: {{ mirror_target }}
             Interval: every {{ mirror_interval }} minutes
             Bandwidth Limit: {{ mirror_bandwidth_limit }} KiB/s
+            Memory High: {{ mirror_memory_high }}
+            I/O Limit: {{ mirror_io_limit }} per second and volume
             Email alerts: {{ alert_email_recipients }}
 
           Files deployed:
