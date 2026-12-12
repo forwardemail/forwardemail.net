@@ -351,3 +351,53 @@ test('a lock that was broken and re-created is not mistaken for our own', async 
   fs.rmSync(`${lockPath}.stale-test`, { recursive: true, force: true });
   fs.rmSync(lockPath, { recursive: true, force: true });
 });
+
+//
+// A process that pm2 killed leaves the locks it held.  The owner file names
+// it, so the next opener does not wait out the lease.
+//
+test('a lock whose holder no longer exists is broken at once, any other is left to its lease', async (t) => {
+  const { spawnSync } = require('node:child_process');
+  const process = require('node:process');
+
+  // (the pid of a process that has exited)
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const hour = Date.now() + 60 * 60 * 1000;
+  const lockOf = (owner) => {
+    const dbFilePath = tmpDatabasePath(t);
+    const lockPath = getDbFileLockPath(dbFilePath);
+    fs.mkdirSync(lockPath);
+    fs.writeFileSync(
+      path.join(lockPath, 'owner'),
+      JSON.stringify({ token: 'other', purpose: 'open', ...owner })
+    );
+    return dbFilePath;
+  };
+
+  // gone, with an hour of lease left
+  const started = Date.now();
+  const lock = await acquireDbFileLock(
+    lockOf({ pid: gone, hostname: os.hostname(), expires_at: hour }),
+    { timeoutMs: 2000 }
+  );
+  t.true(lock.brokeStale);
+  t.true(lock.isOwned());
+  t.true(Date.now() - started < 1000);
+  lock.release();
+
+  // alive, on another host, or without a pid: waited for
+  for (const owner of [
+    { pid: process.ppid, hostname: os.hostname(), expires_at: hour },
+    { pid: process.pid, hostname: os.hostname(), expires_at: hour },
+    { pid: gone, hostname: 'another-host.example.net', expires_at: hour },
+    { hostname: os.hostname(), expires_at: hour },
+    { pid: String(gone), hostname: os.hostname(), expires_at: hour }
+  ]) {
+    const err = await t.throwsAsync(
+      acquireDbFileLock(lockOf(owner), { timeoutMs: 200 }),
+      undefined,
+      `${JSON.stringify(owner)}`
+    );
+    t.is(err.code, 'SQLITE_BUSY');
+  }
+});

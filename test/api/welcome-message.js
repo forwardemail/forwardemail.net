@@ -548,3 +548,37 @@ test.serial(
     t.true(pairTook < 900, `opened after ${pairTook}ms`);
   }
 );
+
+//
+// A process that pm2 killed while it opened a new mailbox leaves the open
+// lock: every open of the mailbox failed until the lock expired (30s).
+//
+test.serial(
+  'the open lock of a process that no longer exists is taken over',
+  async (t) => {
+    const os = require('node:os');
+    const process = require('node:process');
+    const { spawnSync } = require('node:child_process');
+
+    const ctx = await createUserDomainAlias(t);
+    const password = await generatePassword(t, ctx);
+    await waitForInbox(ctx, password);
+    deleteMailbox(t, ctx);
+
+    // (held by a process of this host that has exited)
+    const { client } = t.context.sqlite;
+    const lockKey = `db_open_lock:${ctx.aliasId}`;
+    const gone = spawnSync(process.execPath, ['-e', '']).pid;
+    await client.set(lockKey, `${os.hostname()}:${gone}`, 'PX', ms('30s'));
+
+    const started = Date.now();
+    const { db } = await openMailbox(t, ctx, password);
+    t.true(db.open);
+    t.true(
+      Date.now() - started < 3000,
+      `opened after ${Date.now() - started}ms`
+    );
+    // (and released once the mailbox was set up)
+    t.is(await client.get(lockKey), null);
+  }
+);

@@ -50,7 +50,7 @@ const safeVacuum = require('#helpers/safe-vacuum');
 const sendApn = require('#helpers/send-apn');
 const sendNotification = require('#helpers/send-notification');
 const setupPragma = require('#helpers/setup-pragma');
-const { withDbFileLock } = require('#helpers/db-file-lock');
+const { isProcessGone, withDbFileLock } = require('#helpers/db-file-lock');
 const { leftoverCompanionFiles } = require('#helpers/sqlite-file-utils');
 const workerConfig = require('#helpers/sqlite-worker-config');
 const updateStorageUsed = require('#helpers/update-storage-used');
@@ -76,6 +76,10 @@ const OPEN_LOCK_POLL_MS = 50;
 
 // Lua script to atomically release a Redis lock only if we still own it.
 // Prevents releasing a lock that expired and was re-acquired by another worker.
+// (the lock of a holder becomes ours, unless it changed hands meanwhile)
+const TAKE_OVER_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('set', KEYS[1], ARGV[2], 'PX', ARGV[3]) else return false end";
+
 const RELEASE_LOCK_SCRIPT =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
@@ -580,13 +584,40 @@ async function getDatabase(
 
       if (instance.client && dbFileNeedsInit) {
         const openLockKey = `db_open_lock:${alias.id}`;
-        const lockAcquired = await instance.client.set(
+        let lockAcquired = await instance.client.set(
           openLockKey,
           LOCK_OWNER,
           'PX',
           ms('30s'),
           'NX'
         );
+
+        //
+        // The lock of a process of this host that no longer exists (one
+        // pm2 killed while it opened the mailbox) is taken over: nobody is
+        // opening the mailbox, and every open of it failed until the lock
+        // expired.
+        //
+        if (!lockAcquired) {
+          const holder = await instance.client.get(openLockKey);
+          const index =
+            typeof holder === 'string' ? holder.lastIndexOf(':') : -1;
+          if (
+            index !== -1 &&
+            isProcessGone(
+              holder.slice(0, index),
+              Number(holder.slice(index + 1))
+            )
+          )
+            lockAcquired = await instance.client.eval(
+              TAKE_OVER_LOCK_SCRIPT,
+              1,
+              openLockKey,
+              holder,
+              LOCK_OWNER,
+              ms('30s')
+            );
+        }
 
         if (!lockAcquired) {
           // Another worker is initializing this database right now.
@@ -2298,6 +2329,12 @@ function retryGetDatabase(...args) {
     async onFailedAttempt(error) {
       const instance = args[0];
       const session = args[2];
+
+      //
+      // (another worker opening the mailbox is not an error: the open is
+      //  tried again, and reported only if the last attempt fails too)
+      //
+      if (error.isOpenInProgress && error.retriesLeft > 0) return;
 
       if (isRetryableError(error)) {
         console.error(

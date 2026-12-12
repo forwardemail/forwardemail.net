@@ -220,3 +220,50 @@ test('the temporary mailboxes are closed with the others', async (t) => {
   t.is(sqlite.temporaryDatabaseMap.size, 0);
   await pWaitFor(() => !wsp.isOpened, { timeout: ms('10s') });
 });
+
+//
+// Closing a mailbox is synchronous (a checkpoint, an optimize, the close).
+// All of them in one go kept the process from doing anything else for as
+// long as they took together: pm2 killed it, which leaves its file locks.
+//
+test('the mailboxes are closed one at a time, and not past the time the shutdown has', async (t) => {
+  const Database = require('better-sqlite3-multiple-ciphers');
+  const os = require('node:os');
+  const path = require('node:path');
+
+  const { sqlite } = t.context;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shutdown-'));
+  t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const open = (count) => {
+    const dbs = [];
+    for (let i = 0; i < count; i++) {
+      const db = new Database(path.join(dir, `${dbs.length}-${count}.sqlite`));
+      sqlite.databaseMap.set(`extra-${count}-${i}`, db);
+      dbs.push(db);
+    }
+
+    return dbs;
+  };
+
+  // the event loop gets a turn between two mailboxes
+  const dbs = open(5);
+  let turns = 0;
+  const count = () => {
+    turns++;
+    if (dbs.some((db) => db.open)) setImmediate(count);
+  };
+
+  setImmediate(count);
+  await sqlite.shutdown({ drainTimeout: 500, drainInterval: 50 });
+  t.true(dbs.every((db) => !db.open));
+  t.true(turns >= 5, `${turns} turns`);
+  t.is(sqlite.databaseMap.size, 0);
+
+  // with no time left none is closed here: the exit of the process does
+  const late = open(3);
+  const started = Date.now();
+  await sqlite.shutdown({ drainTimeout: 500, drainInterval: 50, timeout: 0 });
+  t.true(Date.now() - started < 5000);
+  t.true(late.every((db) => db.open));
+  for (const db of late) db.close();
+});

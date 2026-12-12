@@ -36,7 +36,10 @@ const logger = require('#helpers/logger');
 // lease (`expires_at`) that the holder keeps refreshing for as long as it
 // holds the lock, so that:
 //   - a lock left behind by a crashed process is broken once its lease
-//     expires (an open leases seconds, a swap minutes)
+//     expires (an open leases seconds, a swap minutes), or at once when its
+//     owner file names a process of this host that no longer exists (a
+//     process pm2 killed leaves the locks it held, and every mailbox it
+//     was opening waited out the lease)
 //   - a live holder is never mistaken for a dead one, however long it holds
 //     the lock (its lease keeps moving)
 //   - a holder can verify it still owns the lock before doing anything
@@ -124,12 +127,31 @@ function getLeaseMs(purpose, leaseMs) {
 }
 
 //
-// A lock is stale once its lease expired.  Without a readable owner file the
-// directory's mtime (touched with every refresh) plus the longest lease is
-// used.
+// Whether the process that holds a lock is gone for certain: it ran on this
+// host and its pid no longer exists.  Anything less certain (another host,
+// no pid, a pid we may not signal, a pid in use again) leaves the lock to
+// its lease.
+//
+function isProcessGone(hostname, pid) {
+  if (hostname !== HOSTNAME) return false;
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false;
+  try {
+    // (signal 0 sends nothing: it only checks that the process exists)
+    process.kill(pid, 0);
+    return false;
+  } catch (err) {
+    return err.code === 'ESRCH';
+  }
+}
+
+//
+// A lock is stale once its lease expired, or once the process that holds it
+// is gone.  Without a readable owner file the directory's mtime (touched
+// with every refresh) plus the longest lease is used.
 //
 function isStale(lockPath) {
   const owner = readOwner(lockPath);
+  if (owner && isProcessGone(owner.hostname, owner.pid)) return true;
   if (owner && typeof owner.expires_at === 'number')
     return Date.now() > owner.expires_at;
 
@@ -389,7 +411,8 @@ async function acquireDbFileLock(
 
   //
   // Ownership is only trusted while our lease is comfortably valid: a
-  // breaker only ever touches an EXPIRED lease, so as long as ours has more
+  // breaker only ever touches an EXPIRED lease (or that of a process that
+  // no longer exists, which this one is not), so as long as ours has more
   // than `SAFETY_MARGIN_MS` left nobody can have broken and re-created the
   // lock between an ownership check and the action that follows it.  Once
   // the lease has lapsed (this process stalled for longer than the lease)
@@ -446,5 +469,6 @@ module.exports = {
   LEASE_MS,
   acquireDbFileLock,
   getDbFileLockPath,
+  isProcessGone,
   withDbFileLock
 };

@@ -8,7 +8,7 @@ const http = require('node:http');
 const https = require('node:https');
 const { promisify } = require('node:util');
 const { randomUUID } = require('node:crypto');
-const { setTimeout } = require('node:timers/promises');
+const { setImmediate, setTimeout } = require('node:timers/promises');
 
 const Boom = require('@hapi/boom');
 const MessageHandler = require('@zone-eu/wildduck/lib/message-handler');
@@ -459,6 +459,12 @@ class SQLite {
   //   4. checkpoint and close every cached mailbox, which is safe now
   //   5. close the temporary mailboxes
   //
+  // All of it ends within `timeout`, which is less than the time
+  // @ladjs/graceful (see `sqlite.js`) and pm2 (`kill_timeout`) allow: a
+  // process pm2 has to kill leaves the file locks it holds behind, and a
+  // reload keeps the old and the new process running side by side for as
+  // long as the old one takes.
+  //
   // A request that does not finish within `drainTimeout` does not hold the
   // process up: pm2 would kill it anyway, and closing its handle under it
   // is what the checkpoint is for.
@@ -472,8 +478,10 @@ class SQLite {
   async shutdown({
     drainTimeout = ms('30s'),
     drainInterval = 250,
-    closeTimeout = ms('10s')
+    closeTimeout = ms('10s'),
+    timeout = ms('50s')
   } = {}) {
+    const deadline = Date.now() + timeout;
     this.isClosing = true;
 
     if (this.databaseMap) {
@@ -496,26 +504,54 @@ class SQLite {
     await closed;
 
     if (this.databaseMap && this.databaseMap.size > 0) {
-      await Promise.allSettled(
-        [...this.databaseMap.keys()].map(async (key) => {
-          const db = this.databaseMap.get(key);
-          if (!db) return;
-          this.databaseMap.evict(key);
-          // the WAL is folded into the main file before the handle is
-          // closed: nothing is lost if the process is killed before the OS
-          // flushes the WAL pages
-          try {
-            if (db.open && !db.readonly) db.pragma('wal_checkpoint(PASSIVE)');
-          } catch (err) {
-            logger.error(err);
-          }
+      //
+      // One mailbox at a time, with a turn of the event loop in between: a
+      // checkpoint and a close are synchronous, and all of them in one go
+      // blocked the process for as long as they took together, past the
+      // time pm2 allows, with no timer able to run (the time limit of the
+      // shutdown, the leases of the file locks).
+      //
+      // The mailboxes not reached by the deadline, and those still in a
+      // transaction (closing one waits for it, up to 30s), stay open: the
+      // exit of the process closes them, without the checkpoint and the
+      // optimize, and SQLite replays their WAL when they are opened next.
+      //
+      const keys = [...this.databaseMap.keys()];
+      let left = 0;
+      for (const key of keys) {
+        const db = this.databaseMap.get(key);
+        if (!db) continue;
+        if (Date.now() >= deadline || db.inTransaction) {
+          left++;
+          continue;
+        }
 
-          await closeDatabase(db);
-        })
-      );
+        this.databaseMap.evict(key);
+        // the WAL is folded into the main file before the handle is
+        // closed: nothing is lost if the process is killed before the OS
+        // flushes the WAL pages
+        try {
+          if (db.open && !db.readonly) db.pragma('wal_checkpoint(PASSIVE)');
+        } catch (err) {
+          logger.error(err);
+        }
+
+        await closeDatabase(db);
+        await setImmediate();
+      }
+
+      if (left > 0)
+        logger.warn('Shutdown left mailboxes for the exit to close', {
+          left,
+          of: keys.length
+        });
     }
 
-    if (this.temporaryDatabaseMap && this.temporaryDatabaseMap.size > 0)
+    if (
+      this.temporaryDatabaseMap &&
+      this.temporaryDatabaseMap.size > 0 &&
+      Date.now() < deadline
+    )
       await this.temporaryDatabaseMap.closeAll();
   }
 
