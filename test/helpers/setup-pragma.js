@@ -467,3 +467,84 @@ test('setupPragma > keeps the locks of the connections open in this process', as
   t.is(check.pragma('integrity_check', { simple: true }), 'ok');
   check.close();
 });
+
+//
+// An open took the mailbox's file lock and then waited for its key, so a
+// process that had many mailboxes to open (after a restart, every client and
+// delivery at once) held all of their locks until it got round to each one,
+// and the other processes timed out waiting for them ("Timed out waiting
+// for database file lock"), with deliveries taking minutes.
+//
+test('openDatabaseHandle > holds the file lock of a mailbox only while it opens it', async (t) => {
+  const openDatabaseHandle = require('#helpers/open-database-handle');
+
+  // mailboxes whose keys this process has not derived (a key is kept by the
+  // name of its file, so each is created under another name)
+  const files = [];
+  for (let i = 0; i < 40; i++) {
+    const created = tempFile(t, 'created.sqlite');
+    const db = new Database(created);
+    await setupPragma(db, session(`password-${i}`));
+    db.exec('CREATE TABLE t (x TEXT)');
+    db.pragma('wal_checkpoint(TRUNCATE)');
+    db.close();
+    const file = path.join(path.dirname(created), 'mailbox.sqlite');
+    fs.renameSync(created, file);
+    files.push(file);
+  }
+
+  // the locks held each time the process is between two pieces of work
+  let max = 0;
+  let done = false;
+  const sample = () => {
+    const held = files.filter((file) => fs.existsSync(`${file}.lock`)).length;
+    if (held > max) max = held;
+    if (!done) setImmediate(sample);
+  };
+
+  setImmediate(sample);
+
+  const handles = await Promise.all(
+    files.map((file, i) => openDatabaseHandle(file, session(`password-${i}`)))
+  );
+  done = true;
+
+  try {
+    // every mailbox opened with its key
+    for (const handle of handles)
+      t.is(handle.prepare('SELECT count(*) FROM t').pluck().get(), 0);
+    t.true(max <= 1, `${max} file locks were held at once`);
+  } finally {
+    for (const handle of handles) handle.close();
+  }
+});
+
+test('setupPragma > an open does not wait for the write of another connection', async (t) => {
+  const file = tempFile(t, 'mailbox.sqlite');
+  let db = new Database(file);
+  await setupPragma(db, session('password'));
+  db.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, value TEXT)');
+  const insert = db.prepare('INSERT INTO t (value) VALUES (?)');
+  db.transaction(() => {
+    for (let i = 0; i < 20_000; i++) insert.run(`value-${i % 100}`);
+  })();
+  // a new index without statistics, which the next open would analyze
+  db.exec('CREATE INDEX t_value ON t (value)');
+  db.close();
+
+  // a connection in the middle of a write
+  const writer = new Database(file);
+  t.teardown(() => writer.open && writer.close());
+  await setupPragma(writer, session('password'));
+  writer.exec('BEGIN IMMEDIATE');
+
+  db = new Database(file, { timeout: 3000 });
+  t.teardown(() => db.open && db.close());
+  const start = Date.now();
+  await setupPragma(db, session('password'));
+  t.true(Date.now() - start < 1000, `the open took ${Date.now() - start}ms`);
+  // (and waits for a write of its own as before)
+  t.is(db.pragma('busy_timeout', { simple: true }), 10_000);
+  t.is(db.prepare('SELECT count(*) FROM t').pluck().get(), 20_000);
+  writer.exec('COMMIT');
+});

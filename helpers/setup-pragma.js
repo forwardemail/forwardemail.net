@@ -4,6 +4,7 @@
  */
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
 const path = require('node:path');
 const process = require('node:process');
 const punycode = require('node:punycode');
@@ -12,7 +13,6 @@ const { Buffer } = require('node:buffer');
 
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');
-const { mkdirp } = require('mkdirp');
 const PQueue = require('p-queue').default;
 
 const config = require('#config');
@@ -25,7 +25,7 @@ const { decrypt } = require('#helpers/encrypt-decrypt');
 let sqliteRegex;
 let sqliteRegexError;
 
-import('sqlite-regex')
+const sqliteRegexLoaded = import('sqlite-regex')
   .then((obj) => {
     sqliteRegex = obj;
   })
@@ -106,7 +106,46 @@ setInterval(() => {
 
 // resolves with the key ("raw:" key and salt) and its entry, or nothing to
 // key with the password
-async function getDerivedKey(db, password) {
+//
+// An open of a live mailbox holds the mailbox's file lock from before
+// `new Database()` until its pragmas are set (helpers/open-database-handle.js)
+// and must not wait for anything in between: a process that waited for the
+// key there held the lock of every mailbox it was about to open (thousands
+// after a restart), each until the process got round to it, while the other
+// processes timed out waiting for those locks.  With `wait: false` what the
+// open would wait for is thrown instead (`err.pending`), for the caller to
+// close the handle, give the lock up, wait and open again.
+//
+function throwPending(pending) {
+  const err = new Error('Database open would wait');
+  err.pending = pending;
+  throw err;
+}
+
+//
+// What an open sets for later (statistics, the vacuum mode) takes the write
+// lock of the file.  While another connection wrote to the mailbox (a sync
+// or a delivery in another process, for minutes on a large one) SQLite
+// waited for it on the event loop: `busyTimeout` of no request of any
+// mailbox running on the process, per open, with the file lock held, and
+// then the open failed.  So those are tried once and left for a later open.
+//
+function withoutWaiting(db, fn) {
+  db.pragma('busy_timeout=0');
+  try {
+    fn();
+  } catch (err) {
+    if (
+      !String(err.code).startsWith('SQLITE_BUSY') &&
+      !String(err.code).startsWith('SQLITE_LOCKED')
+    )
+      throw err;
+  } finally {
+    db.pragma(`busy_timeout=${config.busyTimeout}`);
+  }
+}
+
+async function getDerivedKey(db, password, wait = true) {
   let iterations;
   let salt;
   try {
@@ -144,6 +183,10 @@ async function getDerivedKey(db, password) {
     keepDerivedKey(cacheKey, derivation);
   }
 
+  // (a derivation not settled yet is kept without an expiry)
+  if (!wait && derivedKeys.get(cacheKey)?.expires === Number.POSITIVE_INFINITY)
+    throwPending(derivation);
+
   try {
     const key = await derivation;
     if (key)
@@ -163,18 +206,24 @@ async function setupPragma(
   db,
   session,
   cipher = 'chacha20',
-  useDerivedKey = true
+  useDerivedKey = true,
+  // (false: throw what the open would wait for, see `throwPending`)
+  wait = true
 ) {
   // safeguards
   if (!db.open) throw new TypeError('Database is not open');
   if (db.memory) throw new TypeError('Memory database');
+
+  // (the import of the regex extension, loaded below, is still running)
+  if (!wait && !sqliteRegex && !sqliteRegexError)
+    throwPending(sqliteRegexLoaded);
 
   // NOTE: if you change anything in here change backup in sqlite-server
   db.pragma(`cipher='${cipher}'`);
   const password = decrypt(session.user.password);
   const derived =
     cipher === 'chacha20' && useDerivedKey && typeof db.key === 'function'
-      ? await getDerivedKey(db, password)
+      ? await getDerivedKey(db, password, wait)
       : undefined;
   // (the handle can be closed while the key was derived)
   if (!db.open) throw new TypeError('Database is not open');
@@ -205,7 +254,11 @@ async function setupPragma(
       // so a wrong key or legacy cipher reaches the fallback below.
       // <https://www.sqlite.org/pragma.html#pragma_auto_vacuum>
       //
-      db.pragma('auto_vacuum=FULL');
+      // Setting it takes the write lock of the file, even to the value it
+      // has, so it is set only when it differs, and without waiting.
+      //
+      if (db.pragma('auto_vacuum', { simple: true }) !== 1)
+        withoutWaiting(db, () => db.pragma('auto_vacuum=FULL'));
       db.pragma('journal_mode=WAL');
     }
   } catch (err) {
@@ -217,7 +270,7 @@ async function setupPragma(
       (err.code === 'SQLITE_NOTADB' || err.code === 'SQLITE_ERROR')
     ) {
       keepDerivedKey(derived.cacheKey, Promise.resolve(false));
-      return setupPragma(db, session, cipher, false);
+      return setupPragma(db, session, cipher, false, wait);
     }
 
     // legacy fallback
@@ -322,9 +375,12 @@ async function setupPragma(
   // per index is the value SQLite recommends (as `closeDatabase` uses too)
   // <https://www.sqlite.org/lang_analyze.html#approx>
   //
+  // (and it does not wait for another connection's write: the ANALYZE it
+  //  skips runs on a later open)
+  //
   if (!db.readonly) {
     db.pragma('analysis_limit=400');
-    db.pragma('optimize=0x10002;');
+    withoutWaiting(db, () => db.pragma('optimize=0x10002;'));
   }
 
   //
@@ -386,7 +442,8 @@ async function setupPragma(
   //
   try {
     const tempStoreDirectory = path.join(path.dirname(db.name), '/tmp');
-    await mkdirp(tempStoreDirectory);
+    // (not through the thread pool: an open must not wait, see `throwPending`)
+    fs.mkdirSync(tempStoreDirectory, { recursive: true });
     db.pragma(`temp_store_directory='${tempStoreDirectory}'`);
   } catch (err) {
     logger.error(err);
