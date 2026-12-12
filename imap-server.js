@@ -45,6 +45,7 @@ const getApnMailCert = require('#helpers/get-apn-mail-cert');
 const getTLSOptions = require('#helpers/get-tls-options');
 const imap = require('#helpers/imap');
 const getBackupSweepDelay = require('#helpers/backup-sweep-delay');
+const acquireBackupDedup = require('#helpers/acquire-backup-dedup');
 
 // Force enable TLS 1.0 (if node_args approach is not used, safety net)
 if (env.IMAP_TLS_MIN_VERSION === 'TLSv1') {
@@ -490,14 +491,29 @@ class IMAP {
         ids.add(connection.session.user.alias_id);
 
         try {
-          // iterate in series with delay
-          // to prevent piscina worker flooding
+          // iterate in series with delay to prevent piscina worker flooding
+          //
+          // only dispatch when the shared SQLite worker is idle and this
+          // alias has not already been backed up today.  acquireBackupDedup
+          // checks `sqlite_worker_busy` and takes the daily claim, the same
+          // gate on-auth uses (see helpers/acquire-backup-dedup.js and
+          // sqlite-worker.js updateBusyCounter).  Without it the daily sweep
+          // bypassed that gate, so every connected alias across every server
+          // flooded the one worker pool at once; each backup held its alias
+          // swap lock while it copied, and live IMAP/POP3/webmail opens then
+          // blocked on that lock (SQLITE_BUSY).  The 1s delay below only
+          // paced one process, not the shared pool.
+          const claimed = await acquireBackupDedup(
+            this.client,
+            connection.session.user.alias_id
+          );
 
-          await this.wsp.request({
-            action: 'backup',
-            backup_at: new Date().toISOString(),
-            session: { user: connection.session.user }
-          });
+          if (claimed)
+            await this.wsp.request({
+              action: 'backup',
+              backup_at: new Date().toISOString(),
+              session: { user: connection.session.user }
+            });
 
           await setTimeoutPromise(ms('1s'));
         } catch (err) {
