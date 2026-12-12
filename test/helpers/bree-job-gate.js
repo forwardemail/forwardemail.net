@@ -17,7 +17,8 @@ const {
   capWorkerHeap,
   createJobGate,
   trackExitCodes,
-  trackWorkerErrors
+  trackWorkerErrors,
+  watchBusyJobs
 } = require('#helpers/bree-job-gate');
 
 // A real bree with real worker threads, running tiny jobs from a temp dir.
@@ -521,6 +522,76 @@ test('a job worker over the heap cap stops alone and the process keeps running',
   t.true(result.okHeapLimit < 256 * 1024 * 1024);
   // the process's own thread keeps its limit
   t.is(result.mainHeapLimitAfter, result.mainHeapLimit);
+});
+
+test('names the job that keeps the CPU busy, and not one that waits', async (t) => {
+  // one job computes without a break, the other waits on a timer
+  const spinner = `
+const process = require('node:process');
+const { parentPort } = require('node:worker_threads');
+parentPort.on('message', (message) => {
+  if (message === 'cancel') process.exit(0);
+});
+const spin = () => {
+  const end = Date.now() + 100;
+  while (Date.now() < end);
+  setImmediate(spin);
+};
+spin();
+`;
+  const root = makeRoot(t, { spinner, waiter: sleeper(10_000) });
+  const bree = new Bree({
+    root,
+    logger: quietLogger,
+    jobs: [
+      { name: 'spinner', interval: '1h' },
+      { name: 'waiter', interval: '1h' }
+    ]
+  });
+  t.teardown(() => bree.stop());
+
+  const reports = [];
+  const watcher = watchBusyJobs(bree, {
+    checkMs: 60_000,
+    alertAfter: 1500,
+    onReport: (report) => reports.push(report)
+  });
+  t.teardown(() => watcher.stop());
+
+  await bree.run('spinner');
+  await bree.run('waiter');
+  // (readings a second apart, as the timer would take them)
+  for (let i = 0; i < 4; i++) {
+    await delay(1000);
+    watcher.check();
+  }
+
+  const last = reports.at(-1);
+  t.truthy(last, 'a busy job is reported');
+  t.deepEqual(
+    last.jobs.map((job) => job.name),
+    ['spinner']
+  );
+  t.true(last.jobs[0].utilization >= 0.9, `${last.jobs[0].utilization}`);
+  t.true(last.jobs[0].busyFor >= 2000, `${last.jobs[0].busyFor}`);
+  // the process's CPU time, in percent of one core
+  t.true(last.cpu.user >= 50, `${last.cpu.user}`);
+  // "alert" once, when the job has been busy for `alertAfter`
+  const alerts = reports.flatMap((report) =>
+    report.jobs.filter((job) => job.alert)
+  );
+  t.is(alerts.length, 1);
+  t.is(alerts[0].name, 'spinner');
+
+  // a job that stops is no longer reported
+  await bree.stop('spinner');
+  reports.length = 0;
+  await delay(1000);
+  watcher.check();
+  t.deepEqual(
+    reports.flatMap((report) => report.jobs.map((job) => job.name)),
+    []
+  );
 });
 
 test('capWorkerHeap only accepts a positive whole number of megabytes', (t) => {

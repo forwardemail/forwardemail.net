@@ -5,6 +5,7 @@
 
 const fs = require('node:fs');
 const os = require('node:os');
+const process = require('node:process');
 const util = require('node:util');
 const v8 = require('node:v8');
 
@@ -447,6 +448,111 @@ function trackWorkerErrors(bree) {
 }
 
 /**
+ * Say which jobs keep the CPU busy.
+ *
+ * Every `checkMs` this reads how much of that time each job's thread spent
+ * running (its event loop utilization, which a thread stuck in one long
+ * computation or in a loop of small requests shows as close to 1) and how
+ * much CPU time the whole process took. When a job is at or above
+ * `busyAbove`, or the process took at least `busyAbove` of a core, `onReport`
+ * gets `{ cpu: { user, system }, jobs: [{ name, utilization, busyFor,
+ * runningFor, alert }] }`: `cpu` in percent of one core, `busyFor` how long the
+ * job has been busy without a break, and `alert` true the one time that
+ * reaches `alertAfter`.
+ *
+ * Without it a server at 100% CPU says nothing about which of its 70 jobs
+ * is the cause.
+ *
+ * @param {Object} bree - Bree instance
+ * @param {Object} options
+ * @param {Function} options.onReport
+ * @param {number} [options.checkMs] - (1m)
+ * @param {number} [options.busyAbove] - (0.9)
+ * @param {number} [options.alertAfter] - (10m)
+ * @returns {Object} `{ check, stop }`
+ */
+function watchBusyJobs(bree, options = {}) {
+  const {
+    onReport,
+    checkMs = 60_000,
+    busyAbove = 0.9,
+    alertAfter = 600_000
+  } = options;
+  const seen = new Map(); // name -> { worker, startedAt, utilization, busySince, alerted }
+  let lastCpu = process.cpuUsage();
+  let lastCheck = Date.now();
+
+  function check() {
+    const now = Date.now();
+    const elapsed = Math.max(1, now - lastCheck);
+    const cpuUsage = process.cpuUsage();
+    // (microseconds of CPU time over milliseconds of clock time)
+    const cpu = {
+      user: Math.round((cpuUsage.user - lastCpu.user) / elapsed / 10),
+      system: Math.round((cpuUsage.system - lastCpu.system) / elapsed / 10)
+    };
+    lastCpu = cpuUsage;
+    lastCheck = now;
+
+    const jobs = [];
+    for (const [name, worker] of bree.workers) {
+      let state = seen.get(name);
+      if (!state || state.worker !== worker) {
+        state = { worker, startedAt: now };
+        seen.set(name, state);
+      }
+
+      let current;
+      try {
+        current = worker.performance.eventLoopUtilization();
+      } catch {
+        // (a thread that is exiting)
+        continue;
+      }
+
+      const { utilization } = state.utilization
+        ? worker.performance.eventLoopUtilization(current, state.utilization)
+        : current;
+      state.utilization = current;
+      if (!(utilization >= busyAbove)) {
+        state.busySince = undefined;
+        state.alerted = false;
+        continue;
+      }
+
+      state.busySince ||= now - elapsed;
+      const busyFor = now - state.busySince;
+      const alert = !state.alerted && busyFor >= alertAfter;
+      if (alert) state.alerted = true;
+      jobs.push({
+        name,
+        utilization: Math.round(utilization * 100) / 100,
+        busyFor,
+        runningFor: now - state.startedAt,
+        alert
+      });
+    }
+
+    for (const name of seen.keys()) {
+      if (!bree.workers.has(name)) seen.delete(name);
+    }
+
+    if (jobs.length > 0 || cpu.user + cpu.system >= busyAbove * 100)
+      onReport({ cpu, jobs });
+  }
+
+  const timer = setInterval(check, checkMs);
+  timer.unref();
+
+  return {
+    check,
+    stop() {
+      clearInterval(timer);
+    }
+  };
+}
+
+/**
  * Cap the heap of every worker thread created after this call.
  *
  * Worker `resourceLimits.maxOldGenerationSizeMb` is ignored on Node 18: the
@@ -478,6 +584,7 @@ module.exports = {
   createJobGate,
   trackExitCodes,
   trackWorkerErrors,
+  watchBusyJobs,
   capWorkerHeap,
   getAvailableMemory,
   FREQUENT_INTERVAL

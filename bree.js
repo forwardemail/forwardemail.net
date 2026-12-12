@@ -27,7 +27,8 @@ const {
   capWorkerHeap,
   createJobGate,
   trackExitCodes,
-  trackWorkerErrors
+  trackWorkerErrors,
+  watchBusyJobs
 } = require('#helpers/bree-job-gate');
 const {
   catchUp,
@@ -139,6 +140,39 @@ const getWorkerError = trackWorkerErrors(bree);
 
 // jobs a stop (a deploy or restart) cut short, which catch-up runs again
 const wasStopped = trackStopped(bree);
+
+//
+// Which jobs keep the CPU busy, every minute that one does: on the console
+// (`pm2 logs bree`), which needs no database, and once in the stored logs
+// for a job that has been busy for 10 minutes without a break.
+//
+watchBusyJobs(bree, {
+  onReport({ cpu, jobs }) {
+    logger.warn('bree is busy', {
+      ignore_hook: true,
+      cpu,
+      jobs: jobs.map(({ name, utilization, busyFor, runningFor }) => ({
+        name,
+        utilization,
+        busyMinutes: Math.round(busyFor / 60_000),
+        runningMinutes: Math.round(runningFor / 60_000)
+      }))
+    });
+    for (const job of jobs) {
+      if (!job.alert) continue;
+      logger.warn('job:busy', {
+        ignore_hook: false,
+        job: {
+          name: job.name,
+          breeInstance: 'bree',
+          utilization: job.utilization,
+          busyFor: job.busyFor,
+          runningFor: job.runningFor
+        }
+      });
+    }
+  }
+});
 
 logger.info('bree job concurrency', {
   hide_meta: true,
