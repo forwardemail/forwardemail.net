@@ -491,18 +491,18 @@
 
     - name: Create the admin user's slice override directory
       file:
-        path: "/etc/systemd/system/user-{{ getent_passwd['devops'][1] }}.slice.d"
+        path: "/etc/systemd/system/user-{{ ansible_facts.getent_passwd['devops'][1] }}.slice.d"
         state: directory
         owner: root
         group: root
         mode: '0755'
-      when: getent_passwd['devops'] is defined and getent_passwd['devops']
+      when: (ansible_facts.getent_passwd['devops'] | default([], true) | length) > 0
 
     # (only that user's sessions, not every user's: pm2 runs as deploy, and
     #  a pm2 daemon started from a deploy login must not get this priority)
     - name: Give the admin user's sessions priority over pm2
       copy:
-        dest: "/etc/systemd/system/user-{{ getent_passwd['devops'][1] }}.slice.d/priority.conf"
+        dest: "/etc/systemd/system/user-{{ ansible_facts.getent_passwd['devops'][1] }}.slice.d/priority.conf"
         content: |
           # WARNING: This file is managed by Ansible
           # Manual changes will be overwritten on next deployment
@@ -513,7 +513,7 @@
         owner: root
         group: root
         mode: '0644'
-      when: getent_passwd['devops'] is defined and getent_passwd['devops']
+      when: (ansible_facts.getent_passwd['devops'] | default([], true) | length) > 0
 
     - name: Have the kernel end a pm2 process first when memory runs out
       copy:

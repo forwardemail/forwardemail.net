@@ -94,7 +94,7 @@
           # Manual changes will be overwritten on next deployment
           [Service]
           CPUAccounting=yes
-          CPUQuota={{ lookup('env', 'BREE_CPU_QUOTA') | default(([ansible_processor_vcpus | int * 100 - 25, 50] | max) ~ '%', true) }}
+          CPUQuota={{ lookup('env', 'BREE_CPU_QUOTA') | default(([ansible_facts.processor_vcpus | int * 100 - 25, 50] | max) ~ '%', true) }}
           CPUWeight=20
           MemoryAccounting=yes
           MemoryHigh={{ lookup('env', 'BREE_MEMORY_HIGH') | default('70%', true) }}
