@@ -469,6 +469,45 @@ test('setupPragma > keeps the locks of the connections open in this process', as
 });
 
 //
+// Opens the mailboxes at once (each has an empty table `t`) and returns the
+// most file locks held each time the process was between two pieces of work.
+//
+async function openAtOnce(t, files, sessionOf) {
+  const openDatabaseHandle = require('#helpers/open-database-handle');
+
+  let max = 0;
+  let done = false;
+  const sample = () => {
+    const held = files.filter((file) => fs.existsSync(`${file}.lock`)).length;
+    if (held > max) max = held;
+    if (!done) setImmediate(sample);
+  };
+
+  setImmediate(sample);
+
+  try {
+    await Promise.all(
+      files.map(async (file, i) => {
+        const handle = await openDatabaseHandle(file, sessionOf(i));
+        // (closed as soon as it is checked: a thousand mailboxes kept open
+        //  are three thousand file descriptors)
+        try {
+          // every mailbox opened with its key
+          t.is(handle.prepare('SELECT count(*) FROM t').pluck().get(), 0);
+        } finally {
+          handle.close();
+        }
+      })
+    );
+  } finally {
+    // (also when an open fails, so the test ends with that error)
+    done = true;
+  }
+
+  return max;
+}
+
+//
 // An open took the mailbox's file lock and then waited for its key, so a
 // process that had many mailboxes to open (after a restart, every client and
 // delivery at once) held all of their locks until it got round to each one,
@@ -476,8 +515,6 @@ test('setupPragma > keeps the locks of the connections open in this process', as
 // for database file lock"), with deliveries taking minutes.
 //
 test('openDatabaseHandle > holds the file lock of a mailbox only while it opens it', async (t) => {
-  const openDatabaseHandle = require('#helpers/open-database-handle');
-
   // mailboxes whose keys this process has not derived (a key is kept by the
   // name of its file, so each is created under another name)
   const files = [];
@@ -493,30 +530,38 @@ test('openDatabaseHandle > holds the file lock of a mailbox only while it opens 
     files.push(file);
   }
 
-  // the locks held each time the process is between two pieces of work
-  let max = 0;
-  let done = false;
-  const sample = () => {
-    const held = files.filter((file) => fs.existsSync(`${file}.lock`)).length;
-    if (held > max) max = held;
-    if (!done) setImmediate(sample);
-  };
+  const max = await openAtOnce(t, files, (i) => session(`password-${i}`));
+  t.true(max <= 1, `${max} file locks were held at once`);
+});
 
-  setImmediate(sample);
+//
+// Keys are kept for DERIVED_KEYS_MAX mailboxes at a time, and one still
+// being derived was dropped to make room like any other.  An open that had
+// given its file lock up to wait for its key then found none when it opened
+// again, and derived it again: three times in all, the last one with the
+// lock held.  A process with more mailboxes to open at once than keys are
+// kept did that for every one of them.
+//
+test('openDatabaseHandle > does not hold the file locks of more mailboxes than keys are kept', async (t) => {
+  t.timeout(120_000);
+  t.true(setupPragma.DERIVED_KEYS_MAX > 0);
 
-  const handles = await Promise.all(
-    files.map((file, i) => openDatabaseHandle(file, session(`password-${i}`)))
-  );
-  done = true;
-
-  try {
-    // every mailbox opened with its key
-    for (const handle of handles)
-      t.is(handle.prepare('SELECT count(*) FROM t').pluck().get(), 0);
-    t.true(max <= 1, `${max} file locks were held at once`);
-  } finally {
-    for (const handle of handles) handle.close();
+  // (copies of one mailbox: a key is kept by the name of its file)
+  const seed = tempFile(t, 'seed.sqlite');
+  const db = new Database(seed);
+  await setupPragma(db, session('password'));
+  db.exec('CREATE TABLE t (x TEXT)');
+  db.pragma('wal_checkpoint(TRUNCATE)');
+  db.close();
+  const files = [];
+  for (let i = 0; i < setupPragma.DERIVED_KEYS_MAX + 10; i++) {
+    const file = path.join(path.dirname(seed), `mailbox-${i}.sqlite`);
+    fs.copyFileSync(seed, file);
+    files.push(file);
   }
+
+  const max = await openAtOnce(t, files, () => session('password'));
+  t.true(max <= 1, `${max} file locks were held at once`);
 });
 
 test('setupPragma > an open does not wait for the write of another connection', async (t) => {

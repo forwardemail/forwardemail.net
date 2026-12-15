@@ -556,9 +556,9 @@ test.serial(
 test.serial(
   'the open lock of a process that no longer exists is taken over',
   async (t) => {
-    const os = require('node:os');
     const process = require('node:process');
     const { spawnSync } = require('node:child_process');
+    const { HOSTNAME } = require('#helpers/db-file-lock');
 
     const ctx = await createUserDomainAlias(t);
     const password = await generatePassword(t, ctx);
@@ -569,7 +569,7 @@ test.serial(
     const { client } = t.context.sqlite;
     const lockKey = `db_open_lock:${ctx.aliasId}`;
     const gone = spawnSync(process.execPath, ['-e', '']).pid;
-    await client.set(lockKey, `${os.hostname()}:${gone}`, 'PX', ms('30s'));
+    await client.set(lockKey, `${HOSTNAME}:${gone}`, 'PX', ms('30s'));
 
     const started = Date.now();
     const { db } = await openMailbox(t, ctx, password);

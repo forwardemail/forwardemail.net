@@ -50,7 +50,11 @@ const safeVacuum = require('#helpers/safe-vacuum');
 const sendApn = require('#helpers/send-apn');
 const sendNotification = require('#helpers/send-notification');
 const setupPragma = require('#helpers/setup-pragma');
-const { isProcessGone, withDbFileLock } = require('#helpers/db-file-lock');
+const {
+  HOSTNAME: LOCK_HOSTNAME,
+  isProcessGone,
+  withDbFileLock
+} = require('#helpers/db-file-lock');
 const { leftoverCompanionFiles } = require('#helpers/sqlite-file-utils');
 const workerConfig = require('#helpers/sqlite-worker-config');
 const updateStorageUsed = require('#helpers/update-storage-used');
@@ -67,7 +71,9 @@ const HOSTNAME = os.hostname();
 
 // Unique lock owner identifier for Redis distributed locks (hostname + PID)
 // so that different PM2 workers on the same host don't collide.
-const LOCK_OWNER = `${HOSTNAME}:${process.pid}`;
+// (the hostname names the pid namespace too, see helpers/db-file-lock.js:
+//  containers that share a hostname have the same pids)
+const LOCK_OWNER = `${LOCK_HOSTNAME}:${process.pid}`;
 
 // how long, and how often, an open retries while another worker holds the
 // open lock (see `getDatabaseWhenOpened`)

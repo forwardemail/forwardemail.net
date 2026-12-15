@@ -87,7 +87,25 @@ const LEASE_MS = {
 const DEFAULT_TIMEOUT_MS = ms('2m');
 // how much lease must remain for a holder to still trust its ownership
 const SAFETY_MARGIN_MS = ms('2s');
-const HOSTNAME = os.hostname();
+
+//
+// Where a holder runs, which decides whether its pid can be looked up here
+// (see `isProcessGone`): a pid means something within one pid namespace
+// only.  Containers that share a hostname and the mailboxes (the self-hosted
+// `sqlite`, `sqlite_worker` and `sqlite_bree` containers do) each have pids
+// of their own, where the pid of a live holder in another container does not
+// exist, or is another process.  So the namespace is part of the host a lock
+// names (`pid:[4026531836]` on Linux, nothing where there is none).
+//
+function getPidNamespace() {
+  try {
+    return fs.readlinkSync('/proc/self/ns/pid');
+  } catch {
+    return '';
+  }
+}
+
+const HOSTNAME = `${os.hostname()} ${getPidNamespace()}`.trim();
 
 function getDbFileLockPath(dbFilePath) {
   return `${dbFilePath}.lock`;
@@ -128,9 +146,9 @@ function getLeaseMs(purpose, leaseMs) {
 
 //
 // Whether the process that holds a lock is gone for certain: it ran on this
-// host and its pid no longer exists.  Anything less certain (another host,
-// no pid, a pid we may not signal, a pid in use again) leaves the lock to
-// its lease.
+// host, in this pid namespace (`HOSTNAME` names both), and its pid no longer
+// exists.  Anything less certain (another host or container, no pid, a pid
+// we may not signal, a pid in use again) leaves the lock to its lease.
 //
 function isProcessGone(hostname, pid) {
   if (hostname !== HOSTNAME) return false;
@@ -466,6 +484,7 @@ async function withDbFileLock(dbFilePath, options, fn) {
 
 module.exports = {
   DEFAULT_TIMEOUT_MS,
+  HOSTNAME,
   LEASE_MS,
   acquireDbFileLock,
   getDbFileLockPath,

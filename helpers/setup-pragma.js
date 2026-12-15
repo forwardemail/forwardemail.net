@@ -80,19 +80,31 @@ const FAILED_KEY_TTL = ms('1h');
 const DERIVED_KEYS_MAX = 1000;
 const CACHE_KEY_SECRET = crypto.randomBytes(32);
 const derivedKeys = new BoundedMap(DERIVED_KEYS_MAX);
+//
+// The derivations still running.  They are not dropped to make room, as the
+// kept keys are: an open waits for each, and one that gave its file lock up
+// meanwhile (see `throwPending`) takes the key from here when it opens
+// again.  A key dropped before that was derived again, up to three times per
+// open and the last time with the lock held, which is what every open did
+// in a process with more than DERIVED_KEYS_MAX mailboxes to open at once.
+//
+const pendingKeys = new Map();
 const derivations = new PQueue({ concurrency: 2 });
 
 // keep a derivation (or `false`, a key the file does not take) until
 // DERIVED_KEY_TTL after it settles (one that fails is not kept)
 function keepDerivedKey(cacheKey, derivation) {
-  const entry = { derivation, expires: Number.POSITIVE_INFINITY };
-  derivedKeys.set(cacheKey, entry);
+  const entry = { derivation };
+  pendingKeys.set(cacheKey, entry);
   derivation.then(
     (key) => {
+      if (pendingKeys.get(cacheKey) !== entry) return;
+      pendingKeys.delete(cacheKey);
       entry.expires = Date.now() + (key ? DERIVED_KEY_TTL : FAILED_KEY_TTL);
+      derivedKeys.set(cacheKey, entry);
     },
     () => {
-      if (derivedKeys.get(cacheKey) === entry) derivedKeys.delete(cacheKey);
+      if (pendingKeys.get(cacheKey) === entry) pendingKeys.delete(cacheKey);
     }
   );
 }
@@ -175,7 +187,9 @@ async function getDerivedKey(db, password, wait = true) {
     .update(salt)
     .update(password)
     .digest('hex');
-  let derivation = derivedKeys.get(cacheKey)?.derivation;
+  // (what is still being derived first: it is the later of the two)
+  let derivation = (pendingKeys.get(cacheKey) || derivedKeys.get(cacheKey))
+    ?.derivation;
   if (!derivation) {
     derivation = derivations.add(() =>
       pbkdf2(password, salt, iterations, 32, 'sha256')
@@ -183,9 +197,7 @@ async function getDerivedKey(db, password, wait = true) {
     keepDerivedKey(cacheKey, derivation);
   }
 
-  // (a derivation not settled yet is kept without an expiry)
-  if (!wait && derivedKeys.get(cacheKey)?.expires === Number.POSITIVE_INFINITY)
-    throwPending(derivation);
+  if (!wait && pendingKeys.has(cacheKey)) throwPending(derivation);
 
   try {
     const key = await derivation;
@@ -451,3 +463,4 @@ async function setupPragma(
 }
 
 module.exports = setupPragma;
+module.exports.DERIVED_KEYS_MAX = DERIVED_KEYS_MAX;

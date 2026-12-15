@@ -13,6 +13,7 @@ const test = require('ava');
 const openDatabaseHandle = require('#helpers/open-database-handle');
 const { encrypt } = require('#helpers/encrypt-decrypt');
 const {
+  HOSTNAME,
   acquireDbFileLock,
   getDbFileLockPath,
   withDbFileLock
@@ -377,7 +378,7 @@ test('a lock whose holder no longer exists is broken at once, any other is left 
   // gone, with an hour of lease left
   const started = Date.now();
   const lock = await acquireDbFileLock(
-    lockOf({ pid: gone, hostname: os.hostname(), expires_at: hour }),
+    lockOf({ pid: gone, hostname: HOSTNAME, expires_at: hour }),
     { timeoutMs: 2000 }
   );
   t.true(lock.brokeStale);
@@ -385,13 +386,26 @@ test('a lock whose holder no longer exists is broken at once, any other is left 
   t.true(Date.now() - started < 1000);
   lock.release();
 
-  // alive, on another host, or without a pid: waited for
+  //
+  // The same hostname in another pid namespace: a container beside this one
+  // (the self-hosted `sqlite` and `sqlite_worker` containers share theirs).
+  // Its pids are its own, so a pid that does not exist here says nothing
+  // about a holder there: the lock of a live one would be broken at once,
+  // under it, whenever its pid is not also this process' own.
+  //
+  const otherContainer = fs.existsSync('/proc/self/ns/pid')
+    ? [{ pid: gone, hostname: os.hostname(), expires_at: hour }]
+    : [];
+
+  // alive, on another host, in another container, or without a pid: waited
+  // for
   for (const owner of [
-    { pid: process.ppid, hostname: os.hostname(), expires_at: hour },
-    { pid: process.pid, hostname: os.hostname(), expires_at: hour },
+    { pid: process.ppid, hostname: HOSTNAME, expires_at: hour },
+    { pid: process.pid, hostname: HOSTNAME, expires_at: hour },
     { pid: gone, hostname: 'another-host.example.net', expires_at: hour },
-    { hostname: os.hostname(), expires_at: hour },
-    { pid: String(gone), hostname: os.hostname(), expires_at: hour }
+    ...otherContainer,
+    { hostname: HOSTNAME, expires_at: hour },
+    { pid: String(gone), hostname: HOSTNAME, expires_at: hour }
   ]) {
     const err = await t.throwsAsync(
       acquireDbFileLock(lockOf(owner), { timeoutMs: 200 }),
