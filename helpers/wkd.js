@@ -15,6 +15,7 @@ const WKDClient = require('@openpgp/wkd-client');
 const isHTML = require('is-html');
 const ms = require('ms');
 const undici = require('undici');
+const { readKeys } = require('openpgp');
 
 const createValidatingLookup = require('./create-validating-lookup');
 const { isPrivateHostResolved } = require('./is-private-host');
@@ -63,6 +64,45 @@ async function assertSafeTarget(url, resolver) {
   // requests to private/internal hosts.
   if (await WKD.isPrivateTarget(parsedUrl.hostname, resolver))
     throw Boom.badRequest(i18n.translateError('INVALID_LOCALHOST_URL', 'en'));
+}
+
+//
+// A WKD server may answer with more than one key: a revoked key next to the
+// one that replaced it, or (kernel.org) the key together with the keys of
+// everyone who certified it, over 250 of them.  `readKey` reads the first
+// key of what it is given, which is then another person's, and mail
+// encrypted to it cannot be read by the one it is for.  The key to use is
+// the one with a user ID for the address that was asked for, one that can
+// encrypt before one that cannot (revoked, expired or sign-only).
+//
+// (an answer of one key, or with no key for the address, is returned as it
+// is and used as before)
+//
+async function pickKey(binaryKeys, email) {
+  const keys = await readKeys({ binaryKeys });
+  if (keys.length <= 1) return binaryKeys;
+
+  // (the address as a whole word of the user ID, however it is written:
+  // `Name <address>`, `address (comment)`)
+  const address = email.toLowerCase();
+  const named = keys.filter((key) =>
+    key.getUserIDs().some((userID) =>
+      userID
+        .toLowerCase()
+        .split(/[\s<>(),;:"]+/)
+        .includes(address)
+    )
+  );
+  if (named.length === 0) return binaryKeys;
+
+  for (const key of named) {
+    try {
+      await key.getEncryptionKey();
+      return key.write();
+    } catch {}
+  }
+
+  return named[0].write();
 }
 
 //
@@ -314,8 +354,17 @@ function WKD(resolver, client) {
       // all of what it is given, in time that grows with the square of the
       // length for a body of unclosed tags, minutes for one of 1 MB, and
       // the process answers nothing else meanwhile)
-      const str = new TextDecoder().decode(cache.subarray(0, 1000));
+      //
+      // (a binary key is not text and is not tested: it starts with a packet
+      // header, a byte of 0x80 or above, and 1 valid key in 60 has `<u` or
+      // the like among its bytes before the `>` of its user ID, which
+      // is-html takes for a tag)
+      const str =
+        cache[0] < 0x80 && new TextDecoder().decode(cache.subarray(0, 1000));
       if (str && isHTML(str)) throw new Error('Invalid WKD lookup HTML result');
+
+      // (only the key of this address is kept, and cached)
+      cache = await pickKey(cache, options.email);
 
       client
         .set(key, encoder.pack(cache), 'PX', ms('1h'))
@@ -332,5 +381,6 @@ function WKD(resolver, client) {
 }
 
 WKD.isPrivateTarget = isPrivateTarget;
+WKD.pickKey = pickKey;
 
 module.exports = WKD;

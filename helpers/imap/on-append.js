@@ -17,7 +17,6 @@ const { Buffer } = require('node:buffer');
 
 const bytes = require('@forwardemail/bytes');
 const dayjs = require('dayjs-with-plugins');
-const isHTML = require('is-html');
 const mongoose = require('mongoose');
 // const splitLines = require('split-lines');
 const {
@@ -307,14 +306,7 @@ async function onAppend(path, flags, date, raw, session, fn) {
             email: session.user.username
           });
 
-          // TODO: this is a temporary fix until the PR noted in `helpers/wkd.js` is merged
-          // <https://github.com/sindresorhus/is-html/blob/bc57478683406b11aac25c4a7df78b66c42cc27c/index.js#L1-L11>
-          // (only its start, as in `helpers/wkd.js`: is-html took minutes on
-          //  a key of 1 MB of unclosed tags)
-          const str = new TextDecoder().decode(binaryKey.subarray(0, 1000));
-          if (str && isHTML(str))
-            throw new Error('Invalid WKD lookup HTML result');
-
+          // (a page of HTML in place of a key is refused in `helpers/wkd.js`)
           publicKey = await readKey({
             binaryKey
           });
