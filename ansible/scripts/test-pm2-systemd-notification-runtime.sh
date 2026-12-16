@@ -33,6 +33,8 @@ sed -i \
   -e "s|/home/deploy/n/bin/pm2|$MOCK_BIN/pm2|g" \
   -e 's|source /home/deploy/.bashrc && ||g' \
   -e "s|/home/deploy/.pm2/dump.pm2|$MOCK_ROOT/dump.pm2|g" \
+  -e "s|/sys/fs/cgroup/system.slice/pm2-deploy.service|$MOCK_ROOT/cgroup|g" \
+  -e "s|/usr/local/bin/mail-probe.sh|$MOCK_BIN/mail-probe.sh|g" \
   "$HEALTH_SCRIPT"
 chmod 0755 "$HEALTH_SCRIPT"
 bash -n "$HEALTH_SCRIPT"
@@ -137,6 +139,66 @@ run_health \
   '[{"name":"api","pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
   '[{"name":"api"}]'
 
+# pm2 lists every process as online under a CPU or memory limit (a limit of 75%
+# of one core stopped a 24-core server so): the health check fails with an
+# exit status of its own, which the SMS shows.
+HEALTHY_JSON='[{"name":"api","pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]'
+write_cgroup() {
+  install -d "$MOCK_ROOT/cgroup"
+  printf '%s\n' "$1" > "$MOCK_ROOT/cgroup/cpu.max"
+  printf '%s\n' "$2" > "$MOCK_ROOT/cgroup/memory.high"
+  printf '%s\n' "$3" > "$MOCK_ROOT/cgroup/memory.max"
+  printf 'usage_usec 1\nnr_periods 15444\nnr_throttled 15438\n' \
+    > "$MOCK_ROOT/cgroup/cpu.stat"
+}
+write_cgroup 'max 100000' max max
+run_health \
+  no-limit 0 \
+  'All PM2 processes healthy' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+write_cgroup '75000 100000' max max
+run_health \
+  cpu-limit 3 \
+  'PM2 RUNS UNDER A RESOURCE LIMIT: cpu.max=75000/100000 (throttled 15438 times)' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+write_cgroup 'max 100000' 93873532928 113989287936
+run_health \
+  memory-limit 3 \
+  'PM2 RUNS UNDER A RESOURCE LIMIT: memory.high=93873532928 memory.max=113989287936' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+# (a stopped process keeps its exit status, and the limit is reported with it)
+write_cgroup '75000 100000' max max
+run_health \
+  stopped-and-limit 1 \
+  'PM2 RUNS UNDER A RESOURCE LIMIT' \
+  '[{"name":"smtp","pm2_env":{"status":"stopped","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"smtp"}]'
+write_cgroup 'max 100000' max max
+
+# The mail probe, where Ansible installed it: its failure fails the health
+# check, with its output and an exit status of its own.
+printf '%s\n' '#!/usr/bin/env bash' \
+  'echo "MAIL PROBE: IMAP sign-in or INBOX failed for the probe mailbox"' \
+  'exit 1' > "$MOCK_BIN/mail-probe.sh"
+chmod 0755 "$MOCK_BIN/mail-probe.sh"
+run_health \
+  mail-probe-failed 4 \
+  'MAIL PROBE: IMAP sign-in or INBOX failed' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+printf '%s\n' '#!/usr/bin/env bash' \
+  'echo "mail probe: signed in over IMAP and opened the INBOX"' \
+  > "$MOCK_BIN/mail-probe.sh"
+run_health \
+  mail-probe-passed 0 \
+  'All PM2 processes healthy' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+rm -f "$MOCK_BIN/mail-probe.sh"
+
 # Prove the systemd negated path condition independently without touching the
 # production maintenance path.
 condition_marker="$TEST_ROOT/maintenance"
@@ -148,4 +210,4 @@ if systemd-analyze condition "ConditionPathExists=!$condition_marker" >/dev/null
 fi
 
 printf '%s\n' \
-  'PASS: PM2 missing, empty, errored, stopped, and drifted states fail into centralized notification; healthy and maintenance states do not alert'
+  'PASS: PM2 missing, empty, errored, stopped, drifted, resource-limited and mail-probe-failed states fail into centralized notification; healthy and maintenance states do not alert'

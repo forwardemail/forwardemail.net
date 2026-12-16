@@ -515,6 +515,95 @@
         state: present
         update_cache: no
 
+    #
+    # The mail probe (files/mail-probe.sh): a mailbox of ours signs in over
+    # IMAP, sends itself a message over SMTP and finds it in its INBOX. It runs
+    # on the IMAP servers, as part of the PM2 health check, when
+    # MAIL_PROBE_ADDRESS and MAIL_PROBE_PASSWORD are set (an alias used for
+    # nothing else, with a generated password, on a domain that can send).
+    # The round trip must pass here before the probe is left to raise alerts:
+    # a probe that cannot work would text and open an incident every 10
+    # minutes.
+    #
+    - name: Decide whether this server runs the mail probe
+      set_fact:
+        mail_probe_enabled: >-
+          {{
+            inventory_hostname in (groups['imap'] | default([])) and
+            lookup('env', 'MAIL_PROBE_ADDRESS') | length > 0 and
+            lookup('env', 'MAIL_PROBE_PASSWORD') | length > 0
+          }}
+
+    - name: Install the mail probe
+      copy:
+        src: "{{ playbook_dir }}/files/mail-probe.sh"
+        dest: /usr/local/bin/mail-probe.sh
+        owner: root
+        group: root
+        mode: '0755'
+      when: mail_probe_enabled | bool
+
+    - name: Create the alert configuration directory for the mail probe
+      file:
+        path: /etc/forwardemail-alerts
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+      when: mail_probe_enabled | bool
+
+    # (read by root only; the probe gives the password to curl in a file)
+    - name: Configure the mail probe
+      copy:
+        dest: /etc/forwardemail-alerts/mail-probe.conf
+        content: |
+          # Managed by Ansible.
+          MAIL_PROBE_ADDRESS={{ lookup('env', 'MAIL_PROBE_ADDRESS') | quote }}
+          MAIL_PROBE_PASSWORD={{ lookup('env', 'MAIL_PROBE_PASSWORD') | quote }}
+          MAIL_PROBE_IMAP_HOST={{ lookup('env', 'MAIL_PROBE_IMAP_HOST') | default(lookup('env', 'IMAP_HOST'), true) | quote }}
+          MAIL_PROBE_SMTP_HOST={{ lookup('env', 'MAIL_PROBE_SMTP_HOST') | default(lookup('env', 'SMTP_HOST'), true) | quote }}
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+      when: mail_probe_enabled | bool
+
+    - name: Prove that the mail probe works before it raises alerts
+      block:
+        - name: Run the mail probe's round trip
+          command: /usr/local/bin/mail-probe.sh verify
+          register: mail_probe_verify
+          changed_when: false
+      rescue:
+        - name: Remove a mail probe that does not work
+          file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /usr/local/bin/mail-probe.sh
+            - /etc/forwardemail-alerts/mail-probe.conf
+
+        # (reported, and the rest of the play still runs on this server)
+        - name: Report why the mail probe was not enabled
+          ignore_errors: true
+          fail:
+            msg: >-
+              The mail probe was not enabled on this server: its round trip
+              failed ({{ mail_probe_verify.stdout | default('no output') }}).
+              Check MAIL_PROBE_ADDRESS and MAIL_PROBE_PASSWORD, and that mail
+              is working, then run this playbook again.
+      when: mail_probe_enabled | bool
+
+    - name: Remove the mail probe where it is not configured
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/local/bin/mail-probe.sh
+        - /etc/forwardemail-alerts/mail-probe.conf
+        - /var/lib/forwardemail-alerts/mail-probe.state
+      when: not (mail_probe_enabled | bool)
+
     - name: Create PM2 health check script
       copy:
         dest: /usr/local/bin/pm2-health-check.sh
@@ -595,8 +684,53 @@
             fi
           fi
 
+          #
+          # pm2 lists every process as online while they cannot do their work.
+          # Two checks of that, each with an exit status of its own, which the
+          # SMS shows as ExitStatus:
+          #
+          # 3 = a CPU or memory limit on pm2. A limit of 75% of one core for
+          #     all of pm2, applied again by a reboot, stopped a 24-core SQLite
+          #     server for hours with every process online and the server idle.
+          # 4 = the mail probe, on the servers Ansible configured it on: a real
+          #     mailbox cannot sign in over IMAP, or the message it sends itself
+          #     over SMTP does not arrive (see mail-probe.sh).
+          #
+          EXIT_STATUS=1
+          PM2_CGROUP=/sys/fs/cgroup/system.slice/pm2-deploy.service
+          LIMITS=""
+          if [ -r "$PM2_CGROUP/cpu.max" ]; then
+            CPU_MAX=$(cut -d' ' -f1 "$PM2_CGROUP/cpu.max")
+            if [ "$CPU_MAX" != "max" ]; then
+              LIMITS="${LIMITS} cpu.max=$(tr ' ' '/' < "$PM2_CGROUP/cpu.max")"
+            fi
+          fi
+          for LIMIT in memory.high memory.max; do
+            if [ -r "$PM2_CGROUP/$LIMIT" ] && [ "$(cat "$PM2_CGROUP/$LIMIT")" != "max" ]; then
+              LIMITS="${LIMITS} $LIMIT=$(cat "$PM2_CGROUP/$LIMIT")"
+            fi
+          done
+          if [ -n "$LIMITS" ]; then
+            [ "$ALERT_NEEDED" -eq 0 ] && EXIT_STATUS=3
+            ALERT_NEEDED=1
+            THROTTLED=$(awk '$1 == "nr_throttled" { print $2 }' "$PM2_CGROUP/cpu.stat" 2>/dev/null)
+            ALERT_MESSAGE="${ALERT_MESSAGE}\n⚠️  PM2 RUNS UNDER A RESOURCE LIMIT:${LIMITS} (throttled ${THROTTLED:-0} times)\n"
+            ALERT_MESSAGE="${ALERT_MESSAGE}Lift it: systemctl set-property pm2-deploy.service CPUQuota= CPUWeight=100 MemoryHigh=infinity MemoryMax=infinity\n"
+            echo "[$(date -Iseconds)] ERROR: pm2 runs under a resource limit:${LIMITS}"
+          fi
+
+          if [ -x /usr/local/bin/mail-probe.sh ]; then
+            if ! MAIL_PROBE_OUTPUT=$(/usr/local/bin/mail-probe.sh check 2>&1); then
+              [ "$ALERT_NEEDED" -eq 0 ] && EXIT_STATUS=4
+              ALERT_NEEDED=1
+              ALERT_MESSAGE="${ALERT_MESSAGE}\n⚠️  MAIL PROBE FAILED\n${MAIL_PROBE_OUTPUT}\n"
+            fi
+            printf '%s\n' "$MAIL_PROBE_OUTPUT"
+          fi
+
           # Fail this invocation when PM2 is missing, has no managed processes,
-          # reports errored or stopped processes, or drifts from its saved state.
+          # reports errored or stopped processes, drifts from its saved state,
+          # runs under a resource limit, or the mail probe fails.
           # systemd then supplies immutable failure context and exact invocation
           # logs to the centralized handler, which sends one rate-limited email
           # plus SMS only on an explicitly authorized PM2 host.
@@ -608,6 +742,9 @@
               'source /home/deploy/.bashrc && /home/deploy/n/bin/pm2 list' 2>&1 || \
               echo 'Unable to get PM2 status')
             printf '%s\n' "$PM2_STATUS"
+            if [ "$EXIT_STATUS" -ne 1 ]; then
+              exit "$EXIT_STATUS"
+            fi
             exit 1
           else
             echo "[$(date -Iseconds)] ✓ All PM2 processes healthy"
