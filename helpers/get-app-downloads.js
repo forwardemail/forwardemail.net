@@ -205,6 +205,24 @@ const MATRIX = [
     format: 'cli',
     arch: 'windowsArm64',
     match: /^forwardemail-win-arm64\.exe\.gz$/i
+  },
+  // ---- browser extension ----
+  // The webmail's companion extension, one archive per browser family. With
+  // it and the desktop app, webmail in a browser signs in to any mail
+  // provider. The arch keys name the browser, since they share one card.
+  {
+    group: 'extension',
+    platform: 'extension',
+    format: 'zip',
+    arch: 'chromium',
+    match: /^forward-email-extension-.+-chrome\.zip$/i
+  },
+  {
+    group: 'extension',
+    platform: 'extension',
+    format: 'zip',
+    arch: 'firefox',
+    match: /^forward-email-extension-.+-firefox\.zip$/i
   }
 ];
 
@@ -212,7 +230,8 @@ const MATRIX = [
 const GROUPS = [
   { key: 'desktop', platforms: ['macos', 'windows', 'linux'] },
   { key: 'mobile', platforms: ['android', 'ios'] },
-  { key: 'terminal', platforms: ['terminal'] }
+  { key: 'terminal', platforms: ['terminal'] },
+  { key: 'extension', platforms: ['extension'] }
 ];
 
 const CHANNEL_STATES = new Set(['live', 'soon', 'na']);

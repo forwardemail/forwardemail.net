@@ -94,6 +94,8 @@ overrides:
   '@types/minimatch>minimatch': 10.2.5
   '@typescript-eslint/eslint-plugin>eslint': 8.39.0
   node-libcurl>nan: 2.30.0
+  '@ladjs/web>@koa/router': 15.7.2
+  '@ladjs/api>@koa/router': 15.7.2
 
 patchedDependencies:
   '@ladjs/koa-better-static@3.0.1':
@@ -189,8 +191,8 @@ importers:
         specifier: 3.0.2
         version: 3.0.2(multer@2.5.0)
       '@koa/router':
-        specifier: 13.1.1
-        version: 13.1.1
+        specifier: 15.7.2
+        version: 15.7.2(koa@3.2.1)
       '@ladjs/api':
         specifier: 14.2.2
         version: 14.2.2(axe@13.0.0)(cabin@14.0.0(axe@13.0.0))
@@ -2978,10 +2980,11 @@ packages:
     peerDependencies:
       multer: 2.5.0
 
-  '@koa/router@13.1.1':
-    resolution: {integrity: sha512-JQEuMANYRVHs7lm7KY9PCIjkgJk73h4m4J+g2mkw2Vo1ugPZ17UJVqEH8F+HeAdjKz5do1OaLe7ArDz+z308gw==}
+  '@koa/router@15.7.2':
+    resolution: {integrity: sha512-YN+6mf/K1IWf9x9xCLU1WDSisg76l0SWiRK9GFUuwTbPlgQv5ZyGAwCsPJmqB4ktekFgF1jmGwKObeplUpHs3Q==}
     engines: {node: '>= 18'}
-    deprecated: Please upgrade to v15 or higher. All reported bugs in this version are fixed in newer releases, dependencies have been updated, and security has been improved.
+    peerDependencies:
+      koa: 3.2.1
 
   '@ladjs/api@14.2.2':
     resolution: {integrity: sha512-AowD45ZsRbW+pc2zBMv7svlzwOdMyOIrIeWbM0WJoP1RJydFT7JdD8akDa+M5tmroLoGc0wjz/tWNjnN3Q2B/A==}
@@ -20053,19 +20056,20 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@koa/router@13.1.1':
+  '@koa/router@15.7.2(koa@3.2.1)':
     dependencies:
       debug: 4.4.3(supports-color@5.5.0)
       http-errors: 2.0.1
+      koa: 3.2.1
       koa-compose: 4.1.0
-      path-to-regexp: 6.3.0
+      path-to-regexp: 8.4.2
     transitivePeerDependencies:
       - supports-color
 
   '@ladjs/api@14.2.2(axe@13.0.0)(cabin@14.0.0(axe@13.0.0))':
     dependencies:
       '@koa/etag': 5.0.2(koa@3.2.1)
-      '@koa/router': 13.1.1
+      '@koa/router': 15.7.2(koa@3.2.1)
       '@ladjs/i18n': 10.0.0
       '@ladjs/koa-simple-ratelimit': 4.1.1
       '@ladjs/passport': 5.1.5
@@ -20368,7 +20372,7 @@ snapshots:
   '@ladjs/web@21.1.4(@babel/core@7.29.7)(axe@13.0.0)(cabin@14.0.0(axe@13.0.0))(handlebars@4.7.10)(mustache@4.2.0)(pug@3.0.4)(underscore@1.13.8)':
     dependencies:
       '@koa/etag': 5.0.2(koa@3.2.1)
-      '@koa/router': 13.1.1
+      '@koa/router': 15.7.2(koa@3.2.1)
       '@ladjs/i18n': 10.0.0
       '@ladjs/koa-better-static': 3.0.1(patch_hash=vjo4bkgkgogqrw43zw3lbyqhyi)
       '@ladjs/koa-cache-responses': 1.0.0

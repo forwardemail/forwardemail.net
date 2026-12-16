@@ -221,6 +221,55 @@ test('renders the terminal client once a release carries its executables', (t) =
   );
 });
 
+test('renders the browser extension once a release carries its archives', (t) => {
+  // The snapshot predates the extension: no card for it.
+  t.false(
+    getAppDownloads(null).groups.some((group) => group.key === 'extension')
+  );
+
+  const version = fallbackRelease.tagName.replace(/^v/, '');
+  const files = [
+    `forward-email-extension-${version}-firefox.zip`,
+    `forward-email-extension-${version}-chrome.zip`
+  ];
+  const downloads = getAppDownloads({
+    ...releaseWithTerminal,
+    assets: [
+      ...releaseWithTerminal.assets,
+      ...files.map((name) => ({
+        name,
+        size: 300 * 1024,
+        digest: `sha256:${'b'.repeat(64)}`,
+        browserDownloadUrl: `${channelConfig.REPO_URL}/releases/download/${fallbackRelease.tagName}/${name}`
+      }))
+    ]
+  });
+
+  // last on the page, after everything that was there before
+  t.deepEqual(
+    downloads.groups.map((group) => group.key),
+    ['desktop', 'mobile', 'terminal', 'extension']
+  );
+  const [platform] = downloads.groups.find(
+    (group) => group.key === 'extension'
+  ).platforms;
+  t.is(platform.key, 'extension');
+  t.deepEqual(
+    platform.options.map((option) => [option.arch, option.fileName]),
+    [
+      ['chromium', files[1]],
+      ['firefox', files[0]]
+    ]
+  );
+  for (const option of platform.options) {
+    t.is(option.format, 'zip');
+    t.true(option.isDirect);
+    t.regex(option.url, /\/releases\/download\//);
+    t.is(option.sha256, 'b'.repeat(64));
+    t.is(option.size, '300 KB');
+  }
+});
+
 // A release is published once its desktop builds pass, so a failed mobile or
 // terminal build leaves the latest release without those files. The page
 // used to drop those downloads until the next good release.

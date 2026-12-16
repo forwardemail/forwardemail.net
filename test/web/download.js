@@ -598,3 +598,84 @@ test.serial(
     }
   }
 );
+
+// The webmail's sign-in page sends a visitor without the extension to
+// /download#fe-download-extension-group
+const extensionFiles = ['chrome', 'firefox'].map(
+  (kind) =>
+    `forward-email-extension-${fallbackRelease.tagName.replace(
+      /^v/,
+      ''
+    )}-${kind}.zip`
+);
+const releaseWithExtension = {
+  ...releaseWithTerminal,
+  assets: [
+    ...releaseWithTerminal.assets,
+    ...extensionFiles.map((name) => ({
+      name,
+      size: 300 * 1024,
+      digest: `sha256:${'b'.repeat(64)}`,
+      browserDownloadUrl: `${channelConfig.REPO_URL}/releases/download/${fallbackRelease.tagName}/${name}`
+    }))
+  ]
+};
+
+test.serial(
+  'offers the browser extension once a release carries it',
+  async (t) => {
+    const without = new JSDOM(await getDownloadPage(t, releaseWithTerminal))
+      .window.document;
+    t.is(without.querySelector('#fe-download-extension-group'), null);
+    t.is(without.querySelector('#fe-download-extension'), null);
+
+    const { document } = new JSDOM(
+      await getDownloadPage(t, releaseWithExtension)
+    ).window;
+
+    // the anchor the webmail links to, at the top of the section
+    const anchor = document.querySelector('#fe-download-extension-group');
+    t.truthy(anchor);
+    t.is(
+      anchor.nextElementSibling
+        .querySelector('#fe-download-extension-group-title')
+        .textContent.trim(),
+      'Any mail provider, in the web app.'
+    );
+
+    // one row per browser family, each straight to its file
+    const card = document.querySelector('#fe-download-extension');
+    t.deepEqual(
+      [...card.querySelectorAll('.fe-download-row__link')].map((a) => [
+        a.querySelector('.fe-download-row__arch').textContent.trim(),
+        a.getAttribute('href')
+      ]),
+      [
+        [
+          'Chrome, Edge, Brave, Vivaldi',
+          `${channelConfig.REPO_URL}/releases/download/${fallbackRelease.tagName}/${extensionFiles[0]}`
+        ],
+        [
+          'Firefox',
+          `${channelConfig.REPO_URL}/releases/download/${fallbackRelease.tagName}/${extensionFiles[1]}`
+        ]
+      ]
+    );
+
+    // the card says how to load it and that it needs the desktop app
+    const notes = card.querySelector('.fe-download-card__notes').textContent;
+    t.regex(notes, /Install the desktop app first/);
+    t.regex(notes, /chrome:\/\/extensions/);
+    t.regex(notes, /about:debugging/);
+
+    // the main button and its device picker never offer the extension
+    const map = JSON.parse(
+      document.querySelector('#fe-download-primary').dataset.feDownloadMap
+    );
+    t.false(Object.keys(map).includes('extension'));
+    t.is(
+      document.querySelector('[data-fe-download-platform="extension"]'),
+      null
+    );
+  }
+);

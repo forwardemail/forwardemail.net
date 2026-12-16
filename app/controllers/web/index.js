@@ -171,8 +171,8 @@ async function recipientVerification(ctx) {
   // we only want them internally for logging purposes if we need to track down an issue
   //
   try {
-    // When using wildcard route /v/(.*), the captured value is in params[0]
-    const encryptedText = ctx.params.text || ctx.params[0];
+    // The wildcard route /v/{*text} captures the token, slashes included
+    const encryptedText = ctx.params.text;
     if (!isSANB(encryptedText))
       throw new Error(config.i18n.phrases.INVALID_EMAIL);
 

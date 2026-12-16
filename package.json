@@ -52,7 +52,7 @@
     "@hapi/boom": "10.0.1",
     "@ioredis/commands": "1.2.0",
     "@koa/multer": "3.0.2",
-    "@koa/router": "13.1.1",
+    "@koa/router": "15.7.2",
     "@ladjs/api": "14.2.2",
     "@ladjs/assets": "2.1.29",
     "@ladjs/consolidate": "1.0.4",
@@ -580,7 +580,9 @@
       "unified-engine>yaml": "2.9.0",
       "@types/minimatch>minimatch": "10.2.5",
       "@typescript-eslint/eslint-plugin>eslint": "8.39.0",
-      "node-libcurl>nan": "2.30.0"
+      "node-libcurl>nan": "2.30.0",
+      "@ladjs/web>@koa/router": "15.7.2",
+      "@ladjs/api>@koa/router": "15.7.2"
     },
     "patchedDependencies": {
       "mailauth@4.11.0": "patches/mailauth@4.11.0.patch",

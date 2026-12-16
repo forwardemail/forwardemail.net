@@ -350,7 +350,9 @@ localeRouter
 
   .get('/search', web.search)
   // svg dynamically generated og images
-  .get('(.*).(png|svg|jpeg)', web.generateOpenGraphImage)
+  // (any path that ends in one of these extensions, such as /en.png and
+  // /en/faq.png; a regular expression route takes no locale prefix)
+  .get(/^\/.*\.(png|svg|jpeg)$/i, web.generateOpenGraphImage)
   .get('/', loadTtiSummary, web.auth.homeOrDomains)
   .post(
     '/',
@@ -398,8 +400,8 @@ localeRouter
     web.denylist.remove
   )
   // recipient verification
-  // Use (.*) to capture everything including forward slashes in encrypted token
-  .get('/v/(.*)', web.recipientVerification)
+  // A wildcard captures everything including forward slashes in encrypted token
+  .get('/v/{*text}', web.recipientVerification)
   // one-click unsubscribe (RFC 8058)
   // supports both GET (user clicks link) and POST (mail client one-click)
   .get('/unsubscribe/:token', rateLimit(50, 'unsubscribe'), web.unsubscribe)
@@ -776,7 +778,7 @@ localeRouter
   .get(
     // previous link format (it carried the encrypted password in the URL);
     // no longer accepted, always answers "link expired or invalid"
-    '/ap/:domain_id/:alias_id/(.*)',
+    '/ap/:domain_id/:alias_id/{*password}',
     rateLimit(20, 'regenerate alias password'),
     web.regenerateAliasPassword
   )

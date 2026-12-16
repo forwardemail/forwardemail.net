@@ -29,9 +29,9 @@ mixin feDownloadHero
     // button could not be pointed at.
     const switchPlatforms = [];
     for (const group of downloads.groups) {
-      // The terminal client is not what the main button offers: it has its
-      // own section and the link beside the button.
-      if (group.key === "terminal") continue;
+      // The terminal client and the browser extension are not what the main
+      // button offers: each has its own section.
+      if (group.key === "terminal" || group.key === "extension") continue;
       for (const platform of group.platforms) {
         if (!platform.recommended) continue;
         switchPlatforms.push(platform.key);

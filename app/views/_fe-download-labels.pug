@@ -18,7 +18,10 @@
     linuxX64: t("Linux, 64-bit"),
     linuxArm64: t("Linux, ARM64"),
     windowsX64: t("Windows, 64-bit"),
-    windowsArm64: t("Windows, ARM64")
+    windowsArm64: t("Windows, ARM64"),
+    // The browser extension's two archives name the browsers they load in.
+    chromium: t("Chrome, Edge, Brave, Vivaldi"),
+    firefox: "Firefox"
   };
 
   //- File extensions and package-format names are product names, so they are
@@ -34,7 +37,8 @@
     apk: ".apk",
     fdroid: "F-Droid",
     ipa: ".ipa",
-    cli: ".gz"
+    cli: ".gz",
+    zip: ".zip"
   };
 
   //- The second line on each row, explaining what the format is for. Without
@@ -51,7 +55,8 @@
     apk: t("Installs straight from your browser"),
     fdroid: t("Reproducible, for the F-Droid client"),
     ipa: t("For sideloading with AltStore or Xcode"),
-    cli: t("Standalone executable, gzipped")
+    cli: t("Standalone executable, gzipped"),
+    zip: t("Unzip it, then load the folder in your browser")
   };
 
   //- On desktop the arch is what tells two builds apart, so it is the row
@@ -96,6 +101,11 @@
       name: t("Terminal"),
       icon: "fa fa-terminal",
       requires: t("macOS, Linux or Windows")
+    },
+    extension: {
+      name: t("Browser extension"),
+      icon: "fa fa-puzzle-piece",
+      requires: t("The desktop app, on macOS, Windows or Linux")
     }
   };
 

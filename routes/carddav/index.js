@@ -130,7 +130,7 @@ router.get('/', (ctx) => {
 });
 
 // OPTIONS route for CORS and DAV discovery
-router.options('(.*)', (ctx) => {
+router.options('/{*path}', (ctx) => {
   ctx.set('DAV', '1, 3, addressbook');
   //
   // POST is required for the Apple Push Notification subscription endpoint
@@ -149,7 +149,7 @@ router.options('(.*)', (ctx) => {
   ctx.status = 200;
 });
 
-router.all('(.*)', async (ctx, next) => {
+router.all('/{*path}', async (ctx, next) => {
   // if request is authenticated then redirect to principal
   const creds = basicAuth(ctx);
   if (creds) {
@@ -219,7 +219,7 @@ const davRouter = new Router({
   prefix: '/dav'
 });
 
-davRouter.all('/:user/addressbooks/:addressbook/:contact(.+)', async (ctx) => {
+davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
   if (!['PROPFIND', 'GET', 'PUT', 'DELETE'].includes(ctx.method))
     throw Boom.methodNotAllowed();
 
@@ -1952,5 +1952,5 @@ davRouter.post('/apns', apnsHandler);
 davRouter.get('/apns', apnsHandler);
 
 router.use(davRouter.routes());
-router.all('(.*)', propFindPrincipal);
+router.all('/{*path}', propFindPrincipal);
 module.exports = router;
