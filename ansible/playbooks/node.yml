@@ -445,9 +445,65 @@
         mode: '0644'
       when: numa_enabled | default(false)
 
+    #
+    # The CPU and memory limits and the priorities once set here and in the
+    # Bree playbook were rolled back, but stay on a server that got them: as
+    # files, and as properties set with `systemctl set-property`, which are
+    # kept under system.control and come back at every boot (a limit of 75%
+    # of one core for all of pm2 stopped a 24-core SQLite server so).  They
+    # are lifted at once, without a restart of pm2, and removed.
+    #
+    - name: Read the resource limits of pm2
+      command: systemctl show pm2-deploy.service -p CPUQuotaPerSecUSec -p CPUWeight -p MemoryHigh -p MemoryMax
+      register: pm2_limits
+      changed_when: false
+
+    - name: Lift the resource limits of pm2
+      command: systemctl set-property pm2-deploy.service CPUQuota= CPUWeight=100 MemoryHigh=infinity MemoryMax=infinity
+      when: >-
+        'CPUQuotaPerSecUSec=infinity' not in pm2_limits.stdout or
+        'MemoryHigh=infinity' not in pm2_limits.stdout or
+        'MemoryMax=infinity' not in pm2_limits.stdout or
+        'CPUWeight=20' in pm2_limits.stdout
+
+    - name: Remove the resource limits and priorities left on the server
+      file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/pm2-deploy.service.d/resource-limits.conf
+        - /etc/systemd/system/pm2-deploy.service.d/oom.conf
+        - /etc/systemd/system/ssh.service.d/priority.conf
+        - /etc/systemd/system.control/pm2-deploy.service.d
+        - /run/systemd/system.control/pm2-deploy.service.d
+
+    - name: Find the admin users' priority overrides
+      find:
+        paths: /etc/systemd/system
+        patterns: 'user-*.slice.d'
+        file_type: directory
+      register: user_slice_overrides
+
+    - name: Remove the admin users' priority overrides
+      file:
+        path: "{{ item.path }}/priority.conf"
+        state: absent
+      loop: "{{ user_slice_overrides.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+
     - name: Reload systemd daemon for pm2-deploy override
       systemd:
         daemon_reload: yes
+
+    - name: Check that pm2 runs without a CPU or memory limit
+      command: systemctl show pm2-deploy.service -p CPUQuotaPerSecUSec -p MemoryHigh -p MemoryMax
+      register: pm2_limits_after
+      changed_when: false
+      failed_when: >-
+        'CPUQuotaPerSecUSec=infinity' not in pm2_limits_after.stdout or
+        'MemoryHigh=infinity' not in pm2_limits_after.stdout or
+        'MemoryMax=infinity' not in pm2_limits_after.stdout
 
 
     # ============================================================================
