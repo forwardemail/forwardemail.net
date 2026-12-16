@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "التحقق من مكان معالجة بريد النطاق",
+        "description": "يُرجع ما إذا كان بريد النطاق تتم معالجته بواسطة Forward Email. تسأل تطبيقات البريد لدينا هذا السؤال قبل كتابة كلمة المرور، حتى لا تُرسل إلينا أبدًا كلمة مرور لعنوان لدى مزود آخر. يأخذ اسم النطاق فقط (وليس عنوان بريد إلكتروني أو كلمة مرور)، ولا يتطلب مصادقة، ويجيب من سجلات MX و TXT الحالية للنطاق.",
+        "tags": [
+          "المجالات"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "اسم النطاق المراد التحقق منه، مثل `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "نصوص غربلة القوائم",

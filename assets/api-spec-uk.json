@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Перевірити, де обробляється пошта домену",
+        "description": "Повертає, чи обробляється пошта домену сервісом Forward Email. Наші поштові застосунки запитують це до введення пароля, щоб пароль від адреси в іншого провайдера ніколи не надсилався нам. Приймає лише імʼя домену (ніколи не адресу електронної пошти чи пароль), не потребує автентифікації та відповідає на основі поточних записів MX і TXT домену.",
+        "tags": [
+          "Домени"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "Імʼя домену для перевірки, наприклад `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Список скриптів решета",

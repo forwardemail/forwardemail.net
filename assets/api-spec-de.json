@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Prüfen, wo die E-Mails einer Domain verarbeitet werden",
+        "description": "Gibt zurück, ob E-Mails für eine Domain von Forward Email verarbeitet werden. Unsere Mail-Apps fragen dies ab, bevor ein Passwort eingegeben wird, damit ein Passwort für eine Adresse bei einem anderen Anbieter niemals an uns gesendet wird. Es wird nur ein Domainname übergeben (niemals eine E-Mail-Adresse oder ein Passwort), es ist keine Authentifizierung erforderlich, und die Antwort stammt aus den aktuellen MX- und TXT-Einträgen der Domain.",
+        "tags": [
+          "Domänen"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "Der zu prüfende Domainname, zum Beispiel `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Sieb-Skripte auflisten",

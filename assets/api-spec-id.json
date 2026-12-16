@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Periksa di mana email sebuah domain ditangani",
+        "description": "Mengembalikan apakah email untuk sebuah domain ditangani oleh Forward Email. Aplikasi email kami menanyakan hal ini sebelum kata sandi diketik, sehingga kata sandi untuk alamat di penyedia lain tidak pernah dikirim kepada kami. Hanya menerima nama domain (tidak pernah alamat email atau kata sandi), tidak memerlukan autentikasi, dan menjawab dari catatan MX dan TXT domain yang terkini.",
+        "tags": [
+          "Domain"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "Nama domain yang akan diperiksa, misalnya `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Skrip Saringan Daftar",

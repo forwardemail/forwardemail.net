@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Controleren waar de mail van een domein wordt afgehandeld",
+        "description": "Geeft terug of e-mail voor een domein door Forward Email wordt afgehandeld. Onze mailapps vragen dit voordat een wachtwoord wordt getypt, zodat een wachtwoord voor een adres bij een andere provider nooit naar ons wordt verzonden. Het neemt alleen een domeinnaam (nooit een e-mailadres of een wachtwoord), vereist geen authenticatie en antwoordt op basis van de actuele MX- en TXT-records van het domein.",
+        "tags": [
+          "Domeinen"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "De domeinnaam die moet worden gecontroleerd, bijvoorbeeld `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Lijst met Sieve-scripts",

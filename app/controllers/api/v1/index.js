@@ -19,6 +19,7 @@ const maxForwardedAddresses = require('./max-forwarded-addresses');
 const messages = require('./messages');
 const paypal = require('./paypal');
 const pushTokens = require('./push-tokens');
+const mailRoute = require('./mail-route');
 const port = require('./port');
 const restricted = require('./restricted');
 const selfTest = require('./self-test');
@@ -50,6 +51,7 @@ module.exports = {
   messages,
   paypal,
   pushTokens,
+  mailRoute,
   port,
   restricted,
   selfTest,

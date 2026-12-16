@@ -250,6 +250,9 @@ router
   })
   .post('/account', rateLimit(5, 'create user'), api.v1.users.create)
   .post('/encrypt', rateLimit(50, 'encrypt'), web.encryptTxt)
+  // whether a domain's mail is on Forward Email (asked by the mail apps
+  // before a password is typed; a domain and nothing else)
+  .get('/mail-route', rateLimit(300, 'mail route', '1h'), api.v1.mailRoute)
   .get(
     '/account',
     ensureApiTokenOrAliasAuth,

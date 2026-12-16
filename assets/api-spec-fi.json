@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Tarkista, missä verkkotunnuksen posti käsitellään",
+        "description": "Palauttaa tiedon siitä, käsitteleekö Forward Email verkkotunnuksen sähköpostin. Sähköpostisovelluksemme kysyvät tätä ennen salasanan kirjoittamista, jotta toisen palveluntarjoajan osoitteen salasanaa ei koskaan lähetetä meille. Se ottaa vain verkkotunnuksen nimen (ei koskaan sähköpostiosoitetta tai salasanaa), ei vaadi todennusta ja vastaa verkkotunnuksen ajantasaisten MX- ja TXT-tietueiden perusteella.",
+        "tags": [
+          "Verkkotunnukset"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "Tarkistettava verkkotunnus, esimerkiksi `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Listaa Sieve-skriptit",

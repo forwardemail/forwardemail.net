@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "ตรวจสอบว่าอีเมลของโดเมนได้รับการจัดการที่ใด",
+        "description": "ส่งคืนว่าอีเมลของโดเมนได้รับการจัดการโดย Forward Email หรือไม่ แอปอีเมลของเราจะถามคำถามนี้ก่อนที่จะมีการพิมพ์รหัสผ่าน เพื่อให้รหัสผ่านของที่อยู่ที่ผู้ให้บริการรายอื่นไม่ถูกส่งมาหาเราเลย รับเฉพาะชื่อโดเมนเท่านั้น (ไม่รับที่อยู่อีเมลหรือรหัสผ่าน) ไม่ต้องยืนยันตัวตน และตอบจากระเบียน MX และ TXT ปัจจุบันของโดเมน",
+        "tags": [
+          "โดเมน"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "ชื่อโดเมนที่ต้องการตรวจสอบ เช่น `example.com`",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "สคริปต์ตัวกรองรายการ",

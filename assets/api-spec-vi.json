@@ -7115,6 +7115,71 @@
         }
       }
     },
+    "/v1/mail-route": {
+      "get": {
+        "summary": "Kiểm tra nơi xử lý thư của một tên miền",
+        "description": "Trả về việc thư của một tên miền có được Forward Email xử lý hay không. Các ứng dụng thư của chúng tôi hỏi điều này trước khi mật khẩu được nhập, để mật khẩu của một địa chỉ ở nhà cung cấp khác không bao giờ được gửi đến chúng tôi. Chỉ nhận tên miền (không bao giờ nhận địa chỉ email hay mật khẩu), không yêu cầu xác thực và trả lời dựa trên các bản ghi MX và TXT hiện tại của tên miền.",
+        "tags": [
+          "Tên miền"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "name": "domain",
+            "in": "query",
+            "required": true,
+            "description": "Tên miền cần kiểm tra, ví dụ `example.com`.",
+            "schema": {
+              "type": "string",
+              "format": "hostname",
+              "maxLength": 253
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Where the domain's mail is handled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "route"
+                  ],
+                  "properties": {
+                    "route": {
+                      "type": "string",
+                      "enum": [
+                        "forwardemail",
+                        "other",
+                        "unknown"
+                      ],
+                      "description": "`forwardemail` when the most preferred MX record is ours or the domain carries the verification record of a paid domain, `other` when neither record points here, `unknown` when a DNS lookup failed"
+                    }
+                  }
+                },
+                "example": {
+                  "route": "forwardemail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded (300 requests per hour for 'mail route')",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/domains/{domain_id}/aliases/{alias_id}/sieve": {
       "get": {
         "summary": "Danh sách các tập lệnh sàng lọc",
