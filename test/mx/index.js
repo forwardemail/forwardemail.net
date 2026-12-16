@@ -100,6 +100,18 @@ function useDkim(resolver, map, domainName, keySelector = 'test') {
 
 test.before(utils.setupMongoose);
 test.before(utils.setupRedisClient);
+
+//
+// No test here looks a domain up over the network.  The free plan tests name
+// their domain with a random word under a real extension (`error.la`), which
+// can be a registered domain: a lookup of a new one held its mail back with a
+// 421 while Cloudflare could not be asked about it, so the test passed or
+// failed by the word drawn.  (The tests of that check give it its answers
+// through the `whois:` cache.)
+//
+test.before(() => {
+  isExpiredOrNewlyCreated.whois = async () => ({ found: false, ts: {} });
+});
 test.after.always(utils.teardownMongoose);
 test.after.always((t) => {
   if (t.context.client) t.context.client.disconnect();

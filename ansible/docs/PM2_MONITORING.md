@@ -22,11 +22,11 @@ The email includes the service result, current status, PM2 findings, and logs fr
 
 PM2 can list every process as online while none of them does its work. Two checks cover that. Each ends the health check with an exit status of its own, which the SMS shows as `ExitStatus`.
 
-| ExitStatus | Check                                  | What it means                                                                                           |
-| ---------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| 1          | PM2 itself                             | A process is missing, stopped, errored, or the list differs from `pm2 save`                             |
-| 3          | CPU or memory limit on PM2             | `pm2-deploy.service` has a CPU quota or a memory limit, so the kernel holds every process back          |
-| 4          | Mail probe                             | A real mailbox cannot sign in over IMAP, or the message it sends itself over SMTP does not arrive       |
+| ExitStatus | Check                      | What it means                                                                                     |
+| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------- |
+| 1          | PM2 itself                 | A process is missing, stopped, errored, or the list differs from `pm2 save`                       |
+| 3          | CPU or memory limit on PM2 | `pm2-deploy.service` has a CPU quota or a memory limit, so the kernel holds every process back    |
+| 4          | Mail probe                 | A real mailbox cannot sign in over IMAP, or the message it sends itself over SMTP does not arrive |
 
 ### CPU or memory limit
 
@@ -53,12 +53,12 @@ The probe deletes its old messages on every run (those with "mail probe" in the 
 
 Set these in `.env.production` and run `node.yml` (or `imap.yml`):
 
-| Variable               | Value                                                                                   |
-| ---------------------- | --------------------------------------------------------------------------------------- |
-| `MAIL_PROBE_ADDRESS`   | An alias used only for this, on a domain that can send over SMTP                        |
-| `MAIL_PROBE_PASSWORD`  | Its generated password                                                                  |
-| `MAIL_PROBE_IMAP_HOST` | Optional, defaults to `IMAP_HOST`                                                       |
-| `MAIL_PROBE_SMTP_HOST` | Optional, defaults to `SMTP_HOST`                                                       |
+| Variable               | Value                                                            |
+| ---------------------- | ---------------------------------------------------------------- |
+| `MAIL_PROBE_ADDRESS`   | An alias used only for this, on a domain that can send over SMTP |
+| `MAIL_PROBE_PASSWORD`  | Its generated password                                           |
+| `MAIL_PROBE_IMAP_HOST` | Optional, defaults to `IMAP_HOST`                                |
+| `MAIL_PROBE_SMTP_HOST` | Optional, defaults to `SMTP_HOST`                                |
 
 The playbook runs the whole round trip once (`mail-probe.sh verify`, up to 3 minutes) before it leaves the probe in place. If that fails, it removes the probe again and reports why, so a probe that cannot work never raises alerts. Without the two variables the probe is not installed.
 
