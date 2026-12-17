@@ -35,6 +35,7 @@ sed -i \
   -e "s|/home/deploy/.pm2/dump.pm2|$MOCK_ROOT/dump.pm2|g" \
   -e "s|/sys/fs/cgroup/system.slice/pm2-deploy.service|$MOCK_ROOT/cgroup|g" \
   -e "s|/usr/local/bin/mail-probe.sh|$MOCK_BIN/mail-probe.sh|g" \
+  -e "s|/usr/local/bin/pm2-lift-limits.sh|$MOCK_BIN/pm2-lift-limits.sh|g" \
   "$HEALTH_SCRIPT"
 chmod 0755 "$HEALTH_SCRIPT"
 bash -n "$HEALTH_SCRIPT"
@@ -151,6 +152,22 @@ write_cgroup() {
   printf 'usage_usec 1\nnr_periods 15444\nnr_throttled 15438\n' \
     > "$MOCK_ROOT/cgroup/cpu.stat"
 }
+# The health check lifts a limit itself, with files/pm2-lift-limits.sh (which
+# has tests of its own): this stand-in lifts it as that script does, or fails.
+cat > "$MOCK_BIN/pm2-lift-limits.sh" <<EOF_LIFT
+#!/usr/bin/env bash
+if [[ -e "$MOCK_ROOT/lift-fails" ]]; then
+  echo 'PM2 STILL RUNS UNDER A LIMIT: cpu.max=75000/100000'
+  exit 1
+fi
+echo 'removed /etc/systemd/system/pm2-deploy.service.d/resource-limits.conf'
+echo 'max 100000' > "$MOCK_ROOT/cgroup/cpu.max"
+echo max > "$MOCK_ROOT/cgroup/memory.high"
+echo max > "$MOCK_ROOT/cgroup/memory.max"
+echo 'PM2 runs without a CPU or memory limit'
+EOF_LIFT
+chmod 0755 "$MOCK_BIN/pm2-lift-limits.sh"
+
 write_cgroup 'max 100000' max max
 run_health \
   no-limit 0 \
@@ -163,6 +180,28 @@ run_health \
   'PM2 RUNS UNDER A RESOURCE LIMIT: cpu.max=75000/100000 (throttled 15438 times)' \
   "$HEALTHY_JSON" \
   '[{"name":"api"}]'
+# it was lifted there and then, and the alert says what set it
+grep -Fq 'It was lifted, and what set it removed:' "$MOCK_ROOT/cpu-limit.log"
+grep -Fq 'removed /etc/systemd/system/pm2-deploy.service.d/resource-limits.conf' \
+  "$MOCK_ROOT/cpu-limit.log"
+[[ "$(cut -d' ' -f1 "$MOCK_ROOT/cgroup/cpu.max")" == max ]]
+# so the next run of the check is healthy again
+run_health \
+  cpu-limit-lifted 0 \
+  'All PM2 processes healthy' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+# a limit that cannot be lifted says so, and how to try by hand
+touch "$MOCK_ROOT/lift-fails"
+write_cgroup '75000 100000' max max
+run_health \
+  cpu-limit-stays 3 \
+  'IT COULD NOT BE LIFTED:' \
+  "$HEALTHY_JSON" \
+  '[{"name":"api"}]'
+grep -Fq 'Run: sudo /usr/local/bin/pm2-lift-limits.sh' "$MOCK_ROOT/cpu-limit-stays.log" ||
+  grep -Fq 'pm2-lift-limits.sh' "$MOCK_ROOT/cpu-limit-stays.log"
+rm -f "$MOCK_ROOT/lift-fails"
 write_cgroup 'max 100000' 93873532928 113989287936
 run_health \
   memory-limit 3 \

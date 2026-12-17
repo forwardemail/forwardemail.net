@@ -446,64 +446,46 @@
       when: numa_enabled | default(false)
 
     #
-    # The CPU and memory limits and the priorities once set here and in the
-    # Bree playbook were rolled back, but stay on a server that got them: as
-    # files, and as properties set with `systemctl set-property`, which are
-    # kept under system.control and come back at every boot (a limit of 75%
-    # of one core for all of pm2 stopped a 24-core SQLite server so).  They
-    # are lifted at once, without a restart of pm2, and removed.
+    # No CPU, memory or I/O limit and no priority is set on pm2 by any
+    # playbook.  The ones once set here and in the Bree playbook were rolled
+    # back, but stay on a server that got them: as drop-in files, and as
+    # properties set with `systemctl set-property`.  A limit lifted with
+    # `set-property` comes back while such a file is still there: drop-ins
+    # are read in the order of their file names, so `resource-limits.conf`
+    # is read after the stored `50-CPUQuota.conf` and wins again at the next
+    # `systemctl daemon-reload` (a package upgrade runs one) or boot.  All
+    # of pm2 then ran on 75% of one core, on servers with 24.
     #
-    - name: Read the resource limits of pm2
-      command: systemctl show pm2-deploy.service -p CPUQuotaPerSecUSec -p CPUWeight -p MemoryHigh -p MemoryMax
-      register: pm2_limits
-      changed_when: false
+    # files/pm2-lift-limits.sh removes every such file and lifts what is
+    # still applied, without a restart of pm2, and fails while a limit is
+    # left.  It is also what the health check below runs as soon as it finds
+    # a limit.  To run only this on every Node.js server:
+    #
+    #   ansible-playbook ansible/playbooks/node.yml --tags pm2-limits
+    #
+    - name: Install the script that takes every limit off pm2
+      copy:
+        src: "{{ playbook_dir }}/files/pm2-lift-limits.sh"
+        dest: /usr/local/bin/pm2-lift-limits.sh
+        owner: root
+        group: root
+        mode: '0755'
+      tags: [pm2-limits]
 
-    - name: Lift the resource limits of pm2
-      command: systemctl set-property pm2-deploy.service CPUQuota= CPUWeight=100 MemoryHigh=infinity MemoryMax=infinity
-      when: >-
-        'CPUQuotaPerSecUSec=infinity' not in pm2_limits.stdout or
-        'MemoryHigh=infinity' not in pm2_limits.stdout or
-        'MemoryMax=infinity' not in pm2_limits.stdout or
-        'CPUWeight=20' in pm2_limits.stdout
+    - name: Take every CPU and memory limit off pm2, and remove what set it
+      command: /usr/local/bin/pm2-lift-limits.sh
+      register: pm2_lift_limits
+      changed_when: "'removed ' in pm2_lift_limits.stdout or 'lifting ' in pm2_lift_limits.stdout"
+      tags: [pm2-limits]
 
-    - name: Remove the resource limits and priorities left on the server
-      file:
-        path: "{{ item }}"
-        state: absent
-      loop:
-        - /etc/systemd/system/pm2-deploy.service.d/resource-limits.conf
-        - /etc/systemd/system/pm2-deploy.service.d/oom.conf
-        - /etc/systemd/system/ssh.service.d/priority.conf
-        - /etc/systemd/system.control/pm2-deploy.service.d
-        - /run/systemd/system.control/pm2-deploy.service.d
-
-    - name: Find the admin users' priority overrides
-      find:
-        paths: /etc/systemd/system
-        patterns: 'user-*.slice.d'
-        file_type: directory
-      register: user_slice_overrides
-
-    - name: Remove the admin users' priority overrides
-      file:
-        path: "{{ item.path }}/priority.conf"
-        state: absent
-      loop: "{{ user_slice_overrides.files }}"
-      loop_control:
-        label: "{{ item.path }}"
+    - name: Say what was taken off pm2
+      debug:
+        msg: "{{ pm2_lift_limits.stdout_lines }}"
+      tags: [pm2-limits]
 
     - name: Reload systemd daemon for pm2-deploy override
       systemd:
         daemon_reload: yes
-
-    - name: Check that pm2 runs without a CPU or memory limit
-      command: systemctl show pm2-deploy.service -p CPUQuotaPerSecUSec -p MemoryHigh -p MemoryMax
-      register: pm2_limits_after
-      changed_when: false
-      failed_when: >-
-        'CPUQuotaPerSecUSec=infinity' not in pm2_limits_after.stdout or
-        'MemoryHigh=infinity' not in pm2_limits_after.stdout or
-        'MemoryMax=infinity' not in pm2_limits_after.stdout
 
 
     # ============================================================================
@@ -715,8 +697,17 @@
             ALERT_NEEDED=1
             THROTTLED=$(awk '$1 == "nr_throttled" { print $2 }' "$PM2_CGROUP/cpu.stat" 2>/dev/null)
             ALERT_MESSAGE="${ALERT_MESSAGE}\n⚠️  PM2 RUNS UNDER A RESOURCE LIMIT:${LIMITS} (throttled ${THROTTLED:-0} times)\n"
-            ALERT_MESSAGE="${ALERT_MESSAGE}Lift it: systemctl set-property pm2-deploy.service CPUQuota= CPUWeight=100 MemoryHigh=infinity MemoryMax=infinity\n"
             echo "[$(date -Iseconds)] ERROR: pm2 runs under a resource limit:${LIMITS}"
+            # Lifted here and now, with the files that set it removed, so it
+            # is gone within one run of this check and does not come back.
+            # The alert still goes out: a limit was there, and says from where.
+            if LIFT_OUTPUT=$(/usr/local/bin/pm2-lift-limits.sh 2>&1); then
+              ALERT_MESSAGE="${ALERT_MESSAGE}It was lifted, and what set it removed:\n${LIFT_OUTPUT}\n"
+            else
+              ALERT_MESSAGE="${ALERT_MESSAGE}IT COULD NOT BE LIFTED:\n${LIFT_OUTPUT}\n"
+              ALERT_MESSAGE="${ALERT_MESSAGE}Run: sudo /usr/local/bin/pm2-lift-limits.sh\n"
+            fi
+            echo "[$(date -Iseconds)] ${LIFT_OUTPUT}"
           fi
 
           if [ -x /usr/local/bin/mail-probe.sh ]; then

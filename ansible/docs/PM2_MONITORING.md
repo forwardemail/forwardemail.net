@@ -25,25 +25,37 @@ PM2 can list every process as online while none of them does its work. Two check
 | ExitStatus | Check                      | What it means                                                                                     |
 | ---------- | -------------------------- | ------------------------------------------------------------------------------------------------- |
 | 1          | PM2 itself                 | A process is missing, stopped, errored, or the list differs from `pm2 save`                       |
-| 3          | CPU or memory limit on PM2 | `pm2-deploy.service` has a CPU quota or a memory limit, so the kernel holds every process back    |
+| 3          | CPU or memory limit on PM2 | `pm2-deploy.service` had a CPU quota or a memory limit, which the check lifts when it finds it     |
 | 4          | Mail probe                 | A real mailbox cannot sign in over IMAP, or the message it sends itself over SMTP does not arrive |
 
 ### CPU or memory limit
 
-A limit on `pm2-deploy.service` applies to all PM2 processes together. A limit of 75% of one core stopped a 24-core SQLite server while every process was online and the server looked idle. A value set with `systemctl set-property` is stored under `/etc/systemd/system.control` and comes back at every boot.
+A limit on `pm2-deploy.service` applies to all PM2 processes together. A limit of 75% of one core stopped a 24-core SQLite server while every process was online and the server looked idle.
 
-Look at what applies now:
+No playbook sets a CPU, memory or I/O limit or a priority on PM2. Ones set in the past were rolled back in the playbooks but stayed on the servers that got them, as drop-in files and as properties stored by `systemctl set-property`.
+
+Lifting a limit with `systemctl set-property` does not last while such a file is there. systemd reads the drop-ins of every directory together in the order of their file names, so `resource-limits.conf` is read after the stored `50-CPUQuota.conf` and wins again at the next `systemctl daemon-reload` (a package upgrade runs one) or boot.
+
+`/usr/local/bin/pm2-lift-limits.sh` removes every drop-in of PM2 that sets a limit or a priority (and the priorities once given to sshd and the admin users' sessions), lifts what is still applied without restarting PM2, and exits 1 while a limit is left. It runs:
+
+- in `node.yml`, on every Node.js server
+- from the health check, as soon as it finds a limit. The alert still goes out and lists what was removed.
+
+Run only this on every Node.js server:
+
+```bash
+ansible-playbook ansible/playbooks/node.yml --tags pm2-limits
+```
+
+Look at what applies now on one server:
 
 ```bash
 cat /sys/fs/cgroup/system.slice/pm2-deploy.service/cpu.max   # "max 100000" means no limit
 cat /sys/fs/cgroup/system.slice/pm2-deploy.service/cpu.stat  # nr_throttled counts the periods held back
+sudo /usr/local/bin/pm2-lift-limits.sh
 ```
 
-Lift it at once, without restarting PM2, then run `node.yml`, which removes the stored copies:
-
-```bash
-sudo systemctl set-property pm2-deploy.service CPUQuota= CPUWeight=100 MemoryHigh=infinity MemoryMax=infinity
-```
+The spam scanner's language model (`ollama-spamscanner.service`) is a separate service with a CPU quota and a memory limit of its own. Those do not apply to PM2.
 
 ### Mail probe
 
