@@ -715,11 +715,11 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
 </div>
 
 <div id="send-mail-as-content">
-<!-- gmail-send-as-deprecation-notice -->
-<div class="alert my-3 alert-danger">
-  <i class="fa fa-stop-circle font-weight-bold"></i>
-  <strong class="font-weight-bold">Important:</strong>
-  <span>Google har avviklet dette Gmail Send Mail As-oppsettet. Vennligst se <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">Google announcement</a>. Bruk i stedet <a class="alert-link" href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email Webmail</a>, <a class="alert-link" href="https://github.com/forwardemail/mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email apps</a> eller en annen e-postklient. Se <a class="alert-link" href="/faq">Forward Email FAQ</a> for hjelp.</span>
+<!-- gmail-send-as-supported-notice -->
+<div class="alert my-3 alert-success">
+  <i class="fa fa-check-circle font-weight-bold"></i>
+  <strong class="font-weight-bold">Oppdatering:</strong>
+  <span>Google gikk 16. desember 2026 tilbake på den tidligere beslutningen og vil fortsatt støtte Gmail Send Mail As for egne domener og tredjepartsadresser, inkludert eksterne SMTP-servere. Denne veiledningen fungerer fortsatt, og eksisterende oppsett trenger ingen endringer. Se <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">kunngjøringen fra Google</a>.</span>
 </div>
 
 
@@ -789,13 +789,6 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
 </div>
 
 ### Hva er den legacy gratis guiden for Send Mail As ved bruk av Gmail {#what-is-the-legacy-free-guide-for-send-mail-as-using-gmail}
-
-<!-- gmail-send-as-deprecation-notice-free -->
-<div class="alert my-3 alert-danger">
-  <i class="fa fa-stop-circle font-weight-bold"></i>
-  <strong class="font-weight-bold">Important:</strong>
-  <span>Google har avviklet dette Gmail Send Mail As-oppsettet. Vennligst se <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">Google announcement</a>. Bruk i stedet <a class="alert-link" href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email Webmail</a>, <a class="alert-link" href="https://github.com/forwardemail/mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email apps</a> eller en annen e-postklient. Se <a class="alert-link" href="/faq">Forward Email FAQ</a> for hjelp.</span>
-</div>
 
 <div class="alert my-3 alert-danger"><i class="fa fa-stop-circle font-weight-bold"></i> <strong class="font-weight-bold">Viktig:</strong> Denne legacy gratis guiden er utdatert fra og med mai 2023 siden <a class="alert-link" href="/faq#do-you-support-sending-email-with-smtp">vi nå støtter utgående SMTP</a>. Hvis du bruker guiden nedenfor, vil <a class="alert-link" href="/faq#can-i-remove-the-via-forwardemail-dot-net-in-gmail">dette føre til at utgående e-post</a> sier "<span class="notranslate text-danger font-weight-bold">via forwardemail dot net</span>" i Gmail.</a></div>
 

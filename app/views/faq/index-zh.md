@@ -714,11 +714,11 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
 </div>
 
 <div id="send-mail-as-content">
-<!-- gmail-send-as-deprecation-notice -->
-<div class="alert my-3 alert-danger">
-  <i class="fa fa-stop-circle font-weight-bold"></i>
-  <strong class="font-weight-bold">Important:</strong>
-  <span>Google 已弃用此 Gmail Send Mail As 设置。请查看 <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">Google announcement</a>。请改用 <a class="alert-link" href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email Webmail</a>、<a class="alert-link" href="https://github.com/forwardemail/mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email apps</a> 或其他邮件客户端。需要帮助请参见 <a class="alert-link" href="/faq">Forward Email FAQ</a>。</span>
+<!-- gmail-send-as-supported-notice -->
+<div class="alert my-3 alert-success">
+  <i class="fa fa-check-circle font-weight-bold"></i>
+  <strong class="font-weight-bold">更新：</strong>
+  <span>Google 已于 2026 年 12 月 16 日撤回此前的决定，将继续支持在 Gmail 中对自定义域名和第三方地址使用 Send Mail As，包括外部 SMTP 服务器。本指南仍然有效，现有设置无需任何更改。请参阅 <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">Google 公告</a>。</span>
 </div>
 
 
@@ -788,13 +788,6 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
 </div>
 
 ### 什么是使用 Gmail 发送邮件的传统免费指南 {#what-is-the-legacy-free-guide-for-send-mail-as-using-gmail}
-
-<!-- gmail-send-as-deprecation-notice-free -->
-<div class="alert my-3 alert-danger">
-  <i class="fa fa-stop-circle font-weight-bold"></i>
-  <strong class="font-weight-bold">Important:</strong>
-  <span>Google 已弃用此 Gmail Send Mail As 设置。请查看 <a class="alert-link" href="https://support.google.com/mail/answer/17101213" target="_blank" rel="noopener noreferrer">Google announcement</a>。请改用 <a class="alert-link" href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email Webmail</a>、<a class="alert-link" href="https://github.com/forwardemail/mail.forwardemail.net" target="_blank" rel="noopener noreferrer">Forward Email apps</a> 或其他邮件客户端。需要帮助请参见 <a class="alert-link" href="/faq">Forward Email FAQ</a>。</span>
-</div>
 
 <div class="alert my-3 alert-danger"><i class="fa fa-stop-circle font-weight-bold"></i> <strong class="font-weight-bold">重要：</strong> 该传统免费指南自2023年5月起已废弃，因为<a class="alert-link" href="/faq#do-you-support-sending-email-with-smtp">我们现在支持外发 SMTP</a>。如果您使用下面的指南，<a class="alert-link" href="/faq#can-i-remove-the-via-forwardemail-dot-net-in-gmail">这将导致您的外发邮件</a> 在 Gmail 中显示“<span class="notranslate text-danger font-weight-bold">via forwardemail dot net</span>”。</a></div>
 
