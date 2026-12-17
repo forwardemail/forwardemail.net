@@ -30,8 +30,15 @@ relay_transport = error:relay-domain delivery is disabled
 local_recipient_maps =
 alias_maps =
 alias_database =
-virtual_alias_maps =
 virtual_mailbox_maps =
+
+# Mail to a user of this server has no mailbox to go to. Cron writes whatever
+# a job prints to "root", which is root at this server's own name: Postfix
+# looked for a mail server there, found none listening, kept the mail for a
+# day and then bounced it to the alert sender, one "Undelivered Mail Returned
+# to Sender" for every run of the job. Such mail goes to the alert recipients
+# instead, at once, so a job that fails is heard of when it fails.
+virtual_alias_maps = inline:{ { @{{ forwardemail_alert_hostname }} = {{ alert_email_recipients }} }, { @alerts.{{ forwardemail_alert_hostname }} = {{ alert_email_recipients }} } }
 
 # Use the alert hostname as HELO and opportunistic TLS for direct MX delivery.
 smtp_helo_name = {{ forwardemail_alert_hostname }}

@@ -807,7 +807,8 @@
         assert_postconf local_recipient_maps ''
         assert_postconf alias_maps ''
         assert_postconf alias_database ''
-        assert_postconf virtual_alias_maps ''
+        assert_postconf virtual_alias_maps \
+          'inline:{ { @{{ forwardemail_alert_hostname }} = {{ alert_email_recipients }} }, { @alerts.{{ forwardemail_alert_hostname }} = {{ alert_email_recipients }} } }'
         assert_postconf virtual_mailbox_maps ''
         assert_postconf myhostname 'alerts.{{ forwardemail_alert_hostname }}'
         assert_postconf myorigin '{{ forwardemail_alert_hostname }}'

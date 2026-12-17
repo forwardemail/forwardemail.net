@@ -46,6 +46,7 @@ chown postfix "$TEST_ROOT/data" "$SINK"
 sed \
   -e "s|{{ forwardemail_alert_hostname }}|$ALERT_HOSTNAME|g" \
   -e 's|{{ alert_email_sender }}|mailerdaemon@example.test|g' \
+  -e 's|{{ alert_email_recipients }}|security@example.test, ops@example.test|g' \
   "$MAIN_CF_TEMPLATE" > "$CONF/main.cf"
 cp /etc/postfix/master.cf "$CONF/master.cf"
 postconf -c "$CONF" -F '*/*/chroot = n'
@@ -93,3 +94,35 @@ fi
 
 printf '%s\n' \
   'PASS: alert Postfix delivers to an MX that greets it with the alert hostname, and keeps it as its HELO name'
+
+# Cron mails what a job prints to "root". On a send-only server that was root
+# at the server's own name, where no mail server listens: the mail was kept a
+# day and then bounced to the alert sender. It goes to the alert recipients.
+for local in root "root@$ALERT_HOSTNAME" "postmaster@alerts.$ALERT_HOSTNAME"; do
+  : > "$TEST_ROOT/maillog"
+  printf 'Subject: Cron <root@mx1> failing job\n\nSyntax error.\n' |
+    sendmail -C "$CONF" -f root "$local"
+  for _ in $(seq 1 60); do
+    [[ "$(grep -Ec 'to=<(security|ops)@example.test>.*status=' "$TEST_ROOT/maillog" \
+      2>/dev/null || true)" -ge 2 ]] && break
+    sleep 0.5
+  done
+  for recipient in security ops; do
+    status=$(grep -E "to=<$recipient@example.test>.*status=" "$TEST_ROOT/maillog" \
+      2>/dev/null | tail -n 1 || true)
+    if [[ "$status" != *'status=sent'* ]]; then
+      printf 'FAIL: mail to %s did not go to the alert recipient %s\n%s\n' \
+        "$local" "$recipient" "${status:-no delivery attempt logged}" >&2
+      grep -E 'status=(deferred|bounced)' "$TEST_ROOT/maillog" | head -n 3 >&2 || true
+      exit 1
+    fi
+  done
+  if grep -Eq "to=<[^>]*@(alerts\.)?$ALERT_HOSTNAME>.*status=(deferred|bounced)" \
+    "$TEST_ROOT/maillog"; then
+    printf 'FAIL: mail to %s was also left for the server itself\n' "$local" >&2
+    exit 1
+  fi
+done
+
+printf '%s\n' \
+  'PASS: mail to a user of the server (cron mail to root) goes to the alert recipients'
