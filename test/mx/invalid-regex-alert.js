@@ -33,6 +33,7 @@ const Users = require('#models/users');
 const config = require('#config');
 const getForwardingAddresses = require('#helpers/get-forwarding-addresses');
 const { addToDenylist } = require('#helpers/on-data-mx');
+const encryptTxt = require('#controllers/web/encrypt');
 
 const DOMAIN = 'invalid-regex.example';
 const PATTERN = '/<a href=https://phish.example>reset(/';
@@ -226,6 +227,104 @@ test.serial(
         ]
       }),
       []
+    );
+  }
+);
+
+//
+// A value made by `/encrypt` decrypts on any domain that publishes it, so a
+// copy of another domain's record must not have its decrypted entries quoted
+// back to the sender (in the 550 reply) or to the copying domain's admins
+// (in this alert).
+//
+async function encrypted(input) {
+  const ctx = { api: true, request: { body: { input } } };
+  await encryptTxt(ctx);
+  return ctx.body;
+}
+
+async function reply(name, to, records) {
+  try {
+    await getForwardingAddresses.call(
+      { client: new Redis(), resolver: txt({ [name]: records }) },
+      `${to}@${name}`,
+      []
+    );
+  } catch (err) {
+    return err.message;
+  }
+}
+
+test.serial(
+  'a record does not run on into the decrypted contents of the next',
+  async (t) => {
+    const copied = await encrypted(
+      'alice:victim@example.org,bob:bob-secret@example.net'
+    );
+    const message = await reply('copier.example', 'hello', [
+      'forward-email=/x:',
+      copied
+    ]);
+    t.true(message.includes('"/x:"'));
+    t.false(message.includes('victim@example.org'));
+    t.false(message.includes('bob-secret@example.net'));
+  }
+);
+
+test.serial(
+  'an invalid entry of an encrypted record is not quoted',
+  async (t) => {
+    const copied = await encrypted(
+      'alice:not an address,bob:bob-secret@example.net'
+    );
+    const message = await reply('copier-two.example', 'alice', [copied]);
+    t.true(message.includes('[encrypted record]'));
+    t.false(message.includes('not an address'));
+  }
+);
+
+test.serial(
+  'the alert of an invalid pattern in an encrypted record does not quote it',
+  async (t) => {
+    const name = 'encrypted-pattern.example';
+    await createDomain('encrypted-pattern@example.com', {
+      name,
+      plan: 'free',
+      verification_record: 'encryptedpattern'
+    });
+    const copied = await encrypted('/(secret-TOKEN/:dest@example.net');
+    await reply(name, 'hello', [copied]);
+    const alerts = () =>
+      sent.filter((data) =>
+        data.message.to.includes('encrypted-pattern@example.com')
+      );
+    await pWaitFor(() => alerts().length > 0, { timeout: 10_000 });
+    const { message } = alerts()[0].locals;
+    t.true(message.includes('[encrypted record]'));
+    t.false(message.includes('secret-TOKEN'));
+  }
+);
+
+test.serial(
+  'a record does not run on into a decrypted webhook of the next',
+  async (t) => {
+    const name = 'copier-webhook.example';
+    await createDomain('copier-webhook@example.com', {
+      name,
+      plan: 'free',
+      verification_record: 'copierwebhook'
+    });
+    const copied = await encrypted(
+      'https://hooks.victim.example/inbound/TOKEN-SECRET'
+    );
+    const count = sent.length;
+    const message = await reply(name, 'hello', ['forward-email=/(:', copied]);
+    t.true(message.includes('"/(:"'));
+    t.false(message.includes('TOKEN-SECRET'));
+    t.false(
+      sent
+        .slice(count)
+        .some((data) => String(data.locals?.message).includes('TOKEN-SECRET'))
     );
   }
 );

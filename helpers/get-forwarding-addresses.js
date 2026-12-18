@@ -192,9 +192,17 @@ const DNS_RECHECK_DOMAINS = new Set(Object.keys(config.ubuntuTeamMapping));
 //
 // Read the `forward-email=` values and `forward-email-site-verification=`
 // values from TXT records (each record an array of chunks, as resolveTxt
-// returns them).
+// returns them).  The values that were decrypted are also added to
+// `encryptedValues`: a value made by `/encrypt` is not bound to a domain,
+// so anyone can publish a copy of another domain's, and what it decrypts to
+// must never be quoted back.
 //
-function parseTxtRecords(records, validRecords, verifications) {
+function parseTxtRecords(
+  records,
+  validRecords,
+  verifications,
+  encryptedValues
+) {
   for (let i = 0; i < records.length; i++) {
     records[i] = records[i].join('').trim(); // join and trim chunks together
     if (records[i].indexOf(`${config.recordPrefix}=`) === 0) {
@@ -205,6 +213,7 @@ function parseTxtRecords(records, validRecords, verifications) {
             Buffer.from(value, 'base64').toString('utf8'),
             env.TXT_ENCRYPTION_KEY
           );
+          encryptedValues.add(value);
         } catch (err) {
           logger.debug(err);
           try {
@@ -212,6 +221,7 @@ function parseTxtRecords(records, validRecords, verifications) {
               Buffer.from(value, 'base64').toString('hex'),
               env.TXT_ENCRYPTION_KEY
             );
+            encryptedValues.add(value);
           } catch (err) {
             logger.debug(err);
           }
@@ -455,12 +465,15 @@ async function getForwardingAddresses(
   // verifications must start with `forward-email-site-verification=` prefix
   const verifications = [];
 
+  // the values of `validRecords` that were decrypted
+  const encryptedValues = new Set();
+
   // the host whose DNS published the verification value (the recipient's own
   // host, or its root domain when a subdomain inherits the root's forwarding)
   let verificationHost = domain;
 
   // add support for multi-line TXT records
-  parseTxtRecords(records, validRecords, verifications);
+  parseTxtRecords(records, validRecords, verifications, encryptedValues);
 
   //
   // wildcard subdomain fallback (opt-in by virtue of being a subdomain):
@@ -603,7 +616,12 @@ async function getForwardingAddresses(
       answers
     );
     if (freshRecords)
-      parseTxtRecords(freshRecords, validRecords, verifications);
+      parseTxtRecords(
+        freshRecords,
+        validRecords,
+        verifications,
+        encryptedValues
+      );
 
     logger.warn(
       new Error(
@@ -825,16 +843,22 @@ async function getForwardingAddresses(
     }
   }
 
-  // remove trailing whitespaces from each address listed
+  //
+  // each record is split on its own: an entry that does not end (e.g. "/x:")
+  // must not run on into the next record, which may be a copy of another
+  // domain's encrypted record, and then be quoted in an error
+  //
+  const encryptedEntries = new Set();
   const addresses = _.uniq(
     _.compact(
-      record
-        .split({
-          [Symbol.split](str) {
-            return splitString(str);
-          }
-        })
-        .map((str) => str.trim())
+      validRecords.flatMap((value) => {
+        const entries = splitString(
+          String(value).replace(/,+/g, ',').trim()
+        ).map((str) => str.trim());
+        if (encryptedValues.has(value))
+          for (const entry of entries) encryptedEntries.add(entry);
+        return entries;
+      })
     )
   );
 
@@ -1017,6 +1041,9 @@ async function getForwardingAddresses(
     // convert addresses to lowercase
     const lowerCaseAddress = element.toLowerCase();
 
+    // (how an error or an alert may quote this entry)
+    const quoted = encryptedEntries.has(element) ? '[encrypted record]' : null;
+
     // must start with / and end with /: and not have the same index for the last index
     // forward-email=/^(support|info)$/:user+$1@gmail.com
     // -> would forward to user+support@gmail.com if email sent to support@
@@ -1187,9 +1214,9 @@ async function getForwardingAddresses(
                 'INVALID_REGEX_ALIAS_MESSAGE',
                 obj.locale,
                 _.escape(domain),
-                _.escape(aliasName),
-                _.escape(parsedRegex),
-                _.escape(err.message)
+                _.escape(quoted || aliasName),
+                _.escape(quoted || parsedRegex),
+                _.escape(quoted || err.message)
               );
 
               await emailHelper({
@@ -1365,7 +1392,11 @@ async function getForwardingAddresses(
       )
         throw new SMTPError(
           // TODO: we may want to replace with "Invalid Recipients"
-          `${lowerCaseAddress} domain of ${domain} has an invalid "${config.recordPrefix}" TXT record due to an invalid email address of "${element}"`
+          `${quoted || lowerCaseAddress} domain of ${domain} has an invalid "${
+            config.recordPrefix
+          }" TXT record due to an invalid email address of "${
+            quoted || element
+          }"`
         );
 
       if (isUsername(addr[0])) {
