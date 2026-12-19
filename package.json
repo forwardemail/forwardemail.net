@@ -18,6 +18,7 @@
     "#models/logs": false,
     "#config/mongoose": false,
     "#config/env": false,
+    "#helpers/guard-redis-client": false,
     "#helpers/harden-node": false,
     "./helpers/lodash": false,
     "./helpers/is-code-bug": false,

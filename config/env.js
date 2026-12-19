@@ -7,6 +7,9 @@
 //  `helpers/harden-node`)
 // eslint-disable-next-line import/no-unassigned-import
 require('#helpers/harden-node');
+// (and so that every Redis client made is covered)
+// eslint-disable-next-line import/no-unassigned-import
+require('#helpers/guard-redis-client');
 
 // NOTE: DO NOT CHANGE THIS
 // eslint-disable-next-line unicorn/prefer-node-protocol
