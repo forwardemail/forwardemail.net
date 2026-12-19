@@ -64,7 +64,10 @@ async function onAppend(path, flags, date, raw, session, fn) {
 
   if (this.wsp) {
     // (a client's APPEND, not a message delivered or synced by the server)
-    const isUpload = !session.checkForExisting && !session.createFolder;
+    const isUpload =
+      !session.checkForExisting &&
+      !session.checkForExistingInMailbox &&
+      !session.createFolder;
     const rawSize = raw
       ? Buffer.isBuffer(raw)
         ? Buffer.byteLength(raw)
@@ -106,7 +109,11 @@ async function onAppend(path, flags, date, raw, session, fn) {
           // Pass through Sieve fileinto :create flag (RFC 5490)
           ...(session.createFolder ? { createFolder: true } : {}),
           // Pass through dedup flag from syncTemporaryMailbox
-          ...(session.checkForExisting ? { checkForExisting: true } : {})
+          ...(session.checkForExisting ? { checkForExisting: true } : {}),
+          // (from the API: only the folder it is added to, see below)
+          ...(session.checkForExistingInMailbox
+            ? { checkForExistingInMailbox: true }
+            : {})
         },
         path,
         flags,
@@ -731,17 +738,32 @@ async function onAppend(path, flags, date, raw, session, fn) {
     const fingerprint = getFingerprint(session, headers, mimeTree.body);
 
     // this is set only via "tmp" command in parse payload
-    if (session.checkForExisting) {
+    if (session.checkForExisting || session.checkForExistingInMailbox) {
       // Check all mailboxes except Sent.  A self-sent message can have the
       // same fingerprint as its Sent copy, but it must still reach INBOX.
-      const sentMailboxIds = await Mailboxes.distinct(this, session, '_id', {
-        specialUse: '\\Sent'
-      });
+      // A message added with the API (an import or a retried request) is
+      // checked against its own folder only, so a copy in each of several
+      // folders (as Gmail's labels export them) is kept. One with no
+      // Message-ID of its own is matched by its size too, so another with
+      // the same header fields (two alerts in one second) is not taken
+      // for it.
+      let mailboxQuery;
+      if (session.checkForExistingInMailbox) {
+        mailboxQuery = {
+          mailbox: mailbox._id,
+          ...(mimeTree.parsedHeader?.['message-id'] ? {} : { size })
+        };
+      } else {
+        const sentMailboxIds = await Mailboxes.distinct(this, session, '_id', {
+          specialUse: '\\Sent'
+        });
+        if (sentMailboxIds.length > 0)
+          mailboxQuery = { mailbox: { $nin: sentMailboxIds } };
+      }
+
       const existingMessage = await Messages.findOne(this, session, {
         fingerprint,
-        ...(sentMailboxIds.length > 0
-          ? { mailbox: { $nin: sentMailboxIds } }
-          : {})
+        ...mailboxQuery
       });
 
       //

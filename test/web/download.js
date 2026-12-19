@@ -207,7 +207,7 @@ test.serial("the hero's Watch link plays the apps video", async (t) => {
   t.is(link.dataset.target, '#modal-video-apps');
   // without JavaScript, the link is the MP4 itself
   t.regex(link.getAttribute('href'), appsVideo('mp4'));
-  t.is(link.querySelector('time').textContent, '1:49');
+  t.is(link.querySelector('time').textContent, '2:00');
   // a screen reader hears which video it opens
   t.is(description(document, link), 'Forward Email on every device');
 
@@ -332,7 +332,7 @@ test.serial(
       card.querySelector('img').getAttribute('src'),
       terminalVideo('webp')
     );
-    t.is(card.querySelector('time').textContent, '1:44');
+    t.is(card.querySelector('time').textContent, '1:57');
     // a screen reader hears which video it opens
     t.is(description(document, card), 'Forward Email in your terminal');
 

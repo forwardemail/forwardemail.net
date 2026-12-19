@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "header_fields-parametrilla pyydetyt otsakkeet pienikirjaimisen nimen mukaan"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Tosi, kun kansiossa oli jo tämä viesti (sama Message-ID, päivämäärä, lähettäjä, vastaanottajat ja aihe): se viesti palautetaan eikä sitä tallenneta uudelleen"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Koko viesti (RFC 5322) yllä olevien kenttien sijaan"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", kun raw on base64 (säilyttää minkä tahansa merkistön tavut)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Milloin viesti vastaanotettiin (tallennetaan IMAP INTERNALDATE -arvoksi)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Listaa vain kansion viestit, jotka ovat muuttuneet tai saapuneet tämän MODSEQ-arvon jälkeen, kuten CHANGEDSINCE IMAPissa (RFC 7162): IMAPin, POP3:n tai tämän API:n kautta tehdyt lippu- ja tunnistemuutokset sekä kansioon lisätyt, kopioidut tai siirretyt viestit. Vaatii parametrin `folder`. Tulokset lajitellaan `modseq`-arvon mukaan vanhin muutos ensin, joten tallenna suurin näkemäsi `modseq` ja lähetä se seuraavalla kerralla. Kansiosta poistuneita viestejä ei listata."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "header_fields-kentässä palautettavat otsakkeet pilkuin eroteltuina (enintään 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

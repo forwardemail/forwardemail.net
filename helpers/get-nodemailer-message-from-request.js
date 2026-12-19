@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { Buffer } = require('node:buffer');
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
 const { Libmime } = require('libmime');
@@ -365,7 +366,12 @@ function getNodemailerMessageFromRequest(ctx) {
 
   // safeguard: raw must be a string (RFC 5322 message) — reject object forms
   // that could bypass disableFileAccess/disableUrlAccess (GHSA-p6gq-j5cr-w38f)
-  if (typeof message.raw !== 'undefined' && typeof message.raw !== 'string')
+  // (a Buffer is the message's bytes, decoded here from a base64 import)
+  if (
+    typeof message.raw !== 'undefined' &&
+    typeof message.raw !== 'string' &&
+    !Buffer.isBuffer(message.raw)
+  )
     throw Boom.badRequest(
       '"raw" must be a string containing a complete RFC 5322 message'
     );

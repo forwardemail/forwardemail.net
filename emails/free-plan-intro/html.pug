@@ -60,7 +60,7 @@ block content
                 = t("A short tour of forwarding, encrypted mailboxes, sending, calendars and contacts, and the API.")
                 = " "
                 a.font-weight-bold(href=`${faq}#what-is-forward-email`)= t("What is Forward Email?")
-              +introVideo("forward-email", `${web}#video`, t("Watch the video (1:58)"))
+              +introVideo("forward-email", `${web}#video`, t("Watch the video (2:10)"))
             .p-3
               h2.h4= t("Features")
               include ../_features
@@ -68,14 +68,15 @@ block content
               h2.h4= t("New apps for every device")
               p.card-text
                 != t('Forward Email has its own <a href="%s">apps for macOS, Windows, Linux, Android, and iOS</a>, and <a href="%s">webmail</a> for any browser. They come with a mailbox on the Enhanced Protection plan.', `${faq}#do-you-have-desktop-and-mobile-apps`, `${faq}#do-you-offer-a-webmail-client`)
-              +introVideo("forward-email-apps", `${web}/download#video`, t("Watch the apps video (1:49)"))
+              p.card-text= t("Add Gmail, Outlook, Yahoo, iCloud or any IMAP and SMTP account beside your Forward Email mailboxes, bring your old mail over from .mbox, .eml and Outlook .pst files, and turn on a private AI assistant with your own provider or a local model if you want one.")
+              +introVideo("forward-email-apps", `${web}/download#video`, t("Watch the apps video (2:00)"))
               .mt-3
                 a.btn.btn-outline-dark(href=`${web}/download`)= t("See all downloads")
             .p-3
               h2.h4= t("Your inbox in a terminal")
               p.card-text
                 != t('The <a href="%s">same app runs in any terminal</a>, with the mouse, keyboard shortcuts, and desktop notifications. Install it with one command.', `${faq}#do-you-have-a-terminal-app`)
-              +introVideo("forward-email-terminal", `${web}/download#video-terminal`, t("Watch the terminal video (1:44)"))
+              +introVideo("forward-email-terminal", `${web}/download#video-terminal`, t("Watch the terminal video (1:57)"))
               p.card-text.mt-3.mb-0
                 != t('Comparing clients? <a href="%s" target="_blank" rel="noopener noreferrer" class="font-weight-bold notranslate">Terminal Email</a> is our guide to terminal email clients for Linux, macOS, Windows, BSD, and Android.', "https://terminalemail.com")
             .p-3.bg-light
@@ -89,7 +90,6 @@ block content
               h2.h4= t("Coming in 2027, at no extra cost")
               .text-left
                 +introRow(t("A datacenter in the EU"), t("Mail for your domain processed and stored in the European Union."), `${faq}#can-i-keep-my-email-processing-and-storage-in-the-eu-data-residency`, t("EU data residency"))
-                +introRow(t("Any email provider in our apps and webmail"), t("Add accounts from any IMAP and SMTP service beside your Forward Email mailboxes."), `${web}/download`, t("The apps"))
                 +introRow(t("Newsletters and campaigns, built in"), t("Manage lists and send campaigns from your account."), `${faq}#do-you-support-newsletters-or-mailing-lists-for-marketing-related-email`, t("Newsletters today"))
               p.card-text.mt-3.mb-0
                 strong= t("All of these come at no extra cost.")

@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Os cabeçalhos pedidos com header_fields, por nome em minúsculas"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Verdadeiro quando a pasta já tinha esta mensagem (mesmo Message-ID, data, remetente, destinatários e assunto): essa mensagem é devolvida, não guardada de novo"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "A mensagem inteira (RFC 5322), em vez dos campos acima"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" quando raw está em base64 (mantém os bytes de qualquer conjunto de caracteres)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Quando a mensagem foi recebida (guardada como INTERNALDATE do IMAP)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Lista apenas as mensagens da pasta que mudaram ou chegaram depois deste MODSEQ, como CHANGEDSINCE no IMAP (RFC 7162): alterações de sinalizadores e etiquetas feitas por IMAP, POP3 ou esta API, e mensagens adicionadas, copiadas ou movidas para ela. Requer `folder`. Os resultados são ordenados por `modseq`, da alteração mais antiga, portanto guarde o maior `modseq` que recebeu e envie-o na próxima vez. Mensagens que saíram da pasta não são listadas."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Cabeçalhos a devolver em header_fields, separados por vírgulas (até 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

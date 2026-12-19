@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Les en-têtes demandés avec header_fields, par nom en minuscules"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Vrai si le dossier contenait déjà ce message (même Message-ID, date, expéditeur, destinataires et objet) : ce message est renvoyé, pas enregistré à nouveau"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Le message entier (RFC 5322), au lieu des champs ci-dessus"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "« base64 » quand raw est en base64 (conserve les octets de tout jeu de caractères)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date de réception du message (conservée comme INTERNALDATE IMAP)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Liste uniquement les messages du dossier modifiés ou arrivés après ce MODSEQ, comme CHANGEDSINCE en IMAP (RFC 7162) : modifications d’indicateurs et de libellés faites via IMAP, POP3 ou cette API, et messages ajoutés, copiés ou déplacés dans le dossier. Nécessite `folder`. Les résultats sont triés par `modseq`, la modification la plus ancienne en premier : conservez le `modseq` le plus élevé reçu et envoyez-le la fois suivante. Les messages qui ont quitté le dossier ne sont pas listés."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "En-têtes à renvoyer dans header_fields, séparés par des virgules (10 au plus)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

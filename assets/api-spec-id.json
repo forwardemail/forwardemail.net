@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Header yang diminta dengan header_fields, menurut nama huruf kecil"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "True jika folder sudah berisi pesan ini (Message-ID, tanggal, pengirim, penerima, dan subjek yang sama): pesan itu dikembalikan, tidak disimpan lagi"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Seluruh pesan (RFC 5322), sebagai ganti kolom di atas"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" bila raw berupa base64 (menjaga byte set karakter apa pun)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Kapan pesan diterima (disimpan sebagai IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Hanya menampilkan pesan di folder yang berubah atau tiba setelah MODSEQ ini, seperti CHANGEDSINCE melalui IMAP (RFC 7162): perubahan tanda dan label yang dibuat melalui IMAP, POP3, atau API ini, serta pesan yang ditambahkan, disalin, atau dipindahkan ke dalamnya. Memerlukan `folder`. Hasil diurutkan menurut `modseq`, perubahan terlama lebih dulu, jadi simpan `modseq` tertinggi yang telah Anda lihat dan kirimkan pada permintaan berikutnya. Pesan yang telah keluar dari folder tidak ditampilkan."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Header yang dikembalikan di header_fields, dipisah koma (maks. 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

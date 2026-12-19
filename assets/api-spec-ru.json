@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Заголовки, запрошенные через header_fields, по имени в нижнем регистре"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Истина, если в папке уже было это письмо (те же Message-ID, дата, отправитель, получатели и тема): возвращается это письмо, повторно оно не сохраняется"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Всё письмо (RFC 5322) вместо полей выше"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", если raw в base64 (сохраняет байты любой кодировки)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Когда письмо было получено (сохраняется как IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Возвращает только сообщения папки, которые изменились или поступили после этого MODSEQ, как CHANGEDSINCE в IMAP (RFC 7162): изменения флагов и меток через IMAP, POP3 или этот API, а также сообщения, добавленные, скопированные или перемещённые в папку. Требует `folder`. Результаты отсортированы по `modseq`, начиная с самого старого изменения, поэтому сохраните наибольший полученный `modseq` и отправьте его в следующий раз. Сообщения, покинувшие папку, не выводятся."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Заголовки для header_fields через запятую (до 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The header fields asked for with header_fields, by lowercase name"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "True when the folder already held this message (the same Message-ID, date, sender, recipients and subject): that message is returned, not saved again"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "The whole message (RFC 5322), instead of the fields above"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" when raw is base64 (keeps the bytes of any charset)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the message was received (kept as its IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "List only the messages of the folder that changed or arrived after this MODSEQ, as CHANGEDSINCE over IMAP (RFC 7162): flag and label changes made over IMAP, POP3 or this API, and messages appended, copied or moved in. Requires `folder`. Results are sorted by `modseq`, oldest change first, so keep the highest `modseq` you have seen and send it next time. Messages that left the folder are not listed."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Header fields to return in header_fields, comma-separated (up to 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

@@ -44,6 +44,11 @@ mixin feHero
             i.fa.fa-paper-plane.fe-chip__icon--success(aria-hidden="true")
             = t("Unlimited outbound email from $%d/mo", planPricing.enhanced)
 
+          //- Opt-in AI in the apps (see the panel in _fe-product)
+          a.fe-chip.fe-hero__offer(href="#fe-ai")
+            i.fa.fa-magic.fe-chip__icon--primary(aria-hidden="true")
+            = t("Opt-in, private AI in our apps")
+
           .fe-hero__trust
             p.fe-hero__trust-label.fe-label= t("Trusted by 1.6M+ domains")
             ul.fe-hero__logos

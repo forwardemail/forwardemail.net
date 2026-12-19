@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Hlavičky vyžádané přes header_fields podle názvu malými písmeny"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "True, pokud složka tuto zprávu už obsahovala (stejné Message-ID, datum, odesílatel, příjemci a předmět): vrátí se tato zpráva a znovu se neuloží"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Celá zpráva (RFC 5322) místo polí výše"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", když je raw v base64 (zachová bajty libovolné znakové sady)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Kdy byla zpráva přijata (uloží se jako IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Vypíše jen zprávy složky, které se změnily nebo přibyly po této hodnotě MODSEQ, jako CHANGEDSINCE přes IMAP (RFC 7162): změny příznaků a štítků provedené přes IMAP, POP3 nebo toto API a zprávy do složky přidané, zkopírované nebo přesunuté. Vyžaduje `folder`. Výsledky jsou seřazeny podle `modseq`, od nejstarší změny, takže si uložte nejvyšší viděnou hodnotu `modseq` a příště ji pošlete. Zprávy, které ze složky odešly, se nevypisují."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Hlavičky vrácené v header_fields, oddělené čárkami (až 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { Buffer } = require('node:buffer');
 const Boom = require('@hapi/boom');
 const MailComposer = require('nodemailer/lib/mail-composer');
 const ObjectID = require('bson-objectid');
@@ -614,6 +615,27 @@ function notifyFlagChange(
 
 // A header that appears more than once is parsed as an array; like
 // Threads.getThreadId, use the last one. Undefined when the header is absent.
+// A parsed header as one line of text: addresses as "Name <address>",
+// repeated fields joined, at most 1000 characters.
+function headerFieldText(value) {
+  if (value === undefined || value === null) return '';
+  if (Array.isArray(value))
+    return value
+      .map((item) => headerFieldText(item))
+      .filter(Boolean)
+      .join(', ')
+      .slice(0, 1000);
+  if (typeof value === 'object') {
+    if (Array.isArray(value.group)) return headerFieldText(value.group);
+    const { name, address } = value;
+    if (address) return name ? `${name} <${address}>` : String(address);
+    if (value.value !== undefined) return headerFieldText(value.value);
+    return '';
+  }
+
+  return String(value).replace(/\s+/g, ' ').trim().slice(0, 1000);
+}
+
 function lastHeaderValue(value) {
   const last = [value || []].flat().pop();
   if (typeof last !== 'string') return undefined;
@@ -799,6 +821,32 @@ async function json(ctx, message, { lightweight = false } = {}) {
     // updated_at
     updated_at: message.updated_at
   };
+
+  //
+  // Any header fields a client shows as columns of its message list (as
+  // Thunderbird's custom columns): `?header_fields=x-mailer,list-id`, up to
+  // 10 names. Read from the headers WildDuck parsed when the message was
+  // stored, so this costs no MIME rebuild.
+  //
+  if (isSANB(ctx.query.header_fields)) {
+    const parsedHeader = message.mimeTree?.parsedHeader || {};
+    const names = [
+      ...new Set(
+        ctx.query.header_fields
+          .toLowerCase()
+          .split(',')
+          .map((name) => name.trim())
+          .filter((name) => /^[\u0021-\u0039\u003B-\u007E]{1,76}$/.test(name))
+      )
+    ].slice(0, 10);
+    object.header_fields = {};
+    for (const name of names) {
+      // (its own fields only: "constructor" is a header name like any other)
+      if (!Object.hasOwn(parsedHeader, name)) continue;
+      const text = headerFieldText(parsedHeader[name]);
+      if (text) object.header_fields[name] = text;
+    }
+  }
 
   // Lightweight list responses still need the identity fields used to render
   // mailbox rows, and the threading headers clients use to group them.
@@ -1461,6 +1509,38 @@ async function create(ctx) {
   if (!_.isPlainObject(ctx.request.body))
     throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
 
+  //
+  // An import (a message from an .mbox or .eml file) can send it byte for
+  // byte as base64, so a message in an 8-bit charset other than UTF-8 is
+  // not damaged on its way as JSON text, and can say when it was received
+  // (kept as its INTERNALDATE, as IMAP APPEND keeps one).
+  //
+  if (body.raw_encoding !== undefined) {
+    if (body.raw_encoding !== 'base64' || !isSANB(body.raw))
+      throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
+    // (Buffer skips what is not base64, so the length says if any was)
+    const { raw } = body;
+    const padding = raw.endsWith('==') ? 2 : raw.endsWith('=') ? 1 : 0;
+    body.raw = Buffer.from(raw, 'base64');
+    if (
+      body.raw.length === 0 ||
+      body.raw.length !== Math.floor((raw.length * 3) / 4) - padding
+    )
+      throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
+  }
+
+  let receivedAt;
+  if (body.received_at !== undefined) {
+    receivedAt = new Date(body.received_at);
+    if (
+      !isSANB(body.received_at) ||
+      Number.isNaN(receivedAt.getTime()) ||
+      receivedAt.getTime() < 0 ||
+      receivedAt.getTime() > Date.now() + 24 * 60 * 60 * 1000
+    )
+      throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
+  }
+
   // validate everything before a folder is created for the message
   const requestedPath = body.folder === undefined ? 'INBOX' : body.folder;
   const folderPath = getFolderPath(ctx, requestedPath);
@@ -1479,6 +1559,11 @@ async function create(ctx) {
   } catch (err) {
     throw Boom.badRequest(err.message);
   }
+
+  // (as large as a message the MX server takes, as the request is allowed
+  // to be larger for a message sent as base64)
+  if (raw.length > bytes(env.SMTP_MESSAGE_MAX_SIZE))
+    throw Boom.entityTooLarge();
 
   // Find or create the target mailbox
   let mailbox = await findFolderByPath(ctx, requestedPath);
@@ -1513,12 +1598,14 @@ async function create(ctx) {
       ctx.instance,
       mailbox.path,
       flags,
-      mail.date || new Date(),
+      receivedAt || mail.date || new Date(),
       raw,
       {
         ...ctx.state.session,
-        // don't append duplicate messages
-        checkForExisting: true
+        // A message the folder already holds (the same Message-ID, date,
+        // sender, recipients and subject) is answered with the one there,
+        // so a retried request or import adds no copies.
+        checkForExistingInMailbox: true
       }
     );
 
@@ -1559,6 +1646,7 @@ async function create(ctx) {
     }
 
     ctx.body = await json(ctx, message);
+    if (response.existing) ctx.body.existing = true;
   } catch (_err) {
     // since we use multiArgs from pify
     // if a promise that was wrapped with multiArgs: true

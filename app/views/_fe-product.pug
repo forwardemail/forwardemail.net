@@ -135,6 +135,37 @@ mixin feProduct
                   | +
           p.fe-sending__unit= t("messages per day, unlocked as your reputation grows")
 
+      //- Opt-in AI in the apps and webmail (mail.forwardemail.net,
+      //- docs/ai-assistant.md): off until turned on, the user's own provider
+      //- or a local model, called straight from the device.
+      #fe-ai.fe-panel.fe-sending.fe-ai
+        div
+          p.fe-eyebrow.fe-label
+            i.fa.fa-magic(aria-hidden="true")
+            = t("Opt-in AI")
+          h3.fe-display-sm.fe-sending__title= t("Private AI in your inbox, only if you want it.")
+          p.fe-text.fe-sending__body
+            = t("Our apps and webmail can draft replies, rewrite what you write and answer questions about your mail. It stays off until you turn it on.")
+            = " "
+            = t("Bring your own provider, or run a model on your own computer with Ollama or LM Studio. Your mail goes straight from your device to the provider you choose, never through our servers, and an encrypted message is never sent.")
+          a.fe-feature__link(
+            href="https://github.com/forwardemail/mail.forwardemail.net/blob/main/docs/ai-assistant.md",
+            target="_blank",
+            rel="noopener noreferrer"
+          )= t("How the AI assistant works")
+        div
+          ul.fe-sending__tiers(aria-label=t("AI providers you can use"))
+            li.fe-chip
+              i.fa.fa-laptop.fe-chip__icon--success(aria-hidden="true")
+              = t("Ollama (local)")
+            li.fe-chip
+              i.fa.fa-laptop.fe-chip__icon--success(aria-hidden="true")
+              = t("LM Studio (local)")
+            each name in ["OpenAI", "Anthropic", "Google Gemini", "Groq", "DeepSeek", "xAI Grok", "OpenRouter"]
+              li.fe-chip= name
+            li.fe-chip= t("Any OpenAI-compatible server")
+          p.fe-sending__unit= t("Off by default, per account. Your key stays on your device.")
+
 mixin feStep(num, dot, title, desc)
   li.fe-stepper__step
     span.fe-stepper__num.fe-code= num

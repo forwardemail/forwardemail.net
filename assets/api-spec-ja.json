@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "header_fields で指定したヘッダー（小文字の名前ごと）"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "フォルダーにこのメッセージ（Message-ID、日付、差出人、宛先、件名が同じ）が既にあるとき true：そのメッセージを返し、再保存しません"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "上のフィールドの代わりにメッセージ全体（RFC 5322）"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "raw が base64 のときは \"base64\"（どの文字コードのバイトも保持）"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "メッセージの受信日時（IMAP の INTERNALDATE として保存）"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "この MODSEQ 以降に変更または追加されたフォルダ内のメッセージのみを一覧表示します。IMAP の CHANGEDSINCE（RFC 7162）と同様で、IMAP・POP3・この API によるフラグとラベルの変更、およびフォルダに追加・コピー・移動されたメッセージが対象です。`folder` が必要です。結果は `modseq` 順（古い変更から）に並ぶため、受け取った最大の `modseq` を保存し、次回はその値を送信してください。フォルダから移動・削除されたメッセージは表示されません。"
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "header_fields で返すヘッダー（カンマ区切り、最大 10）",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

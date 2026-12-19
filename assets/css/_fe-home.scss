@@ -662,6 +662,10 @@ html.no-js .fe-console__rail-wrap {
   border-color: var(--fe-border-strong);
 }
 
+.fe-hero__offer + .fe-hero__offer {
+  margin-inline-start: var(--fe-space-2);
+}
+
 .fe-sending {
   display: grid;
   gap: var(--fe-space-6);

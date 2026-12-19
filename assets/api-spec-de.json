@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Die mit header_fields angefragten Kopfzeilen, nach kleingeschriebenem Namen"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Wahr, wenn der Ordner diese Nachricht schon hatte (gleiche Message-ID, gleiches Datum, gleicher Absender, gleiche Empfänger und gleicher Betreff): diese wird zurückgegeben, nicht erneut gespeichert"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Die ganze Nachricht (RFC 5322) statt der Felder oben"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "„base64“, wenn raw Base64 ist (erhält die Bytes jedes Zeichensatzes)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Wann die Nachricht empfangen wurde (als IMAP-INTERNALDATE gespeichert)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Listet nur die Nachrichten des Ordners auf, die sich nach diesem MODSEQ geändert haben oder eingegangen sind, wie CHANGEDSINCE über IMAP (RFC 7162): Änderungen an Flags und Labels über IMAP, POP3 oder diese API sowie hinzugefügte, kopierte oder hineinverschobene Nachrichten. Erfordert `folder`. Die Ergebnisse sind nach `modseq` sortiert, älteste Änderung zuerst. Speichern Sie also den höchsten gesehenen `modseq` und senden Sie ihn beim nächsten Mal. Nachrichten, die den Ordner verlassen haben, werden nicht aufgeführt."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Kopfzeilen für header_fields, durch Kommas getrennt (bis zu 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

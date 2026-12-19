@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "通过 header_fields 请求的邮件头，按小写名称"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "文件夹中已有此邮件（相同的 Message-ID、日期、发件人、收件人和主题）时为 true：返回该邮件，不再重复保存"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "完整邮件（RFC 5322），替代上述字段"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "raw 为 base64 时填 \"base64\"（保留任何字符集的字节）"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "邮件的接收时间（保存为 IMAP INTERNALDATE）"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "仅列出该文件夹中在此 MODSEQ 之后发生更改或新到达的邮件，相当于 IMAP 的 CHANGEDSINCE（RFC 7162）：包括通过 IMAP、POP3 或此 API 所做的标志和标签更改，以及追加、复制或移入该文件夹的邮件。需要提供 `folder`。结果按 `modseq` 排序，最早的更改在前，因此请保存您见到的最大 `modseq`，并在下次请求时发送。已离开该文件夹的邮件不会列出。"
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "在 header_fields 中返回的邮件头，逗号分隔（最多 10 个）",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

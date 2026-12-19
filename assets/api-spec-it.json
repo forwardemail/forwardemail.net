@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Le intestazioni richieste con header_fields, per nome in minuscolo"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Vero se la cartella conteneva già questo messaggio (stesso Message-ID, data, mittente, destinatari e oggetto): viene restituito quel messaggio, senza salvarlo di nuovo"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "L’intero messaggio (RFC 5322), invece dei campi sopra"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" quando raw è in base64 (mantiene i byte di qualsiasi set di caratteri)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Quando il messaggio è stato ricevuto (salvato come INTERNALDATE IMAP)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Elenca solo i messaggi della cartella modificati o arrivati dopo questo MODSEQ, come CHANGEDSINCE in IMAP (RFC 7162): modifiche a flag ed etichette fatte tramite IMAP, POP3 o questa API, e messaggi aggiunti, copiati o spostati nella cartella. Richiede `folder`. I risultati sono ordinati per `modseq`, dalla modifica più vecchia, quindi conserva il `modseq` più alto ricevuto e invialo la volta successiva. I messaggi usciti dalla cartella non vengono elencati."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Intestazioni da restituire in header_fields, separate da virgole (fino a 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

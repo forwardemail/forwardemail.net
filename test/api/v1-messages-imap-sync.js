@@ -588,6 +588,164 @@ test('the API only stores flags IMAP clients can read', async (t) => {
   t.is(created.status, 400);
 });
 
+test('an imported message keeps its bytes and when it was received', async (t) => {
+  // An 8-bit body in Latin-1, not valid UTF-8: sent as base64 it is not
+  // damaged on its way as JSON text.
+  const raw = Buffer.concat([
+    Buffer.from(
+      'From: Ann <ann@example.com>\r\nTo: bob@example.com\r\nSubject: imported\r\nMessage-ID: <imported-1@example.com>\r\nX-Mailer: Test Mailer 1.0\r\nDate: Mon, 01 Jan 2024 12:00:00 +0000\r\nContent-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: 8bit\r\n\r\nCaf'
+    ),
+    Buffer.from([0xe9, 0x0d, 0x0a])
+  ]);
+  const receivedAt = '2024-01-01T12:00:05.000Z';
+  const created = await t.context.api
+    .post('/v1/messages')
+    .set('Authorization', t.context.auth)
+    .send({
+      folder: 'Imported',
+      raw: raw.toString('base64'),
+      raw_encoding: 'base64',
+      received_at: receivedAt,
+      flags: ['\\Seen']
+    });
+  t.is(created.status, 200);
+
+  const { imapFlow } = t.context;
+  const lock = await imapFlow.getMailboxLock('Imported');
+  try {
+    const message = await imapFlow.fetchOne(
+      '*',
+      { source: true, internalDate: true, flags: true },
+      { uid: false }
+    );
+    t.true(message.source.equals(raw));
+    t.is(message.internalDate.toISOString(), receivedAt);
+    t.true(message.flags.has('\\Seen'));
+  } finally {
+    lock.release();
+  }
+
+  // Any header can be listed, as a column of a message list.
+  const listed = await t.context.api
+    .get(
+      '/v1/messages?folder=Imported&lightweight=true&header_fields=X-Mailer,from,bad%20name,constructor,__proto__'
+    )
+    .set('Authorization', t.context.auth);
+  t.is(listed.status, 200);
+  t.deepEqual(listed.body[0].header_fields, {
+    'x-mailer': 'Test Mailer 1.0',
+    from: 'Ann <ann@example.com>'
+  });
+
+  // And it is read back byte for byte for a backup.
+  const read = await t.context.api
+    .get(`/v1/messages/${created.body.id}?eml=true`)
+    .set('Authorization', t.context.auth)
+    .buffer(true)
+    .parse((res, fn) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => fn(null, Buffer.concat(chunks)));
+    });
+  t.is(read.status, 200);
+  t.true(read.body.equals(raw));
+
+  // The same message again is not saved twice in that folder...
+  const again = await t.context.api
+    .post('/v1/messages')
+    .set('Authorization', t.context.auth)
+    .send({
+      folder: 'Imported',
+      raw: raw.toString('base64'),
+      raw_encoding: 'base64'
+    });
+  t.is(again.status, 200);
+  t.true(again.body.existing);
+  t.is(again.body.id, created.body.id);
+  // ...but is in another folder.
+  const elsewhere = await t.context.api
+    .post('/v1/messages')
+    .set('Authorization', t.context.auth)
+    .send({
+      folder: 'Imported 2',
+      raw: raw.toString('base64'),
+      raw_encoding: 'base64'
+    });
+  t.is(elsewhere.status, 200);
+  t.falsy(elsewhere.body.existing);
+  t.not(elsewhere.body.id, created.body.id);
+
+  // Anything else is refused before a folder is made for it.
+  for (const body of [
+    { raw: 'not base64 at all', raw_encoding: 'hex' },
+    // (text, a wrapped line or nothing at all is not base64)
+    { raw: 'not base64 at all', raw_encoding: 'base64' },
+    { raw: `${raw.toString('base64')}\r\n`, raw_encoding: 'base64' },
+    { raw: '====', raw_encoding: 'base64' },
+    { raw: raw.toString('base64'), raw_encoding: 'base64', received_at: 5 },
+    {
+      raw: raw.toString('base64'),
+      raw_encoding: 'base64',
+      received_at: 'soon'
+    },
+    {
+      raw: raw.toString('base64'),
+      raw_encoding: 'base64',
+      received_at: new Date(Date.now() + 7 * 864e5).toISOString()
+    }
+  ]) {
+    const res = await t.context.api
+      .post('/v1/messages')
+      .set('Authorization', t.context.auth)
+      .send({ folder: 'Imported', ...body });
+    t.is(res.status, 400, `body ${JSON.stringify(body).slice(0, 60)}`);
+  }
+});
+
+test('a message sent again is not added twice to its folder', async (t) => {
+  const raw = Buffer.from(
+    'From: Ann <ann@example.com>\r\nTo: bob@example.com\r\nSubject: Coffee\r\nMessage-ID: <utf8-1@example.com>\r\nDate: Mon, 01 Jan 2024 12:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\nCaf\u00E9 \u2615\r\n'
+  );
+  const send = (body) =>
+    t.context.api
+      .post('/v1/messages?raw=false&nodemailer=false')
+      .set('Authorization', t.context.auth)
+      .send({ folder: 'Text', raw: raw.toString(), ...body });
+
+  const created = await send({});
+  t.is(created.status, 200);
+  // (asked for no source: the answer is only what the message is)
+  t.is(created.body.raw, undefined);
+  t.falsy(created.body.existing);
+
+  // The same message sent again is the one already there.
+  const again = await send({});
+  t.is(again.status, 200);
+  t.true(again.body.existing);
+  t.is(again.body.id, created.body.id);
+
+  // Another message with the same Message-ID is not.
+  const other = await send({
+    raw: raw.toString().replace('Subject: Coffee', 'Subject: Re: Coffee')
+  });
+  t.is(other.status, 200);
+  t.falsy(other.body.existing);
+  t.not(other.body.id, created.body.id);
+
+  // With no Message-ID of their own, two messages with the same header
+  // fields and another body are two messages (and each is saved once).
+  const bare = raw.toString().replace(/^Message-ID: .*\r\n/m, '');
+  const alert = await send({ raw: bare });
+  const another = await send({ raw: `${bare}More.\r\n` });
+  const alertAgain = await send({ raw: bare });
+  t.is(another.status, 200);
+  t.falsy(alert.body.existing);
+  t.falsy(another.body.existing);
+  t.not(another.body.id, alert.body.id);
+  t.true(alertAgain.body.existing);
+  t.is(alertAgain.body.id, alert.body.id);
+});
+
 test('INBOX is matched in any case, as over IMAP', async (t) => {
   const { uid, id } = await appendMessage(t, 'INBOX', 'inbox case');
 

@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Los encabezados pedidos con header_fields, por nombre en minúsculas"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Verdadero cuando la carpeta ya tenía este mensaje (el mismo Message-ID, fecha, remitente, destinatarios y asunto): se devuelve ese mensaje y no se guarda de nuevo"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "El mensaje completo (RFC 5322), en lugar de los campos anteriores"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" cuando raw está en base64 (conserva los bytes de cualquier juego de caracteres)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Cuándo se recibió el mensaje (se guarda como su INTERNALDATE de IMAP)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Lista solo los mensajes de la carpeta que cambiaron o llegaron después de este MODSEQ, como CHANGEDSINCE en IMAP (RFC 7162): cambios de indicadores y etiquetas hechos por IMAP, POP3 o esta API, y mensajes añadidos, copiados o movidos a ella. Requiere `folder`. Los resultados se ordenan por `modseq`, primero el cambio más antiguo, así que guarde el `modseq` más alto que haya visto y envíelo la próxima vez. Los mensajes que salieron de la carpeta no se listan."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Encabezados que devolver en header_fields, separados por comas (hasta 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

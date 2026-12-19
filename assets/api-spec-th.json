@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "ส่วนหัวที่ขอด้วย header_fields ตามชื่อตัวพิมพ์เล็ก"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "เป็นจริงเมื่อโฟลเดอร์มีข้อความนี้อยู่แล้ว (Message-ID วันที่ ผู้ส่ง ผู้รับ และหัวเรื่องเดียวกัน): จะส่งคืนข้อความนั้นและไม่บันทึกซ้ำ"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "ข้อความทั้งหมด (RFC 5322) แทนฟิลด์ด้านบน"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" เมื่อ raw เป็น base64 (คงไบต์ของทุกชุดอักขระ)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่ได้รับข้อความ (เก็บเป็น IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "แสดงเฉพาะข้อความในโฟลเดอร์ที่มีการเปลี่ยนแปลงหรือเข้ามาหลังจาก MODSEQ นี้ เช่นเดียวกับ CHANGEDSINCE ใน IMAP (RFC 7162): การเปลี่ยนแปลงแฟล็กและป้ายกำกับที่ทำผ่าน IMAP, POP3 หรือ API นี้ และข้อความที่ถูกเพิ่ม คัดลอก หรือย้ายเข้ามา ต้องระบุ `folder` ผลลัพธ์เรียงตาม `modseq` โดยเริ่มจากการเปลี่ยนแปลงที่เก่าที่สุด ดังนั้นให้เก็บค่า `modseq` สูงสุดที่ได้รับไว้และส่งค่านั้นในครั้งถัดไป ข้อความที่ออกจากโฟลเดอร์ไปแล้วจะไม่แสดง"
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "ส่วนหัวที่จะส่งกลับใน header_fields คั่นด้วยจุลภาค (สูงสุด 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

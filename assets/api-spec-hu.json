@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A header_fields-szel kért fejlécek kisbetűs név szerint"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Igaz, ha a mappában már megvolt ez az üzenet (ugyanaz a Message-ID, dátum, feladó, címzettek és tárgy): azt az üzenetet adja vissza, nem menti újra"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "A teljes üzenet (RFC 5322) a fenti mezők helyett"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", ha a raw base64 (bármely karakterkészlet bájtjait megőrzi)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Az üzenet érkezésének ideje (IMAP INTERNALDATE-ként tárolva)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Csak a mappa azon üzeneteit listázza, amelyek ezen MODSEQ után változtak vagy érkeztek, mint a CHANGEDSINCE IMAP-on (RFC 7162): az IMAP-on, POP3-on vagy ezen az API-n végzett jelölő- és címkeváltozások, valamint a mappába felvett, másolt vagy áthelyezett üzenetek. A `folder` megadása kötelező. Az eredmények `modseq` szerint rendezettek, a legrégebbi változással kezdve, ezért őrizze meg a legnagyobb látott `modseq` értéket, és legközelebb azt küldje el. A mappából távozott üzenetek nem szerepelnek."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "A header_fields-ben visszaadandó fejlécek vesszővel elválasztva (legfeljebb 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

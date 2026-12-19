@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Заголовки, запитані через header_fields, за назвою в нижньому регістрі"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Істина, якщо в теці вже був цей лист (ті самі Message-ID, дата, відправник, одержувачі й тема): повертається цей лист, повторно він не зберігається"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Увесь лист (RFC 5322) замість полів вище"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", якщо raw у base64 (зберігає байти будь-якого кодування)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Коли лист отримано (зберігається як IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Повертає лише повідомлення папки, які змінилися або надійшли після цього MODSEQ, як CHANGEDSINCE в IMAP (RFC 7162): зміни прапорців і міток через IMAP, POP3 або цей API, а також повідомлення, додані, скопійовані чи переміщені до папки. Потребує `folder`. Результати відсортовано за `modseq`, починаючи з найстарішої зміни, тож збережіть найбільший отриманий `modseq` і надішліть його наступного разу. Повідомлення, що покинули папку, не виводяться."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Заголовки для header_fields через кому (до 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

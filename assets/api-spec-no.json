@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Hodene det ble spurt om med header_fields, etter navn med små bokstaver"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Sann når mappen allerede hadde denne meldingen (samme Message-ID, dato, avsender, mottakere og emne): den meldingen returneres og lagres ikke på nytt"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Hele meldingen (RFC 5322) i stedet for feltene over"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" når raw er base64 (beholder bytene i alle tegnsett)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Når meldingen ble mottatt (lagret som IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Viser bare meldingene i mappen som er endret eller har kommet etter denne MODSEQ, som CHANGEDSINCE over IMAP (RFC 7162): endringer av flagg og etiketter gjort over IMAP, POP3 eller dette API-et, og meldinger lagt til, kopiert eller flyttet inn. Krever `folder`. Resultatene sorteres etter `modseq`, eldste endring først, så ta vare på den høyeste `modseq` du har sett og send den neste gang. Meldinger som har forlatt mappen, vises ikke."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Hoder som returneres i header_fields, kommaseparert (opptil 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

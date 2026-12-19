@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "De met header_fields gevraagde headers, op naam in kleine letters"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Waar als de map dit bericht al had (dezelfde Message-ID, datum, afzender, ontvangers en onderwerp): dat bericht wordt teruggegeven, niet opnieuw opgeslagen"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Het hele bericht (RFC 5322), in plaats van de velden hierboven"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" als raw base64 is (behoudt de bytes van elke tekenset)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Wanneer het bericht is ontvangen (bewaard als IMAP-INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Toont alleen de berichten van de map die na deze MODSEQ zijn gewijzigd of binnengekomen, zoals CHANGEDSINCE via IMAP (RFC 7162): wijzigingen van vlaggen en labels via IMAP, POP3 of deze API, en berichten die zijn toegevoegd, gekopieerd of verplaatst naar de map. Vereist `folder`. Resultaten zijn gesorteerd op `modseq`, oudste wijziging eerst, dus bewaar de hoogste `modseq` die u hebt gezien en stuur die de volgende keer mee. Berichten die de map hebben verlaten, worden niet getoond."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Headers om in header_fields terug te geven, gescheiden door komma's (max. 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

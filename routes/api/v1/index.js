@@ -690,7 +690,13 @@ router
     '/messages',
     bodyParser({
       formLimit: bytes('51MB'),
-      jsonLimit: bytes('51MB')
+      // the largest message as base64 (an import keeps its bytes so), and
+      // room for the rest of the request; the message itself is held to
+      // the largest size by `create`
+      jsonLimit: Math.max(
+        bytes('51MB'),
+        Math.ceil((bytes(env.SMTP_MESSAGE_MAX_SIZE) * 4) / 3) + bytes('1MB')
+      )
     }),
     api.v1.messages.create
   )

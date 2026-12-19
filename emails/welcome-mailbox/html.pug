@@ -21,7 +21,13 @@ block content
           {
             href: `${config.urls.web}/${locale}/faq#do-you-support-receiving-email-with-imap`,
             text: t("Email Client Setup")
-          },
+          }
+        ]
+      },
+      {
+        title: t("Bring your old mail"),
+        body: t("In our apps or the web app, open Settings → Import & export and choose your .mbox, .eml or Outlook .pst files (from Gmail, Outlook, Yahoo, Apple Mail, Proton Mail and others). Each message lands in its folder once, read and starred as before. You can also add your other accounts beside this one."),
+        links: [
           {
             href: `${config.urls.web}/${locale}/faq#how-do-i-import-and-migrate-my-existing-mailbox`,
             text: t("Import & Migrate Your Mailbox")
@@ -107,6 +113,8 @@ block content
             each section, index in mailboxSections
               .p-3(class=index % 2 === 0 ? "bg-light" : undefined)
                 h2.h4= section.title
+                if section.body
+                  p.card-text.mx-auto.mb-3(style="max-width: 32rem")= section.body
                 ul.list-inline.mb-0
                   each link in section.links
                     li.list-inline-item.mb-2

@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "header_fields로 요청한 헤더, 소문자 이름별"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "폴더에 이 메시지(같은 Message-ID, 날짜, 보낸 사람, 받는 사람, 제목)가 이미 있으면 true: 그 메시지를 반환하고 다시 저장하지 않습니다"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "위 필드 대신 전체 메시지(RFC 5322)"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "raw가 base64일 때 \"base64\" (모든 문자 집합의 바이트 유지)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "메시지를 받은 시각 (IMAP INTERNALDATE로 저장)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "이 MODSEQ 이후에 변경되었거나 도착한 폴더의 메시지만 나열합니다. IMAP의 CHANGEDSINCE(RFC 7162)와 같으며, IMAP, POP3 또는 이 API로 변경된 플래그와 레이블, 그리고 폴더에 추가, 복사 또는 이동된 메시지가 포함됩니다. `folder`가 필요합니다. 결과는 가장 오래된 변경부터 `modseq` 순으로 정렬되므로, 확인한 가장 높은 `modseq`를 저장했다가 다음 요청에 보내세요. 폴더에서 나간 메시지는 나열되지 않습니다."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "header_fields로 반환할 헤더, 쉼표로 구분 (최대 10개)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

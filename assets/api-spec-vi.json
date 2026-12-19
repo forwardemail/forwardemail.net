@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Các tiêu đề yêu cầu qua header_fields, theo tên chữ thường"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "True khi thư mục đã có thư này (cùng Message-ID, ngày, người gửi, người nhận và tiêu đề): thư đó được trả về, không lưu lại"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Toàn bộ thư (RFC 5322), thay cho các trường ở trên"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\" khi raw là base64 (giữ nguyên byte của mọi bộ ký tự)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Thời điểm nhận thư (lưu làm IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Chỉ liệt kê các thư trong thư mục đã thay đổi hoặc đến sau MODSEQ này, giống CHANGEDSINCE qua IMAP (RFC 7162): các thay đổi cờ và nhãn thực hiện qua IMAP, POP3 hoặc API này, cùng các thư được thêm, sao chép hoặc di chuyển vào. Yêu cầu `folder`. Kết quả được sắp xếp theo `modseq`, thay đổi cũ nhất trước, vì vậy hãy lưu giá trị `modseq` cao nhất bạn đã thấy và gửi nó ở lần sau. Các thư đã rời khỏi thư mục không được liệt kê."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Các tiêu đề trả về trong header_fields, cách nhau bằng dấu phẩy (tối đa 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

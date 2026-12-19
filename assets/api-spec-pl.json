@@ -1244,6 +1244,17 @@
             "enum": [
               "message"
             ]
+          },
+          "header_fields": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Nagłówki żądane przez header_fields, według nazwy małymi literami"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "Prawda, gdy folder zawierał już tę wiadomość (ten sam Message-ID, data, nadawca, odbiorcy i temat): zwracana jest ta wiadomość, bez ponownego zapisu"
           }
         },
         "example": {
@@ -1387,6 +1398,22 @@
               "work",
               "important"
             ]
+          },
+          "raw": {
+            "type": "string",
+            "description": "Cała wiadomość (RFC 5322) zamiast pól powyżej"
+          },
+          "raw_encoding": {
+            "type": "string",
+            "enum": [
+              "base64"
+            ],
+            "description": "\"base64\", gdy raw jest w base64 (zachowuje bajty dowolnego kodowania)"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Kiedy wiadomość została odebrana (zapisywane jako IMAP INTERNALDATE)"
           }
         }
       },
@@ -4931,6 +4958,15 @@
               "minimum": 0
             },
             "description": "Wyświetla tylko wiadomości folderu, które zmieniły się lub przyszły po tej wartości MODSEQ, jak CHANGEDSINCE w IMAP (RFC 7162): zmiany flag i etykiet wprowadzone przez IMAP, POP3 lub to API oraz wiadomości dodane, skopiowane lub przeniesione do folderu. Wymaga `folder`. Wyniki są posortowane według `modseq`, od najstarszej zmiany, więc zapisz najwyższą otrzymaną wartość `modseq` i wyślij ją następnym razem. Wiadomości, które opuściły folder, nie są wyświetlane."
+          },
+          {
+            "name": "header_fields",
+            "in": "query",
+            "required": false,
+            "description": "Nagłówki do zwrócenia w header_fields, rozdzielone przecinkami (do 10)",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
