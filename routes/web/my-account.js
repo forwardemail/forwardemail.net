@@ -586,6 +586,12 @@ router
     web.myAccount.retrieveLog,
     web.myAccount.retrieveLogUnsubscribe
   )
+  .post(
+    '/logs/:id/report-spam',
+    rateLimit(100, 'report spam logs'),
+    web.myAccount.retrieveLog,
+    web.myAccount.reportLogSpam
+  )
   .delete(
     '/domains/:domain_id',
     web.myAccount.retrieveDomain,

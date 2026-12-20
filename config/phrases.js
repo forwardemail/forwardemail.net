@@ -739,6 +739,9 @@ module.exports = {
   LOG_DOES_NOT_EXIST: 'Log does not exist on your account.',
   LOG_UNSUBSCRIBE_UNAVAILABLE:
     'One-click unsubscribe is not available for this message.',
+  LOG_SPAM_REPORT_UNAVAILABLE: 'This message cannot be reported as spam.',
+  LOG_SPAM_REPORTED:
+    'Thank you, the sender was reported. Senders that several accounts report are added to our denylist.',
   RESERVED_WORD_ADMIN_REQUIRED:
     'User must be a domain admin to create an alias with a reserved word (see the page on <a target="_blank" rel="noopener noreferrer" class="font-weight-bold" href="%s/reserved-email-addresses">Reserved Email Addresses</a>).',
   REACHED_MAX_ALIAS_COUNT:

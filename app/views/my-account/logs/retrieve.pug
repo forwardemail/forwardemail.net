@@ -17,16 +17,30 @@ block body
               )
                 = " "
                 = t("View Email")
-        //- One-click unsubscribe (RFC 8058), see retrieve-log-unsubscribe.js
-        else if getOneClickUnsubscribeUrl(log)
+        else if getOneClickUnsubscribeUrl(log) || getLogSpamReport(log, domains)
           ul.list-inline.text-center
-            li.list-inline-item
-              a.btn.btn-danger(
-                href=l(`/my-account/logs/${log.id}/unsubscribe`)
-              )
-                i.fa.fa-fw.fa-ban
-                = " "
-                = t("Unsubscribe")
+            //- One-click unsubscribe (RFC 8058), see retrieve-log-unsubscribe.js
+            if getOneClickUnsubscribeUrl(log)
+              li.list-inline-item
+                a.btn.btn-danger(
+                  href=l(`/my-account/logs/${log.id}/unsubscribe`)
+                )
+                  i.fa.fa-fw.fa-ban
+                  = " "
+                  = t("Unsubscribe")
+            //- Report spam (#657), see report-log-spam.js
+            if getLogSpamReport(log, domains)
+              li.list-inline-item
+                form.ajax-form.confirm-prompt.d-inline-block(
+                  action=l(`/my-account/logs/${log.id}/report-spam`),
+                  method="POST",
+                  data-confirm-prompt-title=t("Report spam?"),
+                  data-confirm-prompt-html=t("Please confirm if you wish to report mail from <strong>%s</strong> as spam.", _.escape(getLogSpamReport(log, domains).sender))
+                )
+                  button.btn.btn-warning(type="submit")
+                    i.fa.fa-fw.fa-flag
+                    = " "
+                    = t("Report spam")
         h3.h5= t("SMTP Envelope")
         table.table.table-hover.table-bordered.table-striped
           if log.meta && log.meta.session && log.meta.session.remoteAddress

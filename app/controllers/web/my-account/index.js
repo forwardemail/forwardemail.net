@@ -64,6 +64,7 @@ const setConversionAndRefundStateHelpers = require('./set-conversion-and-refund-
 const listLogs = require('./list-logs');
 const retrieveLog = require('./retrieve-log');
 const retrieveLogUnsubscribe = require('./retrieve-log-unsubscribe');
+const reportLogSpam = require('./report-log-spam');
 const listEmails = require('./list-emails');
 const retrieveEmail = require('./retrieve-email');
 const removeEmail = require('./remove-email');
@@ -149,6 +150,7 @@ module.exports = {
   listLogs,
   retrieveLog,
   retrieveLogUnsubscribe,
+  reportLogSpam,
   listEmails,
   retrieveEmail,
   removeEmail,
