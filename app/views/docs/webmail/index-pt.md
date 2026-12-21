@@ -75,6 +75,8 @@ Abra o webmail e digite o endereço completo do pseudônimo e a senha gerada. Se
 
 Você pode entrar em vários pseudônimos ao mesmo tempo, até em domínios diferentes. Alterne entre eles pelo menu de contas e gerencie-os em **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. As contas ficam no dispositivo onde você as adicionou e não são sincronizadas.
 
+Você também pode adicionar contas de outros provedores (Gmail, Outlook, Yahoo, iCloud ou qualquer servidor IMAP e SMTP) ao lado dos seus pseudônimos. Digite o endereço na tela de login: o webmail procura as configurações do servidor do provedor e pede a senha dele (muitos provedores exigem uma senha de app). Isso funciona nos apps para desktop, celular e terminal, e no navegador com nossa <a href="/download#fe-download-extension-group">extensão de navegador</a> e o app para desktop instalados. A senha e os e-mails vão do seu dispositivo direto para esse provedor, nunca pelos nossos servidores.
+
 ### Enviar como outra conta conectada {#send-as-another-signed-in-account}
 
 Ao escrever uma mensagem, o menu **From** lista todas as contas conectadas neste dispositivo. Escolha uma para enviar como esse endereço. A mensagem é enviada com a própria senha dessa conta, e a cópia vai para a pasta Enviados dessa conta.

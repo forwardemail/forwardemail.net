@@ -75,6 +75,8 @@ Det er den samme adgangskode, som du ville bruge til IMAP, POP3, SMTP, CalDAV og
 
 Du kan være logget ind på flere aliasser på én gang, også på forskellige domæner. Skift mellem dem fra kontomenuen, og administrer dem under **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Konti gemmes på den enhed, hvor du tilføjede dem, og synkroniseres ikke.
 
+Du kan også tilføje konti hos andre udbydere (Gmail, Outlook, Yahoo, iCloud eller enhver IMAP- og SMTP-server) ved siden af dine aliasser. Indtast adressen på loginskærmen: webmail slår udbyderens serverindstillinger op og beder om dens adgangskode (mange udbydere kræver en app-adgangskode). Det virker i desktop-, mobil- og terminalappen og i en browser med vores <a href="/download#fe-download-extension-group">browserudvidelse</a> og desktopapp installeret. Adgangskoden og mailen går fra din enhed direkte til udbyderen, aldrig gennem vores servere.
+
 ### Send som en anden indlogget konto {#send-as-another-signed-in-account}
 
 Når du skriver en besked, viser menuen **From** alle konti, der er logget ind på denne enhed. Vælg en for at sende som den adresse. Beskeden sendes med den kontos egen adgangskode, og kopien lægges i den kontos mappe Sendt.

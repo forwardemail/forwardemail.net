@@ -334,7 +334,7 @@ Alt sker i hukommelsen, og [vores kildekode er på GitHub](https://github.com/fo
 
 ### Tilbyder I en webmailklient {#do-you-offer-a-webmail-client}
 
-Ja.  Vores officielle open source-webmailklient er tilgængelig på <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  Det kræver ingen installation: log ind fra en hvilken som helst browser med en aliasadresse og dens genererede adgangskode (de samme loginoplysninger, som bruges til IMAP, SMTP og POP3).
+Ja.  Vores officielle open source-webmailklient er tilgængelig på <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  Det kræver ingen installation: log ind fra en hvilken som helst browser med en aliasadresse og dens genererede adgangskode (de samme loginoplysninger, som bruges til IMAP, SMTP og POP3).  Med vores browserudvidelse og desktopapp installeret logger den også ind på konti hos andre udbydere (se [Har I desktop- og mobilapps](#do-you-have-desktop-and-mobile-apps)).
 
 Den blev lanceret i februar 2026 og understøtter også [CalDAV Scheduling Extensions (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html), [DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities) og [Domain Connect](https://domainconnect.org) til DNS-opsætning med ét klik, med push-notifikationer i realtid for IMAP, CalDAV og CardDAV leveret via WebSockets.
 
@@ -358,7 +358,7 @@ Ja.  Native apps er tilgængelige til desktop og mobil, bygget på det samme ope
 
 Alle udgivelsesbuilds offentliggøres på GitHub på <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, og på downloadsiden kan du verificere udgivelsernes checksummer mod `SHA256SUMS.txt`.
 
-Vores apps og webmail virker også med dine andre mailkonti (Gmail, Outlook, Yahoo, iCloud, Fastmail eller enhver IMAP- og SMTP-udbyder), med deres kalendere og kontakter, ved siden af din Forward Email-konto. I en browser når vores webmail andre udbydere via vores browserudvidelse. En valgfri AI-assistent er indbygget: den er slået fra, til du slår den til, du vælger din egen udbyder (OpenAI, Anthropic, Google, Groq og andre, eller en model på din egen computer med Ollama eller LM Studio), og din mail går direkte fra din enhed til den valgte udbyder, aldrig gennem vores servere.
+Vores apps og webmail virker også med dine andre mailkonti (Gmail, Outlook, Yahoo, iCloud, Fastmail eller enhver IMAP- og SMTP-udbyder), med deres kalendere og kontakter, ved siden af din Forward Email-konto. De forbinder fra din enhed direkte til udbyderen, så dens adgangskode og mail aldrig når vores servere. I en browser når vores webmail andre udbydere via vores <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">browserudvidelse</a> (Chrome, Edge, Brave, Vivaldi og Firefox) sammen med vores desktopapp på samme computer; uden dem logger den kun ind på Forward Email-konti. En valgfri AI-assistent er indbygget: den er slået fra, til du slår den til, du vælger din egen udbyder (OpenAI, Anthropic, Google, Groq og andre, eller en model på din egen computer med Ollama eller LM Studio), og din mail går direkte fra din enhed til den valgte udbyder, aldrig gennem vores servere.
 
 ### Har I en terminalapp {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 Eller, med Node.js 22 eller nyere på ethvert system, kør `npm install -g forwardemail`.
 
 Kør derefter `forwardemail` og log ind med en aliasadresse og dens genererede adgangskode, eller kør `forwardemail --demo` for at se dig omkring uden en konto. Installationsprogrammerne kontrollerer hver download mod udgivelsens `SHA256SUMS.txt`, og de selvstændige versioner opdaterer sig selv. Ny mail vises som en skrivebordsnotifikation, mens terminalen er i baggrunden, og det kan du slå til eller fra under **Settings → Account → Notifications**.
+
+`forwardemail` logger også ind på konti hos andre udbydere (Gmail, Outlook, Yahoo, iCloud eller enhver IMAP- og SMTP-server), med deres kalendere og kontakter, gennem mailmotoren fra vores desktopapp, som kører som et selvstændigt program. De selvstændige versioner indeholder motoren; efter en npm-installation skal du køre `forwardemail engine` én gang. Din adgangskode og mail går fra din computer direkte til udbyderen, aldrig til vores servere, og adgangskoden gemmes kun krypteret, med en nøgle i dit systems nøglering eller din App Lock-pinkode. Gmail, iCloud og Yahoo kræver en app-adgangskode til mail. Outlook og Microsoft 365 logger ind på Microsofts egen side, og Google-kalendere og -kontakter på Googles, når versionen indeholder det; det åbner en browser på samme computer, så det virker ikke over SSH. Motoren kører på Linux, macOS og Windows; på andre systemer, som FreeBSD, virker kun Forward Email-konti.
 
 Din session og dine indstillinger bliver på din computer, i `~/.config/forwardemail` på Linux, `~/Library/Application Support/forwardemail` på macOS og `%APPDATA%\forwardemail` på Windows. Kør `forwardemail --data-dir <path>` for at gemme dem et andet sted, og `forwardemail logout` for at logge ud og slette dem.
 

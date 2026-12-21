@@ -223,6 +223,8 @@ Ez a szakasz az iOS, Android, macOS, Windows és Linux rendszerekre készült e-
 
 ### Az alkalmazások által nekünk küldött adatok {#data-the-apps-send-us}
 
+Ez a Forward Email-fiókokra vonatkozik. Más szolgáltatónál lévő fiók (például Gmail, Outlook vagy iCloud) esetén az alkalmazások az Ön eszközéről közvetlenül az adott szolgáltatóhoz csatlakoznak, és a fiók jelszavát, e-mailjeit, névjegyeit és naptárait soha nem küldik el nekünk. A bejelentkezés módjának kiválasztásához az alkalmazás megkérdezheti tőlünk, hogy a cím domainje a Forward Emailt használja-e; ilyenkor csak a domaint küldi el, a címet nem.
+
 * Az aliasa e-mail címe és jelszava, amelyeket az alkalmazás minden kéréssel elküld, hogy bejelentkeztethessük Önt.
 * Az Ön által küldött, létrehozott vagy módosított e-mailek, névjegyek, naptárak, címkék és szűrők. Az e-maileket, névjegyeket és naptárakat az [E-mailek tárolása](#email-storage) részben leírtak szerint tároljuk, az Ön által küldött e-maileket pedig a [Kimenő SMTP e-mailek](#outbound-smtp-emails) részben leírtak szerint.
 * A keresési kifejezései, hogy a szervereinken kereshessünk a postaládájában. A keresési kifejezések a kérés URL-jének részei, ezért megjelenhetnek a [hibanaplókban](#error-logs) és a [szervernaplókban](#server-logs).

@@ -75,6 +75,8 @@ Mở webmail và nhập địa chỉ bí danh đầy đủ cùng mật khẩu đ
 
 Bạn có thể đăng nhập nhiều bí danh cùng lúc, kể cả trên các tên miền khác nhau. Chuyển đổi giữa chúng từ menu tài khoản, và quản lý chúng trong **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Các tài khoản được lưu trên thiết bị nơi bạn thêm chúng và không được đồng bộ.
 
+Bạn cũng có thể thêm tài khoản ở nhà cung cấp khác (Gmail, Outlook, Yahoo, iCloud hoặc bất kỳ máy chủ IMAP và SMTP nào) bên cạnh các bí danh. Nhập địa chỉ ở màn hình đăng nhập: webmail sẽ tìm cài đặt máy chủ của nhà cung cấp và hỏi mật khẩu của nó (nhiều nhà cung cấp yêu cầu mật khẩu ứng dụng). Tính năng này có trong ứng dụng máy tính, di động và terminal, và trên trình duyệt khi đã cài <a href="/download#fe-download-extension-group">tiện ích mở rộng trình duyệt</a> cùng ứng dụng máy tính của chúng tôi. Mật khẩu và thư đi từ thiết bị của bạn thẳng đến nhà cung cấp đó, không bao giờ qua máy chủ của chúng tôi.
+
 ### Gửi bằng một tài khoản khác đã đăng nhập {#send-as-another-signed-in-account}
 
 Khi soạn thư, menu **From** liệt kê mọi tài khoản đã đăng nhập trên thiết bị này. Chọn một tài khoản để gửi bằng địa chỉ đó. Thư được gửi bằng mật khẩu riêng của tài khoản đó, và bản sao được lưu vào thư mục Đã gửi của tài khoản đó.

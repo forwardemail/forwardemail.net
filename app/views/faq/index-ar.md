@@ -334,7 +334,7 @@ Forward Email هو **مزود خدمة بريد إلكتروني متكامل ا
 
 ### هل تقدمون عميل بريد ويب {#do-you-offer-a-webmail-client}
 
-نعم.  عميل بريد الويب الرسمي ومفتوح المصدر الخاص بنا متاح على <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  لا يلزم أي تثبيت: سجّل الدخول من أي متصفح باستخدام عنوان اسم مستعار وكلمة المرور التي تم إنشاؤها له (بيانات الاعتماد نفسها المستخدمة لـ IMAP وSMTP وPOP3).
+نعم.  عميل بريد الويب الرسمي ومفتوح المصدر الخاص بنا متاح على <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  لا يلزم أي تثبيت: سجّل الدخول من أي متصفح باستخدام عنوان اسم مستعار وكلمة المرور التي تم إنشاؤها له (بيانات الاعتماد نفسها المستخدمة لـ IMAP وSMTP وPOP3).  مع تثبيت إضافة المتصفح وتطبيق سطح المكتب لدينا، يسجّل الدخول أيضًا إلى حسابات لدى مزوّدين آخرين (راجع [هل لديكم تطبيقات لسطح المكتب والأجهزة المحمولة](#do-you-have-desktop-and-mobile-apps)).
 
 أُطلق في فبراير 2026، ويدعم أيضاً [CalDAV Scheduling Extensions (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html) و[DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities) و[Domain Connect](https://domainconnect.org) لإعداد DNS بنقرة واحدة، مع إشعارات فورية في الوقت الحقيقي لـ IMAP وCalDAV وCardDAV تُرسَل عبر WebSockets.
 
@@ -358,7 +358,7 @@ Forward Email هو **مزود خدمة بريد إلكتروني متكامل ا
 
 تُنشر جميع إصدارات البناء على GitHub على <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>، وتتيح لك صفحة التنزيل التحقق من المجاميع الاختبارية للإصدارات مقابل `SHA256SUMS.txt`.
 
-تعمل تطبيقاتنا وبريدنا على الويب أيضًا مع حسابات بريدك الأخرى (Gmail وOutlook وYahoo وiCloud وFastmail أو أي مزوّد IMAP وSMTP)، مع تقويماتها وجهات اتصالها، بجانب حساب Forward Email. في المتصفح يصل بريدنا على الويب إلى المزوّدين الآخرين عبر إضافة المتصفح. وفيه مساعد ذكاء اصطناعي اختياري: يبقى مطفأً حتى تشغّله، وتستخدم مزوّدك الخاص (OpenAI وAnthropic وGoogle وGroq وغيرها، أو نموذجًا على حاسوبك عبر Ollama أو LM Studio)، ويذهب بريدك مباشرة من جهازك إلى المزوّد الذي اخترته، ولا يمر أبدًا عبر خوادمنا.
+تعمل تطبيقاتنا وبريدنا على الويب أيضًا مع حسابات بريدك الأخرى (Gmail وOutlook وYahoo وiCloud وFastmail أو أي مزوّد IMAP وSMTP)، مع تقويماتها وجهات اتصالها، بجانب حساب Forward Email. تتصل من جهازك مباشرة بذلك المزوّد، فلا تصل كلمة مروره ولا بريده إلى خوادمنا أبدًا. في المتصفح يصل بريدنا على الويب إلى المزوّدين الآخرين عبر <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">إضافة المتصفح</a> (Chrome وEdge وBrave وVivaldi وFirefox) مع تطبيقنا لسطح المكتب على الحاسوب نفسه؛ ومن دونهما يسجّل الدخول إلى حسابات Forward Email فقط. وفيه مساعد ذكاء اصطناعي اختياري: يبقى مطفأً حتى تشغّله، وتستخدم مزوّدك الخاص (OpenAI وAnthropic وGoogle وGroq وغيرها، أو نموذجًا على حاسوبك عبر Ollama أو LM Studio)، ويذهب بريدك مباشرة من جهازك إلى المزوّد الذي اخترته، ولا يمر أبدًا عبر خوادمنا.
 
 ### هل لديكم تطبيق للطرفية {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 أو، مع Node.js 22 أو أحدث على أي نظام، شغّل `npm install -g forwardemail`.
 
 ثم شغّل `forwardemail` وسجّل الدخول باستخدام عنوان اسم مستعار وكلمة المرور التي تم إنشاؤها له، أو شغّل `forwardemail --demo` لاستكشاف التطبيق دون حساب. تتحقق برامج التثبيت من كل تنزيل مقابل ملف `SHA256SUMS.txt` الخاص بالإصدار، وتحدّث الإصدارات المستقلة نفسها تلقائياً. يظهر البريد الجديد كإشعار على سطح المكتب أثناء وجود الطرفية في الخلفية، ويمكنك تشغيل ذلك أو إيقافه من **Settings → Account → Notifications**.
+
+ويسجّل `forwardemail` الدخول أيضًا إلى حسابات لدى مزوّدين آخرين (Gmail وOutlook وYahoo وiCloud أو أي خادم IMAP وSMTP)، مع تقويماتها وجهات اتصالها، عبر محرك البريد الخاص بتطبيقنا لسطح المكتب، الذي يعمل برنامجًا مستقلًا. تتضمن الإصدارات المستقلة هذا المحرك؛ وبعد التثبيت عبر npm شغّل `forwardemail engine` مرة واحدة. تذهب كلمة المرور والبريد من حاسوبك مباشرة إلى المزوّد ولا تصل إلى خوادمنا أبدًا، ولا تُحفظ كلمة المرور إلا مشفّرة، بمفتاح محفوظ في سلسلة مفاتيح نظامك أو برمز PIN الخاص بـ App Lock. يتطلب بريد Gmail وiCloud وYahoo كلمة مرور للتطبيق. ويُسجَّل الدخول إلى Outlook وMicrosoft 365 عبر صفحة Microsoft نفسها، وإلى تقويمات Google وجهات اتصالها عبر صفحة Google، حين يتضمن الإصدار ذلك؛ ويفتح ذلك متصفحًا على الحاسوب نفسه، فلا يعمل عبر SSH. يعمل المحرك على Linux وmacOS وWindows؛ وعلى الأنظمة الأخرى مثل FreeBSD تعمل حسابات Forward Email فقط.
 
 تبقى جلستك وإعداداتك على حاسوبك، في `~/.config/forwardemail` على Linux، و`~/Library/Application Support/forwardemail` على macOS، و`%APPDATA%\forwardemail` على Windows. شغّل `forwardemail --data-dir <path>` لحفظها في مكان آخر، و`forwardemail logout` لتسجيل الخروج وحذفها.
 

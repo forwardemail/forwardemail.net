@@ -341,7 +341,7 @@ Everything is done in-memory and [our source code is on GitHub](https://github.c
 
 ### Do you offer a webmail client
 
-Yes.  Our official, open-source webmail client is available at <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  No installation is required: log in from any browser using an alias address and its generated password (the same credentials used for IMAP, SMTP, and POP3).
+Yes.  Our official, open-source webmail client is available at <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  No installation is required: log in from any browser using an alias address and its generated password (the same credentials used for IMAP, SMTP, and POP3).  With our browser extension and desktop app installed, it also signs in to accounts at other providers (see [Do you have desktop and mobile apps](#do-you-have-desktop-and-mobile-apps)).
 
 It launched in February 2026 and also supports [CalDAV Scheduling Extensions (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html), [DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities), and [Domain Connect](https://domainconnect.org) for 1-click DNS setup, with real-time push notifications for IMAP, CalDAV, and CardDAV delivered over WebSockets.
 
@@ -365,7 +365,7 @@ Yes.  Native apps are available for desktop and mobile, built from the same open
 
 All release builds are published on GitHub at <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, and the download page lets you verify release checksums against `SHA256SUMS.txt`.
 
-Our apps and webmail also work with your other email accounts (Gmail, Outlook, Yahoo, iCloud, Fastmail or any IMAP and SMTP provider), with their calendars and contacts, beside your Forward Email account. In a browser, our webmail reaches other providers through our browser extension. An opt-in AI assistant is built in: it is off until you turn it on, you bring your own provider (OpenAI, Anthropic, Google, Groq and others, or a model running on your own computer with Ollama or LM Studio), and your mail goes straight from your device to the provider you chose, never through our servers.
+Our apps and webmail also work with your other email accounts (Gmail, Outlook, Yahoo, iCloud, Fastmail or any IMAP and SMTP provider), with their calendars and contacts, beside your Forward Email account. They connect from your device straight to that provider, so its password and mail never reach our servers. In a browser, our webmail reaches other providers through our <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">browser extension</a> (Chrome, Edge, Brave, Vivaldi and Firefox) and our desktop app on the same computer; without them, it signs in to Forward Email accounts only. An opt-in AI assistant is built in: it is off until you turn it on, you bring your own provider (OpenAI, Anthropic, Google, Groq and others, or a model running on your own computer with Ollama or LM Studio), and your mail goes straight from your device to the provider you chose, never through our servers.
 
 ### Do you have a terminal app
 
@@ -386,6 +386,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 Or, with Node.js 22 or later on any system, run `npm install -g forwardemail`.
 
 Then run `forwardemail` and sign in with an alias address and its generated password, or run `forwardemail --demo` to look around without an account.  The installers check each download against the release's `SHA256SUMS.txt`, and the standalone builds update themselves.  New mail shows as a desktop notification while the terminal is in the background, which you can turn on or off in **Settings → Account → Notifications**.
+
+It also signs in to accounts at other providers (Gmail, Outlook, Yahoo, iCloud or any IMAP and SMTP server), with their calendars and contacts, through the mail engine of our desktop app, which runs as a separate program.  The standalone builds include the engine; after an npm install, run `forwardemail engine` once.  Your password and mail go from your computer straight to the provider, never to our servers, and the password is only saved encrypted, with a key kept in your system's keychain or your App Lock PIN.  Gmail, iCloud, and Yahoo mail take an app password.  Outlook and Microsoft 365 sign in on Microsoft's own page, and Google calendars and contacts on Google's, when the build includes that sign-in; it opens a browser on the same computer, so it does not work over SSH.  The engine runs on Linux, macOS, and Windows; on other systems, such as FreeBSD, only Forward Email accounts work.
 
 Your session and settings stay on your computer, in `~/.config/forwardemail` on Linux, `~/Library/Application Support/forwardemail` on macOS, and `%APPDATA%\forwardemail` on Windows.  Run `forwardemail --data-dir <path>` to keep them somewhere else, and `forwardemail logout` to sign out and delete them.
 

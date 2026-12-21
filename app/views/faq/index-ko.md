@@ -334,7 +334,7 @@ Forward Email은 메시지를 거의 지연 없이, 일반적으로 수신 후 �
 
 ### 웹메일 클라이언트를 제공하나요 {#do-you-offer-a-webmail-client}
 
-네. 공식 오픈 소스 웹메일 클라이언트는 <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>에서 이용할 수 있습니다. 설치는 필요 없으며, 어떤 브라우저에서든 별칭 주소와 생성된 비밀번호(IMAP, SMTP, POP3에 사용하는 것과 동일한 자격 증명)로 로그인하면 됩니다.
+네. 공식 오픈 소스 웹메일 클라이언트는 <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>에서 이용할 수 있습니다. 설치는 필요 없으며, 어떤 브라우저에서든 별칭 주소와 생성된 비밀번호(IMAP, SMTP, POP3에 사용하는 것과 동일한 자격 증명)로 로그인하면 됩니다. 브라우저 확장 프로그램과 데스크톱 앱을 설치하면 다른 제공업체의 계정에도 로그인할 수 있습니다([데스크탑 및 모바일 앱이 있나요](#do-you-have-desktop-and-mobile-apps) 참고).
 
 2026년 2월에 출시되었으며, [CalDAV 일정 예약 확장(RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html), [DANE/TLSA(RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities), 그리고 원클릭 DNS 설정을 위한 [Domain Connect](https://domainconnect.org)도 지원합니다. IMAP, CalDAV, CardDAV의 실시간 푸시 알림은 WebSockets를 통해 전달됩니다.
 
@@ -358,7 +358,7 @@ catch-all 계정이나 와일드카드 계정으로 로그인하는 것은 아�
 
 모든 릴리스 빌드는 GitHub의 <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>에 게시되며, 다운로드 페이지에서 `SHA256SUMS.txt`와 대조해 릴리스 체크섬을 확인할 수 있습니다.
 
-저희 앱과 웹메일은 다른 이메일 계정(Gmail, Outlook, Yahoo, iCloud, Fastmail 또는 모든 IMAP·SMTP 제공업체)과 그 캘린더·연락처도 Forward Email 계정 옆에서 함께 사용할 수 있습니다. 브라우저에서는 웹메일이 브라우저 확장 프로그램을 통해 다른 제공업체에 연결됩니다. 선택형 AI 도우미도 내장되어 있습니다. 직접 켜기 전까지는 꺼져 있고, 제공업체는 직접 고르며(OpenAI, Anthropic, Google, Groq 등, 또는 Ollama나 LM Studio로 내 컴퓨터에서 실행하는 모델), 메일은 기기에서 선택한 제공업체로 바로 가며 저희 서버를 절대 거치지 않습니다.
+저희 앱과 웹메일은 다른 이메일 계정(Gmail, Outlook, Yahoo, iCloud, Fastmail 또는 모든 IMAP·SMTP 제공업체)과 그 캘린더·연락처도 Forward Email 계정 옆에서 함께 사용할 수 있습니다. 앱은 기기에서 해당 제공업체로 바로 연결하므로, 그 비밀번호와 메일은 저희 서버에 절대 전달되지 않습니다. 브라우저에서는 웹메일이 <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">브라우저 확장 프로그램</a>(Chrome, Edge, Brave, Vivaldi, Firefox)과 같은 컴퓨터의 데스크톱 앱을 통해 다른 제공업체에 연결됩니다. 둘 다 없으면 Forward Email 계정에만 로그인할 수 있습니다. 선택형 AI 도우미도 내장되어 있습니다. 직접 켜기 전까지는 꺼져 있고, 제공업체는 직접 고르며(OpenAI, Anthropic, Google, Groq 등, 또는 Ollama나 LM Studio로 내 컴퓨터에서 실행하는 모델), 메일은 기기에서 선택한 제공업체로 바로 가며 저희 서버를 절대 거치지 않습니다.
 
 ### 터미널 앱이 있나요 {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 또는 Node.js 22 이상이 설치된 시스템이라면 어디서든 `npm install -g forwardemail`을 실행하세요.
 
 그런 다음 `forwardemail`을 실행하고 별칭 주소와 생성된 비밀번호로 로그인하거나, 계정 없이 둘러보려면 `forwardemail --demo`를 실행하세요. 설치 프로그램은 각 다운로드를 릴리스의 `SHA256SUMS.txt`와 대조해 확인하며, 독립 실행 빌드는 자동으로 업데이트됩니다. 터미널이 백그라운드에 있을 때 새 메일은 데스크탑 알림으로 표시되며, **Settings → Account → Notifications**에서 켜거나 끌 수 있습니다.
+
+`forwardemail`은 다른 제공업체의 계정(Gmail, Outlook, Yahoo, iCloud 또는 모든 IMAP·SMTP 서버)과 그 캘린더·연락처에도 로그인할 수 있습니다. 데스크톱 앱의 메일 엔진을 별도 프로그램으로 실행해 연결합니다. 독립 실행 빌드에는 엔진이 포함되어 있으며, npm으로 설치했다면 `forwardemail engine`을 한 번 실행하세요. 비밀번호와 메일은 내 컴퓨터에서 제공업체로 바로 가며 저희 서버로는 절대 가지 않고, 비밀번호는 시스템 키체인에 보관된 키나 App Lock PIN으로 암호화된 상태로만 저장됩니다. Gmail, iCloud, Yahoo 메일은 앱 비밀번호가 필요합니다. Outlook과 Microsoft 365는 Microsoft 페이지에서, Google 캘린더와 연락처는 Google 페이지에서 로그인하며(빌드에 이 로그인이 포함된 경우), 같은 컴퓨터에서 브라우저를 열기 때문에 SSH로는 사용할 수 없습니다. 엔진은 Linux, macOS, Windows에서 작동하며, FreeBSD 등 다른 시스템에서는 Forward Email 계정만 사용할 수 있습니다.
 
 세션과 설정은 컴퓨터에 저장됩니다. Linux에서는 `~/.config/forwardemail`, macOS에서는 `~/Library/Application Support/forwardemail`, Windows에서는 `%APPDATA%\forwardemail`에 저장됩니다. 다른 위치에 저장하려면 `forwardemail --data-dir <path>`를, 로그아웃하고 이 데이터를 삭제하려면 `forwardemail logout`을 실행하세요.
 

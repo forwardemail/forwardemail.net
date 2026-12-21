@@ -223,6 +223,8 @@ Ta sekcja dotyczy naszych aplikacji pocztowych na systemy iOS, Android, macOS, W
 
 ### Dane, które aplikacje do nas wysyłają {#data-the-apps-send-us}
 
+Dotyczy to kont Forward Email. W przypadku konta u innego dostawcy (takiego jak Gmail, Outlook czy iCloud) aplikacje łączą się z Twojego urządzenia bezpośrednio z tym dostawcą, a hasło, e-maile, kontakty i kalendarze tego konta nigdy nie są do nas wysyłane. Aby wybrać sposób logowania, aplikacja może zapytać nas, czy domena adresu korzysta z Forward Email; wysyłana jest tylko domena, a nie adres.
+
 * Adres e-mail Twojego aliasu i hasło, wysyłane z każdym żądaniem, aby Cię zalogować.
 * E-maile, kontakty, kalendarze, etykiety i filtry, które wysyłasz, tworzysz lub zmieniasz. E-maile, kontakty i kalendarze przechowujemy zgodnie z opisem w sekcji [Przechowywanie e-maili](#email-storage), a wysyłane przez Ciebie e-maile zgodnie z opisem w sekcji [Wychodzące e-maile SMTP](#outbound-smtp-emails).
 * Twoje wyszukiwane frazy, abyśmy mogli przeszukać Twoją skrzynkę pocztową na naszych serwerach. Wyszukiwane frazy są częścią URL żądania, więc mogą pojawić się w [logach błędów](#error-logs) i [logach serwera](#server-logs).

@@ -75,6 +75,8 @@ Avaa webmail ja syötä koko aliasosoite ja luotu salasana. Jos haluat ensin vai
 
 Voit kirjautua useisiin aliaksiin samanaikaisesti, myös eri verkkotunnuksilla. Vaihda niiden välillä tilivalikosta ja hallitse niitä kohdassa **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Tilit säilytetään laitteella, jolla ne lisättiin, eikä niitä synkronoida.
 
+Voit lisätä aliaksiesi rinnalle myös muiden palveluntarjoajien tilejä (Gmail, Outlook, Yahoo, iCloud tai mikä tahansa IMAP- ja SMTP-palvelin). Kirjoita osoite kirjautumisnäkymään: verkkoposti hakee palveluntarjoajan palvelinasetukset ja kysyy sen salasanaa (monet palveluntarjoajat vaativat sovelluskohtaisen salasanan). Tämä toimii työpöytä-, mobiili- ja terminaalisovelluksissa sekä selaimessa, kun <a href="/download#fe-download-extension-group">selainlaajennuksemme</a> ja työpöytäsovellus on asennettu. Salasana ja posti kulkevat laitteeltasi suoraan palveluntarjoajalle, ei koskaan palvelintemme kautta.
+
 ### Lähetä toisena kirjautuneena tilinä {#send-as-another-signed-in-account}
 
 Kun kirjoitat viestiä, **From**-valikossa näkyvät kaikki tällä laitteella kirjautuneet tilit. Valitse yksi lähettääksesi sen osoitteesta. Viesti lähetetään kyseisen tilin omalla salasanalla, ja kopio menee kyseisen tilin Lähetetyt-kansioon.

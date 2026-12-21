@@ -75,6 +75,8 @@ Das ist dasselbe Passwort, das Sie für IMAP, POP3, SMTP, CalDAV und CardDAV ver
 
 Sie können sich bei mehreren Aliasen gleichzeitig anmelden, auch auf verschiedenen Domains. Wechseln Sie über das Kontomenü zwischen ihnen und verwalten Sie sie unter **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Konten werden auf dem Gerät gespeichert, auf dem Sie sie hinzugefügt haben, und nicht synchronisiert.
 
+Neben Ihren Aliasen können Sie auch Konten anderer Anbieter hinzufügen (Gmail, Outlook, Yahoo, iCloud oder jeder IMAP- und SMTP-Server). Geben Sie die Adresse auf dem Anmeldebildschirm ein: Webmail sucht die Servereinstellungen des Anbieters heraus und fragt nach dessen Passwort (viele Anbieter verlangen ein App-Passwort). Das funktioniert in der Desktop-, Mobil- und Terminal-App und im Browser mit installierter <a href="/download#fe-download-extension-group">Browsererweiterung</a> und Desktop-App. Passwort und E-Mails gehen von Ihrem Gerät direkt zu diesem Anbieter, nie über unsere Server.
+
 ### Als ein anderes angemeldetes Konto senden {#send-as-another-signed-in-account}
 
 Beim Verfassen listet das Menü **From** jedes auf diesem Gerät angemeldete Konto auf. Wählen Sie eines aus, um als diese Adresse zu senden. Die Nachricht wird mit dem eigenen Passwort dieses Kontos gesendet, und die Kopie landet im Ordner „Gesendet“ dieses Kontos.

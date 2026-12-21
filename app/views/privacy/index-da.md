@@ -223,6 +223,8 @@ Dette afsnit dækker vores e-mailapps til iOS, Android, macOS, Windows og Linux 
 
 ### Data, som appsene sender til os {#data-the-apps-send-us}
 
+Dette gælder Forward Email-konti. For en konto hos en anden udbyder (som Gmail, Outlook eller iCloud) forbinder apperne fra din enhed direkte til udbyderen, og kontoens adgangskode, e-mails, kontakter og kalendere sendes aldrig til os. For at vælge, hvordan der skal logges ind, kan appen spørge os, om adressens domæne bruger Forward Email; kun domænet sendes, ikke adressen.
+
 * E-mailadressen og adgangskoden til dit alias sendes med hver anmodning for at logge dig ind.
 * De e-mails, kontakter, kalendere, etiketter og filtre, du sender, opretter eller ændrer. Vi gemmer e-mails, kontakter og kalendere som beskrevet i [E-mail Opbevaring](#email-storage), og e-mails, du sender, som beskrevet i [Udgående SMTP-e-mails](#outbound-smtp-emails).
 * Dine søgeord, så vi kan søge i din postkasse på vores servere. Søgeord er en del af anmodningens URL, så de kan optræde i [fejllogs](#error-logs) og [serverlogs](#server-logs).

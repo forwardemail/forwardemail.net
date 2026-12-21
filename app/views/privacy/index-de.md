@@ -223,6 +223,8 @@ Dieser Abschnitt behandelt unsere E-Mail-Apps für iOS, Android, macOS, Windows 
 
 ### Daten, die die Apps an uns senden {#data-the-apps-send-us}
 
+Das gilt für Forward Email-Konten. Bei einem Konto eines anderen Anbieters (etwa Gmail, Outlook oder iCloud) verbinden sich die Apps von Ihrem Gerät direkt mit diesem Anbieter, und dessen Passwort, E-Mails, Kontakte und Kalender werden nie an uns gesendet. Um die Art der Anmeldung zu wählen, kann die App uns fragen, ob die Domain der Adresse Forward Email nutzt; dabei wird nur die Domain gesendet, nicht die Adresse.
+
 * Ihre Alias-E-Mail-Adresse und Ihr Passwort bei jeder Anfrage, um Sie anzumelden.
 * Die E-Mails, Kontakte, Kalender, Labels und Filter, die Sie senden, erstellen oder ändern. Wir speichern E-Mails, Kontakte und Kalender wie unter [E-Mail-Speicherung](#email-storage) beschrieben und von Ihnen gesendete E-Mails wie unter [Ausgehende SMTP-E-Mails](#outbound-smtp-emails) beschrieben.
 * Ihre Suchbegriffe, damit wir Ihr Postfach auf unseren Servern durchsuchen können. Suchbegriffe sind Teil der Anfrage-URL und können daher in [Fehlerprotokollen](#error-logs) und [Server-Protokollen](#server-logs) erscheinen.

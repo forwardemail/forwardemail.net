@@ -223,6 +223,8 @@ Det här avsnittet omfattar våra e-postappar för iOS, Android, macOS, Windows 
 
 ### Data som apparna skickar till oss {#data-the-apps-send-us}
 
+Detta gäller Forward Email-konton. För ett konto hos en annan leverantör (som Gmail, Outlook eller iCloud) ansluter apparna från din enhet direkt till leverantören, och kontots lösenord, e-post, kontakter och kalendrar skickas aldrig till oss. För att välja hur inloggningen ska ske kan appen fråga oss om adressens domän använder Forward Email; bara domänen skickas, inte adressen.
+
 * E-postadressen och lösenordet för ditt alias skickas med varje förfrågan för att logga in dig.
 * E-post, kontakter, kalendrar, etiketter och filter som du skickar, skapar eller ändrar. Vi lagrar e-post, kontakter och kalendrar enligt beskrivningen i [E-postlagring](#email-storage), och e-post som du skickar enligt beskrivningen i [Utgående SMTP-e-post](#outbound-smtp-emails).
 * Dina sökord, så att vi kan söka i din brevlåda på våra servrar. Sökord är en del av förfrågans URL, så de kan förekomma i [felloggar](#error-logs) och [serverloggar](#server-logs).

@@ -75,6 +75,8 @@ Open webmail en voer het volledige aliasadres en het gegenereerde wachtwoord in.
 
 Je kunt je bij meerdere aliassen tegelijk aanmelden, zelfs op verschillende domeinen. Wissel ertussen via het accountmenu en beheer ze in **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Accounts worden bewaard op het apparaat waarop je ze hebt toegevoegd en worden niet gesynchroniseerd.
 
+Je kunt naast je aliassen ook accounts van andere providers toevoegen (Gmail, Outlook, Yahoo, iCloud of elke IMAP- en SMTP-server). Vul het adres in op het aanmeldscherm: webmail zoekt de serverinstellingen van de provider op en vraagt om het wachtwoord (veel providers willen een app-wachtwoord). Dit werkt in de desktop-, mobiele en terminal-app, en in een browser met onze <a href="/download#fe-download-extension-group">browserextensie</a> en de desktop-app geïnstalleerd. Het wachtwoord en de mail gaan van je apparaat rechtstreeks naar die provider, nooit via onze servers.
+
 ### Verzenden als een ander aangemeld account {#send-as-another-signed-in-account}
 
 Bij het opstellen toont het **From**-menu elk account dat op dit apparaat is aangemeld. Kies er een om vanaf dat adres te verzenden. Het bericht wordt verzonden met het eigen wachtwoord van dat account, en de kopie gaat naar de map Verzonden (Sent) van dat account.

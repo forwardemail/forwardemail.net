@@ -75,6 +75,8 @@ Apri la webmail e inserisci l'indirizzo alias completo e la password generata. S
 
 Puoi accedere a più alias contemporaneamente, anche su domini diversi. Passa dall'uno all'altro dal menu dell'account e gestiscili in **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Gli account restano sul dispositivo su cui li hai aggiunti e non vengono sincronizzati.
 
+Puoi anche aggiungere account di altri provider (Gmail, Outlook, Yahoo, iCloud o qualsiasi server IMAP e SMTP) accanto ai tuoi alias. Inserisci l'indirizzo nella schermata di accesso: la webmail cerca le impostazioni del server del provider e chiede la sua password (molti provider richiedono una password per le app). Funziona nelle app desktop, mobile e terminale, e nel browser con la nostra <a href="/download#fe-download-extension-group">estensione per browser</a> e l'app desktop installate. La password e la posta vanno dal tuo dispositivo direttamente a quel provider, mai tramite i nostri server.
+
 ### Invia come un altro account connesso {#send-as-another-signed-in-account}
 
 Quando scrivi, il menu **From** elenca tutti gli account connessi su questo dispositivo. Scegline uno per inviare da quell'indirizzo. Il messaggio viene inviato con la password di quell'account, e la copia finisce nella cartella Inviati di quell'account.

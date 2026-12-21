@@ -75,6 +75,8 @@ Open webmail and enter the full alias address and the generated password. If you
 
 You can sign in to several aliases at once, even on different domains. Switch between them from the account menu, and manage them in **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Accounts are kept on the device you added them on and are not synced.
 
+You can also add accounts at other providers (Gmail, Outlook, Yahoo, iCloud or any IMAP and SMTP server) beside your aliases. Enter the address on the sign-in screen: webmail looks up the provider's server settings and asks for its password (many providers want an app password). This works in the desktop, mobile, and terminal apps, and in a browser with our <a href="/download#fe-download-extension-group">browser extension</a> and desktop app installed. The password and mail go from your device straight to that provider, never through our servers.
+
 ### Send as another signed-in account
 
 When you compose, the **From** menu lists every account signed in on this device. Pick one to send as that address. The message is sent with that account's own password, and the copy goes to that account's Sent folder.

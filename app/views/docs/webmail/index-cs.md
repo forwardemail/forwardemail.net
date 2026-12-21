@@ -75,6 +75,8 @@ Otevřete webmail a zadejte celou adresu aliasu a vygenerované heslo. Pokud se 
 
 Můžete být přihlášeni k několika aliasům najednou, i na různých doménách. Přepínejte mezi nimi v nabídce účtu a spravujte je v **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Účty se ukládají na zařízení, na kterém jste je přidali, a nesynchronizují se.
 
+Vedle aliasů můžete přidat i účty u jiných poskytovatelů (Gmail, Outlook, Yahoo, iCloud nebo libovolný server IMAP a SMTP). Na přihlašovací obrazovce zadejte adresu: webmail vyhledá nastavení serveru poskytovatele a požádá o heslo (mnoho poskytovatelů chce heslo pro aplikace). Funguje to v desktopové, mobilní i terminálové aplikaci a v prohlížeči s nainstalovaným <a href="/download#fe-download-extension-group">rozšířením prohlížeče</a> a desktopovou aplikací. Heslo a pošta jdou z vašeho zařízení přímo k danému poskytovateli, nikdy přes naše servery.
+
 ### Odeslání jako jiný přihlášený účet {#send-as-another-signed-in-account}
 
 Při psaní zprávy nabídka **From** zobrazuje všechny účty přihlášené na tomto zařízení. Vyberte jeden a odešlete zprávu z jeho adresy. Zpráva se odešle s vlastním heslem tohoto účtu a kopie se uloží do složky Odeslané tohoto účtu.

@@ -75,6 +75,8 @@ Otwórz pocztę webową i wpisz pełny adres aliasu oraz wygenerowane hasło. Je
 
 Możesz być zalogowany do kilku aliasów jednocześnie, nawet w różnych domenach. Przełączaj się między nimi w menu konta, a zarządzaj nimi w **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Konta są przechowywane na urządzeniu, na którym je dodano, i nie są synchronizowane.
 
+Obok aliasów możesz dodać też konta u innych dostawców (Gmail, Outlook, Yahoo, iCloud lub dowolny serwer IMAP i SMTP). Wpisz adres na ekranie logowania: poczta wyszuka ustawienia serwera dostawcy i poprosi o hasło (wielu dostawców wymaga hasła do aplikacji). Działa to w aplikacji na komputer, na telefon i w terminalu, a w przeglądarce po zainstalowaniu naszego <a href="/download#fe-download-extension-group">rozszerzenia przeglądarki</a> i aplikacji na komputer. Hasło i poczta trafiają z urządzenia prosto do tego dostawcy, nigdy przez nasze serwery.
+
 ### Wysyłanie jako inne zalogowane konto {#send-as-another-signed-in-account}
 
 Podczas pisania wiadomości menu **From** pokazuje każde konto zalogowane na tym urządzeniu. Wybierz jedno, aby wysłać z tego adresu. Wiadomość jest wysyłana z własnym hasłem tego konta, a kopia trafia do folderu Wysłane (Sent) tego konta.

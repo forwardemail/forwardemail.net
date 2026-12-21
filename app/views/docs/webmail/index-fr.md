@@ -75,6 +75,8 @@ Ouvrez le webmail et saisissez l’adresse d’alias complète et le mot de pass
 
 Vous pouvez vous connecter à plusieurs alias à la fois, même sur des domaines différents. Passez de l’un à l’autre depuis le menu des comptes, et gérez-les dans **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Les comptes sont conservés sur l’appareil où vous les avez ajoutés et ne sont pas synchronisés.
 
+Vous pouvez aussi ajouter des comptes d’autres fournisseurs (Gmail, Outlook, Yahoo, iCloud ou tout serveur IMAP et SMTP) à côté de vos alias. Saisissez l’adresse sur l’écran de connexion : le webmail trouve les réglages du serveur du fournisseur et demande son mot de passe (beaucoup de fournisseurs exigent un mot de passe d’application). Cela fonctionne dans les applications pour ordinateur, mobile et terminal, et dans un navigateur avec notre <a href="/download#fe-download-extension-group">extension de navigateur</a> et l’application de bureau installées. Le mot de passe et les e-mails vont de votre appareil directement à ce fournisseur, jamais par nos serveurs.
+
 ### Envoyer depuis un autre compte connecté {#send-as-another-signed-in-account}
 
 Lorsque vous rédigez un message, le menu **From** liste tous les comptes connectés sur cet appareil. Choisissez-en un pour envoyer depuis cette adresse. Le message est envoyé avec le mot de passe propre à ce compte, et la copie va dans le dossier des messages envoyés de ce compte.

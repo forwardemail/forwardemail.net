@@ -334,7 +334,7 @@ Vše probíhá v paměti a [náš zdrojový kód je na GitHubu](https://github.c
 
 ### Nabízíte webmailového klienta {#do-you-offer-a-webmail-client}
 
-Ano.  Náš oficiální webmailový klient s otevřeným zdrojovým kódem je dostupný na <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  Není potřeba nic instalovat: přihlaste se z libovolného prohlížeče pomocí adresy aliasu a jeho vygenerovaného hesla (stejné přihlašovací údaje, které se používají pro IMAP, SMTP a POP3).
+Ano.  Náš oficiální webmailový klient s otevřeným zdrojovým kódem je dostupný na <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  Není potřeba nic instalovat: přihlaste se z libovolného prohlížeče pomocí adresy aliasu a jeho vygenerovaného hesla (stejné přihlašovací údaje, které se používají pro IMAP, SMTP a POP3).  S nainstalovaným rozšířením prohlížeče a naší desktopovou aplikací se přihlásí i k účtům u jiných poskytovatelů (viz [Máte desktopové a mobilní aplikace](#do-you-have-desktop-and-mobile-apps)).
 
 Byl spuštěn v únoru 2026 a podporuje také [CalDAV Scheduling Extensions (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html), [DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities) a [Domain Connect](https://domainconnect.org) pro nastavení DNS jedním kliknutím, s push oznámeními v reálném čase pro IMAP, CalDAV a CardDAV doručovanými přes WebSockets.
 
@@ -358,7 +358,7 @@ Ano.  Nativní aplikace jsou k dispozici pro počítače i mobilní zařízení,
 
 Všechna sestavení vydání jsou zveřejněna na GitHubu na <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> a na stránce ke stažení si můžete ověřit kontrolní součty vydání podle souboru `SHA256SUMS.txt`.
 
-Naše aplikace a webmail fungují i s vašimi dalšími e-mailovými účty (Gmail, Outlook, Yahoo, iCloud, Fastmail nebo jakýkoli poskytovatel IMAP a SMTP), včetně kalendářů a kontaktů, vedle účtu Forward Email. V prohlížeči se webmail k jiným poskytovatelům dostane přes naše rozšíření. Součástí je volitelný asistent AI: je vypnutý, dokud ho nezapnete, používáte vlastního poskytovatele (OpenAI, Anthropic, Google, Groq a další, nebo model na vlastním počítači přes Ollama či LM Studio) a vaše pošta jde přímo z vašeho zařízení k vybranému poskytovateli, nikdy přes naše servery.
+Naše aplikace a webmail fungují i s vašimi dalšími e-mailovými účty (Gmail, Outlook, Yahoo, iCloud, Fastmail nebo jakýkoli poskytovatel IMAP a SMTP), včetně kalendářů a kontaktů, vedle účtu Forward Email. Připojují se z vašeho zařízení přímo k danému poskytovateli, takže jeho heslo ani pošta se nikdy nedostanou na naše servery. V prohlížeči se webmail k jiným poskytovatelům dostane přes naše <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">rozšíření prohlížeče</a> (Chrome, Edge, Brave, Vivaldi a Firefox) spolu s naší desktopovou aplikací na stejném počítači; bez nich se přihlásí jen k účtům Forward Email. Součástí je volitelný asistent AI: je vypnutý, dokud ho nezapnete, používáte vlastního poskytovatele (OpenAI, Anthropic, Google, Groq a další, nebo model na vlastním počítači přes Ollama či LM Studio) a vaše pošta jde přímo z vašeho zařízení k vybranému poskytovateli, nikdy přes naše servery.
 
 ### Máte terminálovou aplikaci {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 Nebo s Node.js 22 či novějším v jakémkoli systému spusťte `npm install -g forwardemail`.
 
 Poté spusťte `forwardemail` a přihlaste se adresou aliasu a jeho vygenerovaným heslem, nebo spusťte `forwardemail --demo` a rozhlédněte se bez účtu. Instalátory ověřují každé stažení podle souboru `SHA256SUMS.txt` daného vydání a samostatná sestavení se aktualizují sama. Nová pošta se zobrazí jako oznámení na ploše, když je terminál na pozadí; to můžete zapnout nebo vypnout v **Settings → Account → Notifications**.
+
+`forwardemail` se přihlásí také k účtům u jiných poskytovatelů (Gmail, Outlook, Yahoo, iCloud nebo libovolný server IMAP a SMTP), včetně jejich kalendářů a kontaktů, a to přes poštovní jádro naší desktopové aplikace, které běží jako samostatný program. Samostatná sestavení jádro obsahují; po instalaci přes npm jednou spusťte `forwardemail engine`. Heslo a pošta jdou z vašeho počítače přímo k poskytovateli, nikdy na naše servery, a heslo se ukládá jen zašifrované, klíčem uloženým v klíčence systému nebo PINem App Lock. Pošta Gmail, iCloud a Yahoo vyžaduje heslo pro aplikace. Outlook a Microsoft 365 se přihlašují na vlastní stránce Microsoftu a kalendáře a kontakty Google na stránce Googlu, pokud to sestavení obsahuje; otevře se přitom prohlížeč na stejném počítači, takže přes SSH to nefunguje. Jádro běží na Linuxu, macOS a Windows; na jiných systémech, například FreeBSD, fungují jen účty Forward Email.
 
 Vaše relace a nastavení zůstávají ve vašem počítači: v `~/.config/forwardemail` v systému Linux, `~/Library/Application Support/forwardemail` v macOS a `%APPDATA%\forwardemail` ve Windows. Spusťte `forwardemail --data-dir <path>`, chcete-li je mít jinde, a `forwardemail logout` pro odhlášení a jejich smazání.
 

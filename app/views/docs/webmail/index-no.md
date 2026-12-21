@@ -75,6 +75,8 @@ Dette er det samme passordet du ville brukt for IMAP, POP3, SMTP, CalDAV og Card
 
 Du kan være logget på flere aliaser samtidig, selv på forskjellige domener. Bytt mellom dem fra kontomenyen, og administrer dem i **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Kontoer lagres på enheten du la dem til på, og synkroniseres ikke.
 
+Du kan også legge til kontoer hos andre leverandører (Gmail, Outlook, Yahoo, iCloud eller hvilken som helst IMAP- og SMTP-server) ved siden av aliasene dine. Skriv inn adressen på påloggingsskjermen: webmail slår opp leverandørens serverinnstillinger og ber om passordet (mange leverandører krever et app-passord). Dette fungerer i skrivebords-, mobil- og terminalappen, og i en nettleser med <a href="/download#fe-download-extension-group">nettleserutvidelsen</a> og skrivebordsappen vår installert. Passordet og e-posten går fra enheten din rett til leverandøren, aldri gjennom serverne våre.
+
 ### Send som en annen pålogget konto {#send-as-another-signed-in-account}
 
 Når du skriver en melding, viser **From**-menyen alle kontoer som er pålogget på denne enheten. Velg én for å sende fra den adressen. Meldingen sendes med den kontoens eget passord, og kopien havner i Sendt-mappen (Sent) til den kontoen.

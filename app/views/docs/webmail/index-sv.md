@@ -75,6 +75,8 @@ Det här är samma lösenord som du skulle använda för IMAP, POP3, SMTP, CalDA
 
 Du kan logga in på flera alias samtidigt, även på olika domäner. Växla mellan dem från kontomenyn och hantera dem under **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Konton sparas på den enhet där du lade till dem och synkroniseras inte.
 
+Du kan också lägga till konton hos andra leverantörer (Gmail, Outlook, Yahoo, iCloud eller valfri IMAP- och SMTP-server) bredvid dina alias. Skriv adressen på inloggningsskärmen: webbmailen slår upp leverantörens serverinställningar och frågar efter dess lösenord (många leverantörer kräver ett applösenord). Det fungerar i dator-, mobil- och terminalappen, och i en webbläsare med vårt <a href="/download#fe-download-extension-group">webbläsartillägg</a> och datorappen installerade. Lösenordet och e-posten går från din enhet direkt till leverantören, aldrig via våra servrar.
+
 ### Skicka som ett annat inloggat konto {#send-as-another-signed-in-account}
 
 När du skriver ett meddelande visar menyn **From** alla konton som är inloggade på den här enheten. Välj ett för att skicka från den adressen. Meddelandet skickas med kontots eget lösenord, och kopian hamnar i det kontots mapp Skickat.

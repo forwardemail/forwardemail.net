@@ -75,6 +75,8 @@ Nyisd meg a webmailt, és add meg a teljes alias címet és a generált jelszót
 
 Egyszerre több aliasba is bejelentkezhetsz, akár különböző domaineken is. A fiókmenüben válthatsz közöttük, és a **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts** alatt kezelheted őket. A fiókok azon az eszközön maradnak, ahol hozzáadtad őket, és nincsenek szinkronizálva.
 
+Az aliasaid mellé más szolgáltatók fiókjait is felveheted (Gmail, Outlook, Yahoo, iCloud vagy bármely IMAP- és SMTP-szerver). Írd be a címet a bejelentkezési képernyőn: a webmail megkeresi a szolgáltató szerverbeállításait, és elkéri a jelszót (sok szolgáltató alkalmazásjelszót kér). Ez működik az asztali, a mobil és a terminálos alkalmazásban, valamint böngészőben, ha telepítve van a <a href="/download#fe-download-extension-group">böngészőbővítményünk</a> és az asztali alkalmazás. A jelszó és a levelek az eszközödről közvetlenül az adott szolgáltatóhoz jutnak, soha nem a szervereinken át.
+
 ### Küldés egy másik bejelentkezett fiók nevében {#send-as-another-signed-in-account}
 
 Íráskor a **From** menü felsorolja az ezen az eszközön bejelentkezett összes fiókot. Válassz egyet, hogy arról a címről küldj. Az üzenet annak a fióknak a saját jelszavával megy el, a másolata pedig annak a fióknak az Elküldött mappájába kerül.

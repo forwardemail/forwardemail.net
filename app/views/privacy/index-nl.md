@@ -223,6 +223,8 @@ Deze sectie gaat over onze e-mailapps voor iOS, Android, macOS, Windows en Linux
 
 ### Gegevens die de apps naar ons sturen {#data-the-apps-send-us}
 
+Dit geldt voor Forward Email-accounts. Bij een account van een andere provider (zoals Gmail, Outlook of iCloud) maken de apps vanaf uw apparaat rechtstreeks verbinding met die provider, en het wachtwoord, de e-mails, contacten en agenda's daarvan worden nooit naar ons gestuurd. Om te bepalen hoe er wordt ingelogd, kan de app ons vragen of het domein van het adres Forward Email gebruikt; alleen het domein wordt verstuurd, niet het adres.
+
 * Uw alias-e-mailadres en wachtwoord bij elk verzoek, om u in te loggen.
 * De e-mails, contacten, agenda's, labels en filters die u verstuurt, aanmaakt of wijzigt. We slaan e-mails, contacten en agenda's op zoals beschreven in [E-mailopslag](#email-storage), en e-mails die u verstuurt zoals beschreven in [Uitgaande SMTP-e-mails](#outbound-smtp-emails).
 * Uw zoektermen, zodat we uw mailbox op onze servers kunnen doorzoeken. Zoektermen maken deel uit van de verzoek-URL en kunnen daardoor voorkomen in [foutlogboeken](#error-logs) en [serverlogboeken](#server-logs).

@@ -75,6 +75,8 @@ Abre el webmail e introduce la dirección de alias completa y la contraseña gen
 
 Puedes iniciar sesión en varios alias a la vez, incluso de dominios distintos. Cambia entre ellos desde el menú de cuentas y gestiónalos en **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Las cuentas se guardan en el dispositivo donde las añadiste y no se sincronizan.
 
+También puedes añadir cuentas de otros proveedores (Gmail, Outlook, Yahoo, iCloud o cualquier servidor IMAP y SMTP) junto a tus alias. Escribe la dirección en la pantalla de inicio de sesión: el webmail busca la configuración del servidor del proveedor y te pide su contraseña (muchos proveedores piden una contraseña de aplicación). Funciona en las apps de escritorio, móvil y terminal, y en el navegador con nuestra <a href="/download#fe-download-extension-group">extensión de navegador</a> y la app de escritorio instaladas. La contraseña y el correo van de tu dispositivo directamente a ese proveedor, nunca por nuestros servidores.
+
 ### Enviar como otra cuenta con sesión iniciada {#send-as-another-signed-in-account}
 
 Al redactar, el menú **From** muestra todas las cuentas con sesión iniciada en este dispositivo. Elige una para enviar desde esa dirección. El mensaje se envía con la contraseña de esa cuenta, y la copia va a la carpeta de enviados de esa cuenta.

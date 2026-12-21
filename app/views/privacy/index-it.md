@@ -223,6 +223,8 @@ Questa sezione riguarda le nostre app email per iOS, Android, macOS, Windows e L
 
 ### Dati che le app ci inviano {#data-the-apps-send-us}
 
+Questo riguarda gli account Forward Email. Per un account di un altro provider (come Gmail, Outlook o iCloud), le app si collegano dal tuo dispositivo direttamente a quel provider, e la sua password, le email, i contatti e i calendari non ci vengono mai inviati. Per scegliere come accedere, l'app può chiederci se il dominio dell'indirizzo usa Forward Email; viene inviato solo il dominio, non l'indirizzo.
+
 * L'indirizzo email del tuo alias e la tua password, a ogni richiesta, per farti accedere.
 * Le email, i contatti, i calendari, le etichette e i filtri che invii, crei o modifichi. Memorizziamo le email, i contatti e i calendari come descritto in [Archiviazione Email](#email-storage), e le email che invii come descritto in [Email SMTP in uscita](#outbound-smtp-emails).
 * I tuoi termini di ricerca, per permetterci di cercare nella tua casella di posta sui nostri server. I termini di ricerca fanno parte dell'URL della richiesta, quindi possono comparire nei [log degli errori](#error-logs) e nei [log dei server](#server-logs).

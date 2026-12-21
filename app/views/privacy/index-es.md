@@ -223,6 +223,8 @@ Esta sección abarca nuestras aplicaciones de correo electrónico para iOS, Andr
 
 ### Datos que nos Envían las Aplicaciones {#data-the-apps-send-us}
 
+Esto se aplica a las cuentas de Forward Email. Para una cuenta de otro proveedor (como Gmail, Outlook o iCloud), las apps se conectan desde su dispositivo directamente con ese proveedor, y su contraseña, correos, contactos y calendarios nunca se nos envían. Para elegir cómo iniciar sesión, la app puede preguntarnos si el dominio de la dirección usa Forward Email; solo se envía el dominio, no la dirección.
+
 * La dirección de correo electrónico y la contraseña de su alias, con cada solicitud, para iniciar su sesión.
 * Los correos, contactos, calendarios, etiquetas y filtros que envía, crea o modifica. Almacenamos los correos, los contactos y los calendarios como se describe en [Almacenamiento de Correos Electrónicos](#email-storage), y los correos que envía como se describe en [Correos SMTP Salientes](#outbound-smtp-emails).
 * Sus términos de búsqueda, para que podamos buscar en su buzón en nuestros servidores. Los términos de búsqueda forman parte de la URL de la solicitud, por lo que pueden aparecer en los [registros de errores](#error-logs) y en los [registros del servidor](#server-logs).

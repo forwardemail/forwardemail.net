@@ -223,6 +223,8 @@ Bagian ini mencakup aplikasi email kami untuk iOS, Android, macOS, Windows, dan 
 
 ### Data yang Dikirim Aplikasi kepada Kami {#data-the-apps-send-us}
 
+Ini berlaku untuk akun Forward Email. Untuk akun di penyedia lain (seperti Gmail, Outlook, atau iCloud), aplikasi terhubung dari perangkat Anda langsung ke penyedia tersebut, dan kata sandi, email, kontak, serta kalendernya tidak pernah dikirim kepada kami. Untuk memilih cara masuk, aplikasi dapat menanyakan kepada kami apakah domain alamat tersebut menggunakan Forward Email; yang dikirim hanya domainnya, bukan alamatnya.
+
 * Alamat email dan kata sandi alias Anda, bersama setiap permintaan, agar Anda dapat masuk.
 * Email, kontak, kalender, label, dan filter yang Anda kirim, buat, atau ubah. Kami menyimpan email, kontak, dan kalender seperti yang dijelaskan dalam [Penyimpanan Email](#email-storage), serta email yang Anda kirim seperti yang dijelaskan dalam [Email SMTP Keluar](#outbound-smtp-emails).
 * Kata kunci pencarian Anda, agar kami dapat mencari di kotak surat Anda di server kami. Kata kunci pencarian merupakan bagian dari URL permintaan, sehingga dapat muncul di [log kesalahan](#error-logs) dan [log server](#server-logs).

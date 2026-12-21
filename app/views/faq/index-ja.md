@@ -334,7 +334,7 @@ Forward Emailは受信後数秒以内にメッセージをほぼ遅延なく配�
 
 ### ウェブメールクライアントはありますか {#do-you-offer-a-webmail-client}
 
-はい。公式のオープンソースのウェブメールクライアントを <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a> で提供しています。インストールは不要です。任意のブラウザから、エイリアスのアドレスとその生成済みパスワード（IMAP、SMTP、POP3 で使用するものと同じ認証情報）でサインインできます。
+はい。公式のオープンソースのウェブメールクライアントを <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a> で提供しています。インストールは不要です。任意のブラウザから、エイリアスのアドレスとその生成済みパスワード（IMAP、SMTP、POP3 で使用するものと同じ認証情報）でサインインできます。当社のブラウザー拡張機能とデスクトップアプリをインストールすると、ほかのプロバイダーのアカウントにもサインインできます（[デスクトップアプリとモバイルアプリはありますか](#do-you-have-desktop-and-mobile-apps) を参照）。
 
 2026年2月にリリースされ、[CalDAV スケジューリング拡張 (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html)、[DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities)、およびワンクリックで DNS を設定できる [Domain Connect](https://domainconnect.org) にも対応しています。また、IMAP、CalDAV、CardDAV のリアルタイムのプッシュ通知を WebSockets 経由で配信します。
 
@@ -358,7 +358,7 @@ Forward Emailは受信後数秒以内にメッセージをほぼ遅延なく配�
 
 すべてのリリースビルドは GitHub の <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> で公開されており、ダウンロードページではリリースのチェックサムを `SHA256SUMS.txt` と照合して検証できます。
 
-当社のアプリとウェブメールは、ほかのメールアカウント（Gmail、Outlook、Yahoo、iCloud、Fastmail、または任意の IMAP/SMTP プロバイダー）とそのカレンダー・連絡先も、Forward Email のアカウントと並べて使えます。ブラウザーでは、ウェブメールがブラウザー拡張機能を通じてほかのプロバイダーにつながります。オプトインの AI アシスタントも内蔵しています。有効にするまではオフで、プロバイダーはご自身で選べます（OpenAI、Anthropic、Google、Groq など、または Ollama や LM Studio でご自身のコンピューター上のモデル）。メールは端末から選んだプロバイダーへ直接送られ、当社のサーバーを通ることはありません。
+当社のアプリとウェブメールは、ほかのメールアカウント（Gmail、Outlook、Yahoo、iCloud、Fastmail、または任意の IMAP/SMTP プロバイダー）とそのカレンダー・連絡先も、Forward Email のアカウントと並べて使えます。アプリは端末からそのプロバイダーへ直接接続するため、そのパスワードやメールが当社のサーバーに届くことはありません。ブラウザーでは、ウェブメールが<a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">ブラウザー拡張機能</a>（Chrome、Edge、Brave、Vivaldi、Firefox）と同じコンピューター上のデスクトップアプリを通じてほかのプロバイダーにつながります。これらがない場合は、Forward Email のアカウントにのみサインインできます。オプトインの AI アシスタントも内蔵しています。有効にするまではオフで、プロバイダーはご自身で選べます（OpenAI、Anthropic、Google、Groq など、または Ollama や LM Studio でご自身のコンピューター上のモデル）。メールは端末から選んだプロバイダーへ直接送られ、当社のサーバーを通ることはありません。
 
 ### ターミナルアプリはありますか {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 または、Node.js 22 以降があればどのシステムでも `npm install -g forwardemail` を実行できます。
 
 その後 `forwardemail` を実行し、エイリアスのアドレスとその生成済みパスワードでサインインします。アカウントなしで試すには `forwardemail --demo` を実行します。インストーラーは各ダウンロードをリリースの `SHA256SUMS.txt` と照合し、スタンドアロンビルドは自動で更新されます。ターミナルがバックグラウンドにあるときは新着メールがデスクトップ通知として表示され、**Settings → Account → Notifications** でオン・オフを切り替えられます。
+
+`forwardemail` は、ほかのプロバイダーのアカウント（Gmail、Outlook、Yahoo、iCloud、または任意の IMAP/SMTP サーバー）とそのカレンダー・連絡先にもサインインできます。デスクトップアプリのメールエンジンを別のプログラムとして実行して接続します。スタンドアロンビルドにはエンジンが含まれています。npm でインストールした場合は、一度だけ `forwardemail engine` を実行してください。パスワードとメールはお使いのコンピューターからプロバイダーへ直接送られ、当社のサーバーには届きません。パスワードは、システムのキーチェーンに保管された鍵か App Lock の PIN で暗号化した状態でのみ保存されます。Gmail、iCloud、Yahoo のメールにはアプリパスワードが必要です。Outlook と Microsoft 365 は Microsoft のページで、Google のカレンダーと連絡先は Google のページでサインインします（ビルドにこのサインインが含まれている場合）。同じコンピューター上でブラウザーを開くため、SSH 経由では使えません。エンジンは Linux、macOS、Windows で動作します。FreeBSD などそのほかのシステムでは、Forward Email のアカウントのみ使えます。
 
 セッションと設定はお使いのコンピューターに保存されます。保存先は Linux では `~/.config/forwardemail`、macOS では `~/Library/Application Support/forwardemail`、Windows では `%APPDATA%\forwardemail` です。別の場所に保存するには `forwardemail --data-dir <path>` を、サインアウトしてデータを削除するには `forwardemail logout` を実行します。
 

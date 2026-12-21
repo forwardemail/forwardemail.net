@@ -223,6 +223,8 @@ Bu bölüm, iOS, Android, macOS, Windows ve Linux için e-posta uygulamalarımı
 
 ### Uygulamaların Bize Gönderdiği Veriler {#data-the-apps-send-us}
 
+Bu, Forward Email hesapları içindir. Başka bir sağlayıcıdaki hesapta (Gmail, Outlook veya iCloud gibi) uygulamalar cihazınızdan doğrudan o sağlayıcıya bağlanır ve o hesabın şifresi, e-postaları, kişileri ve takvimleri bize asla gönderilmez. Nasıl giriş yapılacağını seçmek için uygulama, adresin alan adının Forward Email kullanıp kullanmadığını bize sorabilir; adres değil, yalnızca alan adı gönderilir.
+
 * Giriş yapmanızı sağlamak için her istekle birlikte takma adınızın e-posta adresi ve şifresi.
 * Gönderdiğiniz, oluşturduğunuz veya değiştirdiğiniz e-postalar, kişiler, takvimler, etiketler ve filtreler. E-postaları, kişileri ve takvimleri [E-posta Depolama](#email-storage) bölümünde, gönderdiğiniz e-postaları da [Giden SMTP E-postaları](#outbound-smtp-emails) bölümünde açıklandığı gibi saklarız.
 * Posta kutunuzda aramayı sunucularımızda yapabilmemiz için arama terimleriniz. Arama terimleri istek URL'sinin bir parçası olduğundan [hata kayıtlarında](#error-logs) ve [sunucu kayıtlarında](#server-logs) görünebilir.

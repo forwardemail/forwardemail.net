@@ -75,6 +75,8 @@ Buka webmail dan masukkan alamat alias lengkap serta kata sandi yang dibuat. Jik
 
 Anda dapat masuk ke beberapa alias sekaligus, bahkan di domain yang berbeda. Beralih di antara akun dari menu akun, dan kelola akun di **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts**. Akun disimpan di perangkat tempat Anda menambahkannya dan tidak disinkronkan.
 
+Anda juga dapat menambahkan akun di penyedia lain (Gmail, Outlook, Yahoo, iCloud, atau server IMAP dan SMTP apa pun) di samping alias Anda. Masukkan alamatnya di layar masuk: webmail mencari pengaturan server penyedia dan meminta kata sandinya (banyak penyedia meminta kata sandi aplikasi). Ini berfungsi di aplikasi desktop, seluler, dan terminal, serta di browser dengan <a href="/download#fe-download-extension-group">ekstensi browser</a> dan aplikasi desktop kami terpasang. Kata sandi dan email langsung dari perangkat Anda ke penyedia tersebut, tidak pernah lewat server kami.
+
 ### Kirim sebagai akun lain yang sudah masuk {#send-as-another-signed-in-account}
 
 Saat Anda menulis email, menu **From** mencantumkan setiap akun yang sudah masuk di perangkat ini. Pilih salah satu untuk mengirim sebagai alamat tersebut. Pesan dikirim dengan kata sandi akun itu sendiri, dan salinannya masuk ke folder Terkirim akun tersebut.

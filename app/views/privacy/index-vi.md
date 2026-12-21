@@ -223,6 +223,8 @@ Phần này đề cập đến các ứng dụng email của chúng tôi cho iOS
 
 ### Dữ liệu ứng dụng gửi cho chúng tôi {#data-the-apps-send-us}
 
+Phần này áp dụng cho tài khoản Forward Email. Với tài khoản ở nhà cung cấp khác (như Gmail, Outlook hoặc iCloud), ứng dụng kết nối từ thiết bị của bạn thẳng đến nhà cung cấp đó, và mật khẩu, email, danh bạ và lịch của tài khoản đó không bao giờ được gửi cho chúng tôi. Để chọn cách đăng nhập, ứng dụng có thể hỏi chúng tôi xem tên miền của địa chỉ có dùng Forward Email không; chỉ tên miền được gửi, không phải địa chỉ.
+
 * Địa chỉ email và mật khẩu bí danh của bạn, kèm theo mỗi yêu cầu, để đăng nhập cho bạn.
 * Email, danh bạ, lịch, nhãn và bộ lọc mà bạn gửi, tạo hoặc thay đổi. Chúng tôi lưu trữ email, danh bạ và lịch như mô tả trong [Lưu trữ email](#email-storage), và lưu trữ email bạn gửi như mô tả trong [Email SMTP gửi đi](#outbound-smtp-emails).
 * Từ khóa tìm kiếm của bạn, để chúng tôi có thể tìm kiếm trong hộp thư của bạn trên máy chủ của chúng tôi. Từ khóa tìm kiếm là một phần của URL yêu cầu, nên có thể xuất hiện trong [nhật ký lỗi](#error-logs) và [nhật ký máy chủ](#server-logs).

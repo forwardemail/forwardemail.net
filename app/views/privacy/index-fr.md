@@ -223,6 +223,8 @@ Cette section concerne nos applications de messagerie pour iOS, Android, macOS, 
 
 ### Données que les applications nous envoient {#data-the-apps-send-us}
 
+Ceci concerne les comptes Forward Email. Pour un compte chez un autre fournisseur (comme Gmail, Outlook ou iCloud), les applications se connectent depuis votre appareil directement à ce fournisseur, et son mot de passe, ses emails, ses contacts et ses calendriers ne nous sont jamais envoyés. Pour choisir comment vous connecter, l'application peut nous demander si le domaine de l'adresse utilise Forward Email ; seul le domaine est envoyé, pas l'adresse.
+
 * L'adresse email de votre alias et votre mot de passe, à chaque requête, pour vous connecter.
 * Les emails, contacts, calendriers, libellés et filtres que vous envoyez, créez ou modifiez. Nous stockons les emails, contacts et calendriers comme décrit dans [Stockage des emails](#email-storage), et les emails que vous envoyez comme décrit dans [Emails SMTP sortants](#outbound-smtp-emails).
 * Vos termes de recherche, afin que nous puissions effectuer des recherches dans votre boîte aux lettres sur nos serveurs. Comme les termes de recherche font partie de l'URL de la requête, ils peuvent apparaître dans les [journaux d'erreurs](#error-logs) et les [journaux des serveurs](#server-logs).

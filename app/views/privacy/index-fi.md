@@ -223,6 +223,8 @@ Tämä osio koskee sähköpostisovelluksiamme iOS:lle, Androidille, macOS:lle, W
 
 ### Tiedot, jotka sovellukset lähettävät meille {#data-the-apps-send-us}
 
+Tämä koskee Forward Email -tilejä. Muun palveluntarjoajan tilillä (kuten Gmail, Outlook tai iCloud) sovellukset yhdistävät laitteeltasi suoraan kyseiseen palveluun, eikä sen salasanaa, sähköposteja, yhteystietoja tai kalentereita koskaan lähetetä meille. Kirjautumistavan valitsemiseksi sovellus voi kysyä meiltä, käyttääkö osoitteen verkkotunnus Forward Emailia; vain verkkotunnus lähetetään, ei osoitetta.
+
 * Aliaksesi sähköpostiosoite ja salasana lähetetään jokaisen pyynnön mukana, jotta voimme kirjata sinut sisään.
 * Sähköpostit, yhteystiedot, kalenterit, tunnisteet ja suodattimet, joita lähetät, luot tai muutat. Tallennamme sähköpostit, yhteystiedot ja kalenterit kohdassa [Sähköpostin tallennus](#email-storage) kuvatulla tavalla ja lähettämäsi sähköpostit kohdassa [Lähtevät SMTP-sähköpostit](#outbound-smtp-emails) kuvatulla tavalla.
 * Hakusanasi, jotta voimme hakea postilaatikostasi palvelimillamme. Hakusanat ovat osa pyynnön URL-osoitetta, joten ne voivat näkyä [virhelokeissa](#error-logs) ja [palvelinlokeissa](#server-logs).

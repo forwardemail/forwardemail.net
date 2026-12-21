@@ -75,6 +75,8 @@ Webmail'i açın ve tam takma ad adresini ve oluşturulan parolayı girin. Önce
 
 Farklı alan adlarında olsalar bile, aynı anda birden fazla takma ada giriş yapabilirsiniz. Aralarında hesap menüsünden geçiş yapın ve onları **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts** bölümünden yönetin. Hesaplar, eklendikleri cihazda tutulur ve eşitlenmez.
 
+Takma adlarınızın yanına diğer sağlayıcılardaki hesapları da (Gmail, Outlook, Yahoo, iCloud veya herhangi bir IMAP ve SMTP sunucusu) ekleyebilirsiniz. Giriş ekranına adresi yazın: webmail sağlayıcının sunucu ayarlarını bulur ve şifresini sorar (birçok sağlayıcı bir uygulama şifresi ister). Bu, masaüstü, mobil ve terminal uygulamalarında, tarayıcıda ise <a href="/download#fe-download-extension-group">tarayıcı eklentimiz</a> ve masaüstü uygulaması kuruluyken çalışır. Şifre ve postalar cihazınızdan doğrudan o sağlayıcıya gider, asla sunucularımızdan geçmez.
+
 ### Giriş yapılmış başka bir hesap olarak gönderin {#send-as-another-signed-in-account}
 
 Yazarken **From** menüsü bu cihazda giriş yapılmış tüm hesapları listeler. O adres olarak göndermek için birini seçin. İleti o hesabın kendi parolasıyla gönderilir ve kopyası o hesabın Gönderilenler klasörüne gider.

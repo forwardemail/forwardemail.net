@@ -222,6 +222,8 @@ This section covers our email apps for iOS, Android, macOS, Windows, and Linux, 
 
 ### Data the Apps Send Us
 
+This covers Forward Email accounts. For an account at another provider (such as Gmail, Outlook, or iCloud), the apps connect from your device straight to that provider, and its password, emails, contacts, and calendars are never sent to us. To choose how to sign in, the app may ask us whether the address's domain uses Forward Email; only the domain is sent, not the address.
+
 * Your alias email address and password, with each request, to sign you in.
 * The emails, contacts, calendars, labels, and filters you send, create, or change. We store emails, contacts, and calendars as described in [Email Storage](#email-storage), and emails you send as described in [Outbound SMTP Emails](#outbound-smtp-emails).
 * Your search terms, so we can search your mailbox on our servers. Search terms are part of the request URL, so they can appear in [error logs](#error-logs) and [server logs](#server-logs).

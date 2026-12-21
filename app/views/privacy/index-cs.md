@@ -223,6 +223,8 @@ Tato část se týká našich e-mailových aplikací pro iOS, Android, macOS, Wi
 
 ### Data, která nám aplikace odesílají {#data-the-apps-send-us}
 
+Toto platí pro účty Forward Email. U účtu u jiného poskytovatele (například Gmail, Outlook nebo iCloud) se aplikace připojují z vašeho zařízení přímo k tomuto poskytovateli a jeho heslo, e-maily, kontakty ani kalendáře se nám nikdy neodesílají. Aby aplikace zvolila způsob přihlášení, může se nás zeptat, zda doména adresy používá Forward Email; odesílá se jen doména, ne adresa.
+
 * E-mailová adresa vašeho aliasu a heslo, které se odesílají s každým požadavkem, abychom vás mohli přihlásit.
 * E-maily, kontakty, kalendáře, štítky a filtry, které odesíláte, vytváříte nebo měníte. E-maily, kontakty a kalendáře ukládáme tak, jak je popsáno v části [Ukládání e-mailů](#email-storage), a odeslané e-maily tak, jak je popsáno v části [Odchozí SMTP e-maily](#outbound-smtp-emails).
 * Vaše hledané výrazy, abychom mohli prohledat vaši schránku na našich serverech. Hledané výrazy jsou součástí URL požadavku, takže se mohou objevit v [chybových záznamech](#error-logs) a [serverových záznamech](#server-logs).

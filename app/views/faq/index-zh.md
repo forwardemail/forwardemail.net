@@ -333,7 +333,7 @@ Forward Email 以极短的延迟传递邮件，通常在收到邮件后几秒内
 
 ### 你们提供网页邮件客户端吗 {#do-you-offer-a-webmail-client}
 
-提供。我们官方的开源网页邮件客户端位于 <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>。无需安装：在任意浏览器中使用别名地址及其生成的密码登录即可（与 IMAP、SMTP 和 POP3 使用的凭据相同）。
+提供。我们官方的开源网页邮件客户端位于 <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>。无需安装：在任意浏览器中使用别名地址及其生成的密码登录即可（与 IMAP、SMTP 和 POP3 使用的凭据相同）。安装我们的浏览器扩展和桌面应用后，它还可以登录其他服务商的账户（参见 [你们有桌面和移动应用吗](#do-you-have-desktop-and-mobile-apps)）。
 
 它于 2026 年 2 月推出，还支持 [CalDAV 日程调度扩展 (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html)、[DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities) 以及用于一键配置 DNS 的 [Domain Connect](https://domainconnect.org)，并通过 WebSockets 为 IMAP、CalDAV 和 CardDAV 提供实时推送通知。
 
@@ -357,7 +357,7 @@ Forward Email 以极短的延迟传递邮件，通常在收到邮件后几秒内
 
 所有发布版本均发布在 GitHub 上：<a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>，您还可以在下载页面根据 `SHA256SUMS.txt` 校验发布版本的校验和。
 
-我们的应用和网页邮箱也支持您的其他邮箱账户（Gmail、Outlook、Yahoo、iCloud、Fastmail 或任何 IMAP 和 SMTP 服务商），包括其日历和联系人，与您的 Forward Email 账户并列使用。在浏览器中，网页邮箱通过我们的浏览器扩展连接其他服务商。内置可选的 AI 助手：在您开启前一直关闭，由您自选服务商（OpenAI、Anthropic、Google、Groq 等，或通过 Ollama、LM Studio 在您自己电脑上运行的模型），邮件从您的设备直接发送到您选择的服务商，从不经过我们的服务器。
+我们的应用和网页邮箱也支持您的其他邮箱账户（Gmail、Outlook、Yahoo、iCloud、Fastmail 或任何 IMAP 和 SMTP 服务商），包括其日历和联系人，与您的 Forward Email 账户并列使用。它们从您的设备直接连接到该服务商，因此其密码和邮件从不会到达我们的服务器。在浏览器中，网页邮箱通过我们的<a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">浏览器扩展</a>（Chrome、Edge、Brave、Vivaldi 和 Firefox）以及同一台电脑上的桌面应用连接其他服务商；没有它们时，只能登录 Forward Email 账户。内置可选的 AI 助手：在您开启前一直关闭，由您自选服务商（OpenAI、Anthropic、Google、Groq 等，或通过 Ollama、LM Studio 在您自己电脑上运行的模型），邮件从您的设备直接发送到您选择的服务商，从不经过我们的服务器。
 
 ### 你们有终端应用吗 {#do-you-have-a-terminal-app}
 
@@ -378,6 +378,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 或者，在任何安装了 Node.js 22 或更高版本的系统上，运行 `npm install -g forwardemail`。
 
 然后运行 `forwardemail`，使用别名地址及其生成的密码登录，或运行 `forwardemail --demo` 无需账户即可体验。安装程序会根据该版本的 `SHA256SUMS.txt` 校验每个下载文件，独立版本会自动更新。当终端在后台运行时，新邮件会以桌面通知的形式显示，您可以在 **Settings → Account → Notifications** 中开启或关闭。
+
+`forwardemail` 也可以登录其他服务商的账户（Gmail、Outlook、Yahoo、iCloud 或任何 IMAP 和 SMTP 服务器）及其日历和联系人，方式是将我们桌面应用的邮件引擎作为单独的程序运行。独立版本已包含该引擎；通过 npm 安装后，请运行一次 `forwardemail engine`。您的密码和邮件从您的电脑直接发送到服务商，从不经过我们的服务器，密码只会以加密形式保存，密钥保存在系统钥匙串中或由您的 App Lock PIN 保护。Gmail、iCloud 和 Yahoo 邮件需要应用专用密码。Outlook 和 Microsoft 365 在 Microsoft 自己的页面登录，Google 日历和联系人在 Google 的页面登录（前提是该版本包含此登录方式）；这会在同一台电脑上打开浏览器，因此无法通过 SSH 使用。该引擎可在 Linux、macOS 和 Windows 上运行；在 FreeBSD 等其他系统上，只能使用 Forward Email 账户。
 
 您的会话和设置保存在您的计算机上：Linux 上为 `~/.config/forwardemail`，macOS 上为 `~/Library/Application Support/forwardemail`，Windows 上为 `%APPDATA%\forwardemail`。运行 `forwardemail --data-dir <path>` 可将其保存到其他位置，运行 `forwardemail logout` 可退出登录并删除这些数据。
 

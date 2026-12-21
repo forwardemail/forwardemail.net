@@ -334,7 +334,7 @@ Forward Email מספק הודעות עם עיכוב מינימלי, בדרך כ�
 
 ### האם אתם מציעים לקוח Webmail {#do-you-offer-a-webmail-client}
 
-כן.  לקוח ה-Webmail הרשמי שלנו, בקוד פתוח, זמין בכתובת <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  אין צורך בהתקנה: התחבר מכל דפדפן באמצעות כתובת כינוי והסיסמה שנוצרה עבורה (אותם פרטי התחברות המשמשים ל-IMAP, SMTP ו-POP3).
+כן.  לקוח ה-Webmail הרשמי שלנו, בקוד פתוח, זמין בכתובת <a href="https://mail.forwardemail.net" target="_blank" rel="noopener noreferrer">mail.forwardemail.net</a>.  אין צורך בהתקנה: התחבר מכל דפדפן באמצעות כתובת כינוי והסיסמה שנוצרה עבורה (אותם פרטי התחברות המשמשים ל-IMAP, SMTP ו-POP3).  כשתוסף הדפדפן ואפליקציית המחשב שלנו מותקנים, הוא מתחבר גם לחשבונות אצל ספקים אחרים (ראה [האם יש לכם יישומים לשולחן העבודה ולנייד](#do-you-have-desktop-and-mobile-apps)).
 
 הוא הושק בפברואר 2026 ותומך גם ב-[CalDAV Scheduling Extensions (RFC 6638)](https://www.rfc-editor.org/rfc/rfc6638.html), ב-[DANE/TLSA (RFC 6698)](https://en.wikipedia.org/wiki/DNS-based_Authentication_of_Named_Entities) וב-[Domain Connect](https://domainconnect.org) להגדרת DNS בלחיצה אחת, עם התראות Push בזמן אמת עבור IMAP, CalDAV ו-CardDAV הנמסרות באמצעות WebSockets.
 
@@ -358,7 +358,7 @@ Forward Email מספק הודעות עם עיכוב מינימלי, בדרך כ�
 
 כל גרסאות ההפצה מתפרסמות ב-GitHub בכתובת <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, ובדף ההורדות אפשר לאמת את סכומי הביקורת של הגרסאות מול `SHA256SUMS.txt`.
 
-האפליקציות והדואר באינטרנט שלנו עובדים גם עם חשבונות הדואר האחרים שלכם (Gmail,‏ Outlook,‏ Yahoo,‏ iCloud,‏ Fastmail או כל ספק IMAP ו-SMTP), עם היומנים ואנשי הקשר שלהם, לצד חשבון Forward Email. בדפדפן, הדואר באינטרנט מגיע לספקים אחרים דרך תוסף הדפדפן שלנו. מובנה בו עוזר AI אופציונלי: הוא כבוי עד שתפעילו אותו, אתם בוחרים ספק משלכם (OpenAI,‏ Anthropic,‏ Google,‏ Groq ואחרים, או מודל שרץ במחשב שלכם עם Ollama או LM Studio), והדואר שלכם עובר ישירות מהמכשיר לספק שבחרתם, אף פעם לא דרך השרתים שלנו.
+האפליקציות והדואר באינטרנט שלנו עובדים גם עם חשבונות הדואר האחרים שלכם (Gmail,‏ Outlook,‏ Yahoo,‏ iCloud,‏ Fastmail או כל ספק IMAP ו-SMTP), עם היומנים ואנשי הקשר שלהם, לצד חשבון Forward Email. הם מתחברים מהמכשיר שלכם ישירות לאותו ספק, כך שהסיסמה והדואר שלו לעולם אינם מגיעים לשרתים שלנו. בדפדפן, הדואר באינטרנט מגיע לספקים אחרים דרך <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">תוסף הדפדפן</a> שלנו (Chrome,‏ Edge,‏ Brave,‏ Vivaldi ו-Firefox) יחד עם אפליקציית המחשב שלנו באותו מחשב; בלעדיהם הוא מתחבר לחשבונות Forward Email בלבד. מובנה בו עוזר AI אופציונלי: הוא כבוי עד שתפעילו אותו, אתם בוחרים ספק משלכם (OpenAI,‏ Anthropic,‏ Google,‏ Groq ואחרים, או מודל שרץ במחשב שלכם עם Ollama או LM Studio), והדואר שלכם עובר ישירות מהמכשיר לספק שבחרתם, אף פעם לא דרך השרתים שלנו.
 
 ### האם יש לכם יישום לטרמינל {#do-you-have-a-terminal-app}
 
@@ -379,6 +379,8 @@ irm https://github.com/forwardemail/mail.forwardemail.net/releases/latest/downlo
 לחלופין, עם Node.js 22 ומעלה בכל מערכת, הרץ `npm install -g forwardemail`.
 
 לאחר מכן הרץ `forwardemail` והתחבר עם כתובת כינוי והסיסמה שנוצרה עבורה, או הרץ `forwardemail --demo` כדי להסתכל מסביב בלי חשבון. תוכניות ההתקנה בודקות כל הורדה מול קובץ `SHA256SUMS.txt` של הגרסה, והגרסאות העצמאיות מתעדכנות מעצמן. דואר חדש מוצג כהתראת שולחן עבודה כשהטרמינל ברקע, ואפשר להפעיל או לכבות זאת תחת **Settings → Account → Notifications**.
+
+`forwardemail` מתחבר גם לחשבונות אצל ספקים אחרים (Gmail,‏ Outlook,‏ Yahoo,‏ iCloud או כל שרת IMAP ו-SMTP), עם היומנים ואנשי הקשר שלהם, דרך מנוע הדואר של אפליקציית המחשב שלנו, שרץ כתוכנה נפרדת. הגרסאות העצמאיות כוללות את המנוע; אחרי התקנה עם npm, הרץ פעם אחת `forwardemail engine`. הסיסמה והדואר שלך עוברים מהמחשב שלך ישירות לספק, אף פעם לא לשרתים שלנו, והסיסמה נשמרת רק מוצפנת, עם מפתח שנשמר במחזיק המפתחות של המערכת או עם קוד ה-PIN של App Lock. דואר של Gmail,‏ iCloud ו-Yahoo דורש סיסמת אפליקציה. Outlook ו-Microsoft 365 מתחברים בדף של Microsoft עצמה, ויומני Google ואנשי הקשר שלה בדף של Google, כשהגרסה כוללת התחברות זו; היא פותחת דפדפן באותו מחשב, ולכן לא עובדת דרך SSH. המנוע רץ על Linux,‏ macOS ו-Windows; במערכות אחרות, כמו FreeBSD, עובדים רק חשבונות Forward Email.
 
 הסשן וההגדרות שלך נשמרים במחשב שלך, ב-`~/.config/forwardemail` ב-Linux, ב-`~/Library/Application Support/forwardemail` ב-macOS וב-`%APPDATA%\forwardemail` ב-Windows. הרץ `forwardemail --data-dir <path>` כדי לשמור אותם במקום אחר, ו-`forwardemail logout` כדי להתנתק ולמחוק אותם.
 

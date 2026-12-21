@@ -75,6 +75,8 @@ Forward Email 有两个独立的登录入口，它们使用不同的凭据：
 
 您可以同时登录多个别名，即使它们位于不同的域名。通过账户菜单在它们之间切换，并在 **Settings <i class="fa fa-angle-right"></i> General <i class="fa fa-angle-right"></i> Your accounts** 中管理。账户保存在您添加它们的设备上，不会同步。
 
+除了别名，您还可以添加其他服务商的账户（Gmail、Outlook、Yahoo、iCloud 或任何 IMAP 和 SMTP 服务器）。在登录界面输入地址后，网页邮箱会查找该服务商的服务器设置，并要求输入其密码（许多服务商需要应用专用密码）。这在桌面、移动和终端应用中可用；在浏览器中，安装我们的<a href="/download#fe-download-extension-group">浏览器扩展</a>和桌面应用后也可用。密码和邮件从您的设备直接发送到该服务商，从不经过我们的服务器。
+
 ### 以另一个已登录账户发送 {#send-as-another-signed-in-account}
 
 撰写邮件时，**From** 菜单会列出此设备上所有已登录的账户。选择其中一个即可以该地址发送。邮件会使用该账户自己的密码发送，副本会存入该账户的“已发送”文件夹。
