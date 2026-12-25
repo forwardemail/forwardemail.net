@@ -1111,6 +1111,8 @@ Please do not report the message as spam, but instead forward it to our manually
 
 **The email address to forward spam to is:** <abuse@forwardemail.net>
 
+Forward the message **as an attachment**, so that we receive the original with its headers. Send it from the mailbox that received the spam, with no other recipients. In Apple Mail on macOS, select the message and choose **Message → Forward as Attachment**.
+
 In our [webmail](https://mail.forwardemail.net) and [apps](/download) you can use **Report spam**, which does this for you. Reports train our spam filter and count against the sender: a sender that several of our customers report is [denylisted](#do-you-have-a-denylist) for a while.
 
 If an email you wanted was filed in your Spam folder, move it back to your inbox. If a sender tells you that their email to you was deferred as spam, please <a href="/help">contact us</a>.
