@@ -267,6 +267,12 @@ block body
                 th= t("Denylisted Address")
                 td
                   span.badge.badge-warning= log.err.denylistValue
+                  - let href = typeof log.err.message === "string" ? log.err.message.split("you must visit ")[1] : undefined;
+                  if href
+                    - href = href.split(";")[0].trim();
+                  if href && href.startsWith('https://forwardemail.net/denylist?q=')
+                    a.btn.btn-warning.btn-sm.ml-2(href=href, target="_blank")
+                      = t("Request Removal")
             //- Error code (like CERT_HAS_EXPIRED)
             if log.err.code && log.err.code !== 'EENVELOPE'
               tr
