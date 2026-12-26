@@ -135,6 +135,14 @@ const NS_PROVIDERS = {
     ''
   ],
   azure: ['azure', 'Azure', 'https://portal.azure.com/'],
+  'arabyhost.com': [
+    'arabyhost',
+    'ArabyHost',
+    // <https://panel.arabyhost.com/>
+    'https://arabyhost.com/en/help/dns-add-record/',
+    false,
+    '@'
+  ],
   'bigcommerce.com': [
     'bigcommerce',
     'BigCommerce',
