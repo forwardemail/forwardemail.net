@@ -330,11 +330,24 @@
         name:
           - libjpeg-turbo8
         update_cache: true
-    # install wkhtmltopdf
+    # install wkhtmltopdf (its package scripts run as root, so only a file with
+    # a checksum known here, in a directory only root can write)
     - name: Install wkhtmltopdf
       shell: |
-        wget "https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-2/wkhtmltox_0.12.6.1-2.$(lsb_release -c -s)_$(dpkg --print-architecture).deb"
-        sudo dpkg -i "wkhtmltox_0.12.6.1-2.$(lsb_release -c -s)_$(dpkg --print-architecture).deb"
+        set -euo pipefail
+        build="$(lsb_release -c -s)_$(dpkg --print-architecture)"
+        case "$build" in
+          jammy_amd64) checksum=ee88d74834bdec650f7432c7d3ef1c981e42ae7a762a75a01f7f5da59abc18d5 ;;
+          jammy_arm64) checksum=17167a87bf59ea9a24cc0e8321ea27fbb17d6a915f445c52b8909f2539b673c1 ;;
+          *) echo "No wkhtmltopdf checksum for $build" >&2; exit 1 ;;
+        esac
+        dir="$(mktemp -d)"
+        trap 'rm -rf "$dir"' EXIT
+        wget -O "$dir/wkhtmltox.deb" "https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6.1-2/wkhtmltox_0.12.6.1-2.$build.deb"
+        echo "$checksum  $dir/wkhtmltox.deb" | sha256sum -c -
+        dpkg -i "$dir/wkhtmltox.deb"
+      args:
+        executable: /bin/bash
     # configure pm2
     - name: Create pm2 directory
       file:
@@ -595,6 +608,7 @@
 
           # PM2 Health Check Script
           # Checks: uptime, errors, stopped processes, and drift from saved state
+          # (and starts again what is errored, stopped or missing)
 
           ALERT_NEEDED=0
           ALERT_MESSAGE=""
@@ -663,6 +677,64 @@
             else
               echo "[$(date -Iseconds)] WARNING: No saved PM2 state found (/home/deploy/.pm2/dump.pm2)"
               echo "  Run 'pm2 save' to create baseline"
+            fi
+
+            #
+            # pm2 leaves a process as it is once it gave up on it (errored,
+            # after it crashed too often in a row) or once it was stopped, and
+            # does not bring back one that is gone from its list: bree stayed
+            # down for as long as nobody signed in to start it. They are
+            # started again here and now, as a limit is lifted below:
+            #
+            # - an errored or stopped process with `pm2 restart`, by its id,
+            #   so the healthy instances of the same app are left alone
+            # - a saved process that is not listed with `pm2 resurrect`, which
+            #   starts only the saved processes that are not listed
+            #
+            # The alert still goes out, and says how that went. (For a process
+            # that has to stay stopped, create
+            # /run/forwardemail-pm2-maintenance, which skips this check.)
+            #
+            DOWN_IDS=$(echo "$PM2_JSON" | jq -r '.[] | select(.pm2_env.status == "errored" or .pm2_env.status == "stopped") | .pm_id')
+            MISSING_PROCESSES=""
+            if [ -f /home/deploy/.pm2/dump.pm2 ]; then
+              MISSING_PROCESSES=$(comm -23 \
+                <(jq -r '.[].name' /home/deploy/.pm2/dump.pm2 2>/dev/null | sort -u) \
+                <(echo "$PM2_JSON" | jq -r '.[].name' | sort -u))
+            fi
+            if [ -n "$DOWN_IDS" ] || [ -n "$MISSING_PROCESSES" ]; then
+              while IFS= read -r PM_ID; do
+                [ -n "$PM_ID" ] || continue
+                echo "[$(date -Iseconds)] Starting PM2 process $PM_ID again"
+                sudo -u deploy bash -c 'source /home/deploy/.bashrc && /home/deploy/n/bin/pm2 restart "$1"' _ "$PM_ID" > /dev/null 2>&1 || true
+              done <<< "$DOWN_IDS"
+              if [ -n "$MISSING_PROCESSES" ]; then
+                echo "[$(date -Iseconds)] Starting the saved PM2 processes that are not listed"
+                sudo -u deploy bash -c 'source /home/deploy/.bashrc && /home/deploy/n/bin/pm2 resurrect' > /dev/null 2>&1 || true
+              fi
+              # (a process that cannot start is errored again within seconds)
+              sleep "${PM2_RECOVERY_WAIT:-15}"
+              PM2_AFTER=$(sudo -u deploy bash -c 'source /home/deploy/.bashrc && /home/deploy/n/bin/pm2 jlist' 2>/dev/null || echo "[]")
+              ALERT_MESSAGE="${ALERT_MESSAGE}\nStarting them again:\n"
+              while IFS= read -r PM_ID; do
+                [ -n "$PM_ID" ] || continue
+                NAME=$(echo "$PM2_JSON" | jq -r --argjson id "$PM_ID" '.[] | select(.pm_id == $id) | .name')
+                STATUS=$(echo "$PM2_AFTER" | jq -r --argjson id "$PM_ID" '[.[] | select(.pm_id == $id) | .pm2_env.status][0] // "not listed"')
+                if [ "$STATUS" = "online" ]; then
+                  ALERT_MESSAGE="${ALERT_MESSAGE}✓ $NAME (id $PM_ID) is online again\n"
+                else
+                  ALERT_MESSAGE="${ALERT_MESSAGE}⚠️  $NAME (id $PM_ID) COULD NOT BE STARTED AGAIN: it is $STATUS (see: pm2 logs $NAME --lines 100)\n"
+                fi
+              done <<< "$DOWN_IDS"
+              while IFS= read -r NAME; do
+                [ -n "$NAME" ] || continue
+                STATUS=$(echo "$PM2_AFTER" | jq -r --arg name "$NAME" '[.[] | select(.name == $name) | .pm2_env.status] | if length == 0 then "not listed" elif all(. == "online") then "online" else map(select(. != "online"))[0] end')
+                if [ "$STATUS" = "online" ]; then
+                  ALERT_MESSAGE="${ALERT_MESSAGE}✓ $NAME is online again (from the saved list)\n"
+                else
+                  ALERT_MESSAGE="${ALERT_MESSAGE}⚠️  $NAME COULD NOT BE STARTED AGAIN: it is $STATUS (see: pm2 logs $NAME --lines 100)\n"
+                fi
+              done <<< "$MISSING_PROCESSES"
             fi
           fi
 

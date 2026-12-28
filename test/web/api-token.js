@@ -112,7 +112,11 @@ test('disabling the API token refuses it at the API until it is reset', async (t
     .delete('/en/my-account/security/api-token')
     .set('Accept', 'application/json');
   t.is(res.status, 200);
-  t.deepEqual(res.body, { [config.userFields.apiTokenDisabled]: true });
+  // (and the page is reloaded, since it still offers the token)
+  t.deepEqual(res.body, {
+    [config.userFields.apiTokenDisabled]: true,
+    reloadPage: true
+  });
 
   const disabled = await Users.findById(user._id);
   t.true(disabled[config.userFields.apiTokenDisabled]);
@@ -126,6 +130,7 @@ test('disabling the API token refuses it at the API until it is reset', async (t
   page = await securityPage(t);
   t.is(page.status, 200);
   t.true(page.text.includes('API token disabled'));
+  t.true(page.text.includes(JSON.stringify(phrases.API_TOKEN_DISABLED)));
   t.true(page.text.includes('Enable and Create New API Token'));
   t.false(page.text.includes('Disable API Token'));
   t.false(page.text.includes('data-api-token'));

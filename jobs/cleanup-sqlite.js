@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const process = require('node:process');
+const { setTimeout: delay } = require('node:timers/promises');
 const { parentPort } = require('node:worker_threads');
 
 // eslint-disable-next-line import/no-unassigned-import
@@ -751,6 +752,33 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
               `${config.urls.web}/${locale}/my-account/billing`
             );
 
+            // (claimed before the email is sent, as other aliases of the same
+            // user are checked meanwhile)
+            const keys = [
+              `threshold:${alias.user.toString()}:${threshold.toString()}`,
+              `threshold:${revHash(safeStringify(to))}:${threshold.toString()}`
+            ];
+            for (const key of keys) {
+              await client.set(key, true, 'PX', ms('7d'));
+            }
+
+            try {
+              await emailHelper({
+                template: 'alert',
+                message: {
+                  to,
+                  subject
+                },
+                locals: {
+                  message
+                }
+              });
+            } catch (err) {
+              // (so that the next run sends it)
+              await client.del(keys);
+              throw err;
+            }
+
             // Mark when the email was successfully sent/queued
             alias.storage_thresholds_sent_at[threshold.toString()] = new Date();
             alias.markModified('storage_thresholds_sent_at');
@@ -769,30 +797,6 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
                 }
               }
             );
-
-            await client.set(
-              `threshold:${alias.user.toString()}:${threshold.toString()}`,
-              true,
-              'PX',
-              ms('7d')
-            );
-            await client.set(
-              `threshold:${revHash(safeStringify(to))}:${threshold.toString()}`,
-              true,
-              'PX',
-              ms('7d')
-            );
-
-            await emailHelper({
-              template: 'alert',
-              message: {
-                to,
-                subject
-              },
-              locals: {
-                message
-              }
-            });
 
             sentUserNotifications++;
 
@@ -1088,4 +1092,9 @@ const mountDir = config.env === 'production' ? '/mnt' : tmpdir;
   } else {
     process.exit(0);
   }
-})();
+})().catch(async (err) => {
+  // (otherwise the worker keeps running, holding its job slot, until bree
+  // restarts)
+  await Promise.race([logger.error(err), delay(10_000)]);
+  process.exit(1);
+});

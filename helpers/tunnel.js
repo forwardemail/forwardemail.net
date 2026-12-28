@@ -143,15 +143,20 @@ async function request(client, domainId, payload, options = {}) {
   // rest are asked to try again)
   //
   const inFlightKey = `${IN_FLIGHT_PREFIX}${name}`;
-  const [[, inFlight]] = await client
+  const inFlightTtl = timeout + ms('30s');
+  const [, [, inFlight]] = await client
     .multi()
+    .set(inFlightKey, 0, 'PX', inFlightTtl, 'NX')
     .incr(inFlightKey)
-    .pexpire(inFlightKey, timeout + ms('30s'))
     .exec();
   if (inFlight > MAX_IN_FLIGHT) {
     client.decr(inFlightKey).catch((err) => logger.fatal(err));
     throw new TunnelError('BUSY', 'Tunnel is busy');
   }
+
+  // (renewed by the requests that are sent, and not by those refused above:
+  // the count a process that died left behind has to end)
+  await client.pexpire(inFlightKey, inFlightTtl);
 
   const id = randomUUID();
   const bodyKey = `${BODY_PREFIX}${id}`;

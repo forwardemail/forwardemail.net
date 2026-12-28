@@ -109,13 +109,38 @@ function getValueMatcher(pattern, matchType, comparator) {
   );
 
   return (header) => {
-    let value = header.value.replace(/\r?\n[ \t]+/g, ' ').trim();
+    // (the value is octets, see applyHeaderChanges)
+    let value = Buffer.from(header.value, 'latin1')
+      .toString()
+      .replace(/\r?\n[ \t]+/g, ' ')
+      .trim();
     try {
       value = libmime.decodeWords(value);
     } catch {}
 
     return test(value);
   };
+}
+
+//
+// Add a header value by lowercase name, decoded (RFC 2047) to `headers` and
+// as it came to `encodedHeaders`, which addresses are parsed from: a decoded
+// name can hold what reads as another address
+//
+function addHeader(headers, encodedHeaders, name, value) {
+  let decoded = value;
+  try {
+    decoded = libmime.decodeWords(value);
+  } catch {}
+
+  for (const [object, v] of [
+    [headers, decoded],
+    [encodedHeaders, value]
+  ]) {
+    if (!(name in object)) object[name] = v;
+    else if (Array.isArray(object[name])) object[name].push(v);
+    else object[name] = [object[name], v];
+  }
 }
 
 const CRLF = Buffer.from('\r\n');
@@ -542,7 +567,6 @@ class SieveIntegration {
               copy: redirect.copy || false
             });
             if (!redirect.copy) isRedirected = true;
-            await this.rateLimiter.recordRedirect(aliasId, redirect.address);
             this.auditLogger.logRedirect(
               aliasId,
               redirect.address,
@@ -691,48 +715,31 @@ class SieveIntegration {
 
       // Handle vacation auto-reply
       if (filterResult.vacation) {
-        const vacationCheck = await this.rateLimiter.checkVacation(aliasId);
-        if (vacationCheck.allowed) {
-          result.vacation = {
-            ...filterResult.vacation,
-            // (a :from other than the alias is ignored, RFC 5230 section 4.3)
-            from: getOwnFrom(filterResult.vacation.from, aliasAddress)
-          };
-          this.auditLogger.logVacation(
-            aliasId,
-            envelope.from,
-            filterResult.vacation.subject,
-            { session, ignore_hook: true }
-          );
-          // Log vacation action for user debugging
-          logger.info('sieve vacation', {
-            ignore_hook: false,
-            session,
-            sieve: {
-              action: 'vacation',
-              script: script.name,
-              alias: aliasAddress,
-              subject: filterResult.vacation.subject,
-              recipient: envelope.from
-            }
-          });
-        } else {
-          result.errors.push({
-            type: 'rate_limit',
-            message: `Vacation rate limit exceeded: ${vacationCheck.remaining} remaining`
-          });
-          // Log rate limit for user debugging
-          logger.warn('sieve vacation rate limited', {
-            ignore_hook: false,
-            session,
-            sieve: {
-              action: 'vacation',
-              script: script.name,
-              alias: aliasAddress,
-              rateLimitRemaining: vacationCheck.remaining
-            }
-          });
-        }
+        // (its hourly limit is checked where the reply is sent, as most
+        // messages get none, see parse-payload.js)
+        result.vacation = {
+          ...filterResult.vacation,
+          // (a :from other than the alias is ignored, RFC 5230 section 4.3)
+          from: getOwnFrom(filterResult.vacation.from, aliasAddress)
+        };
+        this.auditLogger.logVacation(
+          aliasId,
+          envelope.from,
+          filterResult.vacation.subject,
+          { session, ignore_hook: true }
+        );
+        // Log vacation action for user debugging
+        logger.info('sieve vacation', {
+          ignore_hook: false,
+          session,
+          sieve: {
+            action: 'vacation',
+            script: script.name,
+            alias: aliasAddress,
+            subject: filterResult.vacation.subject,
+            recipient: envelope.from
+          }
+        });
       }
 
       // Handle header changes (editheader extension)
@@ -842,7 +849,6 @@ class SieveIntegration {
               session,
               headers: message.headers
             });
-            await this.rateLimiter.recordNotification(aliasId);
             result.notifications.push({
               ...notification,
               sent: true
@@ -933,6 +939,18 @@ class SieveIntegration {
   }
 
   /**
+   * Whether an alias can send another vacation reply this hour (one that is
+   * allowed counts, so this is for a reply about to be sent)
+   *
+   * @param {string} aliasId - Alias ID
+   * @returns {Promise<boolean>} True if the reply can be sent
+   */
+  async isVacationAllowed(aliasId) {
+    const { allowed } = await this.rateLimiter.checkVacation(aliasId);
+    return allowed;
+  }
+
+  /**
    * Parse a raw message into a format suitable for Sieve processing
    *
    * @param {Buffer} raw - Raw message content
@@ -954,28 +972,17 @@ class SieveIntegration {
     // (an object without a prototype: a header named "__proto__" is a
     // header like any other)
     const headers = Object.create(null);
+    let encodedHeaders;
     if (parsed.headerLines && parsed.headerLines.length > 0) {
+      encodedHeaders = Object.create(null);
       for (const line of parsed.headerLines) {
-        const lowerKey = line.key.toLowerCase();
         // Extract raw value after the header name and colon.
         // 1. Unfold (RFC 5322 §2.2.3): replace CRLF+WSP with single space
         // 2. Decode RFC 2047 MIME encoded-words (e.g. =?UTF-8?B?...?=)
         // Both are required by RFC 5228 §2.4.2.2 for Sieve header matching.
         let headerValue = (line.line || '').slice(line.key.length + 1).trim();
         headerValue = headerValue.replace(/\r?\n[ \t]+/g, ' ');
-        try {
-          headerValue = libmime.decodeWords(headerValue);
-        } catch {}
-
-        if (lowerKey in headers) {
-          if (Array.isArray(headers[lowerKey])) {
-            headers[lowerKey].push(headerValue);
-          } else {
-            headers[lowerKey] = [headers[lowerKey], headerValue];
-          }
-        } else {
-          headers[lowerKey] = headerValue;
-        }
+        addHeader(headers, encodedHeaders, line.key.toLowerCase(), headerValue);
       }
     } else if (parsed.headers) {
       // Fallback: use parsed.headers Map if headerLines is unavailable
@@ -1047,6 +1054,7 @@ class SieveIntegration {
 
     return {
       headers,
+      encodedHeaders,
       // (the envelope as given, "" for the null reverse-path; the headers
       // only stand in when there is none at all)
       envelope: envelope
@@ -1113,6 +1121,7 @@ class SieveIntegration {
             // (by lowercase name, a value for each time a name is given, as
             // in parseMessageForSieve)
             headers: Object.create(null),
+            encodedHeaders: Object.create(null),
             // (the octets of the body, one character each ("latin1"), still
             // in its Content-Transfer-Encoding and charset)
             body: ''
@@ -1138,16 +1147,9 @@ class SieveIntegration {
               const colonIdx = line.indexOf(':');
               if (colonIdx > 0) {
                 const name = line.slice(0, colonIdx).trim().toLowerCase();
-                let value = line.slice(colonIdx + 1).trim();
-                try {
-                  value = libmime.decodeWords(value);
-                } catch {}
-
-                const { headers } = currentPart;
-                if (!(name in headers)) headers[name] = value;
-                else if (Array.isArray(headers[name]))
-                  headers[name].push(value);
-                else headers[name] = [headers[name], value];
+                const value = line.slice(colonIdx + 1).trim();
+                const { headers, encodedHeaders } = currentPart;
+                addHeader(headers, encodedHeaders, name, value);
               }
             }
           } catch {
@@ -1253,16 +1255,16 @@ class SieveIntegration {
 
     if (!Buffer.isBuffer(raw)) raw = Buffer.from(raw);
 
-    // Split into headers and body at first double CRLF (the body is kept as
-    // the octets it is: as UTF-8 text an 8bit body in another charset lost
-    // every octet that is not UTF-8)
+    // Split into headers and body at first double CRLF (both are kept as the
+    // octets they are, the headers with one character each: as UTF-8 text
+    // 8bit content in another charset lost every octet that is not UTF-8)
     const headerEndIndex = raw.indexOf('\r\n\r\n');
     if (headerEndIndex === -1) {
       // No body separator found, treat entire message as headers
       return raw;
     }
 
-    let headerSection = raw.subarray(0, headerEndIndex).toString('utf8');
+    let headerSection = raw.subarray(0, headerEndIndex).toString('latin1');
     const bodySection = raw.subarray(headerEndIndex);
 
     // Parse existing headers into array of {name, value} objects
@@ -1415,7 +1417,7 @@ class SieveIntegration {
     // Rebuild header section
     headerSection = headers.map((h) => h.name + ':' + h.value).join('\r\n');
 
-    return Buffer.concat([Buffer.from(headerSection, 'utf8'), bodySection]);
+    return Buffer.concat([Buffer.from(headerSection, 'latin1'), bodySection]);
   }
 
   /**

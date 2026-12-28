@@ -177,8 +177,11 @@ async function updateDomain(ctx, next) {
         // For credential fields, only overwrite if user provided a new value
         // (the form leaves them blank to keep existing encrypted credentials)
         if (field === 's3_access_key_id' || field === 's3_secret_access_key') {
-          if (isSANB(ctx.request.body[field]))
+          if (isSANB(ctx.request.body[field])) {
             ctx.state.domain[field] = ctx.request.body[field];
+            // (also when it is the same, for a key stored in plain text)
+            ctx.state.domain.markModified(field);
+          }
         } else if (typeof ctx.request.body[field] === 'string') {
           ctx.state.domain[field] = ctx.request.body[field];
         }
@@ -437,12 +440,14 @@ async function updateDomain(ctx, next) {
         if (ctx.state.domain.has_custom_s3) {
           if (isSANB(ctx.request.body.s3_endpoint))
             ctx.state.domain.s3_endpoint = ctx.request.body.s3_endpoint;
-          if (isSANB(ctx.request.body.s3_access_key_id))
-            ctx.state.domain.s3_access_key_id =
-              ctx.request.body.s3_access_key_id;
-          if (isSANB(ctx.request.body.s3_secret_access_key))
-            ctx.state.domain.s3_secret_access_key =
-              ctx.request.body.s3_secret_access_key;
+          for (const field of ['s3_access_key_id', 's3_secret_access_key']) {
+            if (isSANB(ctx.request.body[field])) {
+              ctx.state.domain[field] = ctx.request.body[field];
+              // (also when it is the same, for a key stored in plain text)
+              ctx.state.domain.markModified(field);
+            }
+          }
+
           if (isSANB(ctx.request.body.s3_region))
             ctx.state.domain.s3_region = ctx.request.body.s3_region;
           if (isSANB(ctx.request.body.s3_bucket))

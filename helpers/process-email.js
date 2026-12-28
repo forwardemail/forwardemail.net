@@ -157,6 +157,19 @@ async function getTruthSourceSuspensionState({
 }
 
 //
+// Mail of a domain that is suspended, or that has no SMTP access (which has a
+// message of its own, as it is not suspended), is deferred until it may send
+//
+function createDomainSuspendedError(
+  message = i18n.translateError('DOMAIN_SUSPENDED')
+) {
+  const err = Boom.badRequest(message);
+  err.responseCode = 421;
+  err.bounceCategory = 'policy';
+  return err;
+}
+
+//
 // Whether a message is one we sent in response to inbound mail (an
 // auto-reply, or a bounce of inbound mail), whose recipient and content
 // whoever sent that mail chose (these are capped on their own, see
@@ -219,6 +232,20 @@ function getRetryConditions(now = new Date()) {
 function getRetryWait(age) {
   const interval = config.smtpRetryIntervals.findLast((i) => i.age <= age);
   return (interval || config.smtpRetryIntervals[0]).wait;
+}
+
+// whether `to` was already refused for good (a 5xx error)
+function isRejected(email, to) {
+  return (
+    Array.isArray(email.rejectedErrors) &&
+    email.rejectedErrors.some(
+      (err) =>
+        Number.isFinite(err.responseCode) &&
+        err.responseCode >= 500 &&
+        typeof err.recipient === 'string' &&
+        err.recipient.toLowerCase() === to.toLowerCase()
+    )
+  );
 }
 
 // `email` is an Email object from mongoose
@@ -376,7 +403,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
 
     // domain cannot be in suspended domains list
     if (_.isDate(domain.smtp_suspended_sent_at))
-      throw Boom.badRequest(i18n.translateError('DOMAIN_SUSPENDED'));
+      throw createDomainSuspendedError();
 
     // domain must be enabled
     // (a link to finish the setup, or that it waits for approval)
@@ -622,43 +649,21 @@ async function processEmail({ email, port = 25, resolver, client }) {
     //
     // check against list of emails suspended
     //
+    // if all recipients are blocked then throw early
+    // (otherwise the blocked ones are rejected as the rest is sent, below)
+    //
     if (
       Array.isArray(domain.smtp_emails_blocked) &&
-      domain.smtp_emails_blocked.length > 0
-    ) {
-      const matches = [];
-
-      // lookup the email by id to get most recent data and version key (`__v`)
-      email = await Emails.findById(email._id);
-      if (!email) throw new Error('Email does not exist');
-
-      for (const recipient of email.envelope.to) {
-        if (domain.smtp_emails_blocked.includes(recipient)) {
-          const error = Boom.forbidden(
-            i18n.translateError('RECIPIENT_BLOCKED')
-          );
-          error.responseCode = 550;
-          error.recipient = recipient;
-          error.date = new Date();
-          email.rejectedErrors.push(error);
-          matches.push(recipient);
-        }
-      }
-
-      if (matches.length > 0) {
-        // if all recipients are blocked then throw early
-        if (_.isEqual(matches.sort(), email.envelope.to.sort()))
-          throw Boom.forbidden(
-            i18n.translateError(
-              matches.length === 1
-                ? 'RECIPIENT_BLOCKED'
-                : 'ALL_RECIPIENTS_BLOCKED'
-            )
-          );
-
-        email = await bsonOverflowFallbackSave(email, meta);
-      }
-    }
+      domain.smtp_emails_blocked.length > 0 &&
+      email.envelope.to.every((to) => domain.smtp_emails_blocked.includes(to))
+    )
+      throw Boom.forbidden(
+        i18n.translateError(
+          email.envelope.to.length === 1
+            ? 'RECIPIENT_BLOCKED'
+            : 'ALL_RECIPIENTS_BLOCKED'
+        )
+      );
 
     //
     // Spam Scanner's verdict (see `checkOutbound` in `helpers/spam-scanner.js`):
@@ -1396,17 +1401,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
         continue;
 
       // filter out recipients that have 5xx errors and were already rejected
-      if (
-        Array.isArray(email.rejectedErrors) &&
-        email.rejectedErrors.some(
-          (err) =>
-            Number.isFinite(err.responseCode) &&
-            err.responseCode >= 500 &&
-            typeof err.recipient === 'string' &&
-            err.recipient.toLowerCase() === to
-        )
-      )
-        continue;
+      if (isRejected(email, to)) continue;
 
       // group by same target
       const target = to.split('@')[1];
@@ -1421,28 +1416,12 @@ async function processEmail({ email, port = 25, resolver, client }) {
     if (map.size === 0) {
       //
       // NOTE: this is a safeguard so that if every envelope recipient
-      //       is already accepted it will mark the email as being sent
+      //       already accepted or rejected it (e.g. an attempt that ended
+      //       before it was saved) the pre-save hook sets its final status
       //
-      if (
-        email.accepted.sort().join(',') ===
-        email.envelope.to
-          .map((s) => s.toLowerCase())
-          .sort()
-          .join(',')
-      ) {
-        await Emails.findByIdAndUpdate(email._id, {
-          $set: {
-            status: 'sent',
-            is_locked: false
-          },
-          $unset: {
-            locked_by: 1,
-            locked_at: 1
-          }
-        });
-      } else {
-        logger.error(new Error('Invalid envelope recipients'), meta);
-      }
+      email = await Emails.findById(email._id);
+      if (!email) throw new Error('Email does not exist');
+      email = await bsonOverflowFallbackSave(email, meta);
 
       return;
     }
@@ -1460,6 +1439,25 @@ async function processEmail({ email, port = 25, resolver, client }) {
       addresses.push(...map.get(target));
     }
 
+    // (set once a truth source rejects the message as spam or a virus below:
+    //  the rest is not sent, nor is it when this message is tried again)
+    let isSpamRejected =
+      user.group !== 'admin' &&
+      domain.name !== env.WEB_HOST &&
+      !isInboundTriggered(email) &&
+      Boolean(alias?._id) &&
+      email.rejectedErrors.some(
+        (err) =>
+          err.truthSource &&
+          ['virus', 'spam'].includes(err.bounceInfo?.category)
+      );
+    const rejectRecipient = (err, to) => {
+      const error = parseErr(err);
+      error.recipient = to;
+      error.date = new Date();
+      return { accepted: [], rejected: to, rejectedErrors: [error] };
+    };
+
     let results = [];
     if (addresses.length > 0)
       results = await pMap(
@@ -1468,12 +1466,32 @@ async function processEmail({ email, port = 25, resolver, client }) {
         async (address) => {
           const to = address.toLowerCase();
           const target = address.split('@')[1];
+
+          const isRecipientBlocked =
+            Array.isArray(domain.smtp_emails_blocked) &&
+            (domain.smtp_emails_blocked.includes(address) ||
+              domain.smtp_emails_blocked.includes(to));
+          if (isSpamRejected || isRecipientBlocked) {
+            // (a refusal as spam suspends nothing by itself, see below)
+            const err = Boom.forbidden(
+              i18n.translateError(
+                isRecipientBlocked
+                  ? 'RECIPIENT_BLOCKED'
+                  : 'SPAM_REJECTED_NOT_SENT'
+              )
+            );
+            err.responseCode = 550;
+            // (not sent to, so there is no bounce of its own for it, see below)
+            if (!isRecipientBlocked) err.is_spam_rejected = true;
+            return rejectRecipient(err, to);
+          }
+
           //
           // check if exists for domain being blocked
           // (ensures real-time blocking working)
           // or if the domain no longer has smtp access
           //
-          const isDomainBlocked = await Domains.exists({
+          const blocked = await Domains.findOne({
             $or: [
               {
                 _id: domain._id,
@@ -1484,10 +1502,21 @@ async function processEmail({ email, port = 25, resolver, client }) {
                 is_smtp_suspended: true
               }
             ]
-          });
+          })
+            .select('is_smtp_suspended')
+            .lean()
+            .exec();
 
-          if (isDomainBlocked)
-            throw Boom.badRequest(i18n.translateError('DOMAIN_SUSPENDED'));
+          // (the others being sent to go on, and their results are kept)
+          if (blocked)
+            return rejectRecipient(
+              createDomainSuspendedError(
+                blocked.is_smtp_suspended
+                  ? undefined
+                  : getSMTPAccessError(domain, user[config.lastLocaleField])
+              ),
+              to
+            );
 
           try {
             // (blocked or rejected by Spam Scanner, see above)
@@ -1569,6 +1598,30 @@ async function processEmail({ email, port = 25, resolver, client }) {
               options: _.omit(options, ['raw', 'session']),
               session: options.session
             });
+
+            //
+            // Recorded now, not only once every recipient was tried, so that
+            // it is not sent to this one again if this attempt does not end
+            // (e.g. a restart while another recipient's server is slow), and
+            // the lock lasts while the message makes progress
+            // (see jobs/unlock-emails)
+            //
+            if (addresses.length > 1 && info?.accepted?.length > 0) {
+              try {
+                await Emails.updateOne(
+                  { _id: email._id },
+                  {
+                    $addToSet: { accepted: to },
+                    $set: { locked_at: new Date() }
+                  },
+                  { writeConcern: { w: 1 } }
+                );
+              } catch (err) {
+                // (it was delivered: it is saved with the rest below)
+                logger.fatal(err, meta);
+              }
+            }
+
             return info;
           } catch (err) {
             // log the error (dups will be removed)
@@ -1656,6 +1709,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
               typeof err.bounceInfo.category === 'string' &&
               ['virus', 'spam'].includes(err.bounceInfo.category)
             ) {
+              isSpamRejected = true;
               // if any of the domain admins are admins then don't ban
               const adminExists = await Users.exists({
                 _id: {
@@ -1835,15 +1889,9 @@ async function processEmail({ email, port = 25, resolver, client }) {
               }
 
               //
-              // NOTE: we do `forbidden` here instead of `badRequest`
-              //       so that the email will permanently fail instead of retrying
+              // NOTE: the verdict is permanent (see `getErrorCode`), so it is not
+              //       retried, and what was already accepted stays so
               //
-              const error = Boom.forbidden(
-                i18n.translateError('DOMAIN_SUSPENDED')
-              );
-              // preserve original err
-              error.error = err;
-              throw error;
             }
 
             //
@@ -1869,17 +1917,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
               err.bounceCategory = 'recipient';
             }
 
-            const rejectedErrors = [];
-            const error = parseErr(err);
-            error.recipient = to;
-            error.date = new Date();
-            rejectedErrors.push(error);
-
-            return {
-              accepted: [],
-              rejected: to,
-              rejectedErrors
-            };
+            return rejectRecipient(err, to);
           }
         },
         { concurrency: config.concurrency }
@@ -2240,6 +2278,12 @@ async function processEmail({ email, port = 25, resolver, client }) {
       //  recipients; the rest are recorded as bounced)
       let spamScannerBounce = false;
       const bouncing = filteredErrors.filter((error) => {
+        // (the bounce of the recipient whose server rejected it says why)
+        if (error.is_spam_rejected) {
+          hardBounces.push(error.recipient);
+          return false;
+        }
+
         if (!error.is_spam_scanner) return true;
         if (
           !spamScannerBounce &&
@@ -2447,6 +2491,9 @@ async function processEmail({ email, port = 25, resolver, client }) {
     email = await Emails.findById(email._id);
     if (!email) throw new Error('Email does not exist');
 
+    // (a recipient that was refused for good keeps that error)
+    const recipients = email.envelope.to.filter((to) => !isRejected(email, to));
+
     // if we threw an error with Boom, then based off the type we need to update email status
     if (
       err.isBoom === true &&
@@ -2473,7 +2520,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
 
         // NOTE: save() will automatically remove from `rejectedErrors` any already `accepted`
         email.rejectedErrors.push(
-          ...email.envelope.to.map((recipient) => {
+          ...recipients.map((recipient) => {
             const error = parseErr(err);
             error.recipient = recipient;
             error.date = new Date();
@@ -2526,7 +2573,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
       if ([403, 404].includes(err.output.statusCode)) {
         // NOTE: save() will automatically remove from `rejectedErrors` any already `accepted`
         email.rejectedErrors.push(
-          ...email.envelope.to.map((recipient) => {
+          ...recipients.map((recipient) => {
             const error = parseErr(err);
             error.recipient = recipient;
             error.date = new Date();
@@ -2583,7 +2630,7 @@ async function processEmail({ email, port = 25, resolver, client }) {
     err.responseCode = 421;
     // NOTE: save() will automatically remove from `rejectedErrors` any already `accepted`
     email.rejectedErrors.push(
-      ...email.envelope.to.map((recipient) => {
+      ...recipients.map((recipient) => {
         const error = parseErr(err);
         error.recipient = recipient;
         error.date = new Date();

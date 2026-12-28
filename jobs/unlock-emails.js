@@ -48,9 +48,9 @@ async function run() {
     // unlock queued jobs that are frozen for more than 5m+
     // and switch deferred emails back into queue
     //
-    // NOTE: reduced from 10m to 5m because the per-task timeout in
-    // send-emails.js is 5 minutes. Any email locked longer than that
-    // is definitely orphaned (process crash, pm2 restart, etc.).
+    // NOTE: reduced from 10m to 5m. `locked_at` is renewed as recipients
+    // accept an email (see helpers/process-email.js), so one locked longer
+    // than that is orphaned (process crash, pm2 restart, etc.) or hung.
     //
     const unlockResult = await Emails.updateMany(
       {

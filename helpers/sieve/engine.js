@@ -349,19 +349,23 @@ function getContainedLiteral(pattern) {
 // a quoted name), as /,(?=(?:[^"]*"[^"]*")*[^"]*$)/ did, but in one pass: the
 // lookahead read the rest of the value again at every comma, so a header of
 // many addresses took minutes for any address test (also used to split the
-// parameters of a MIME header at ";")
+// parameters of a MIME header at ";"); a quote after a backslash is part of
+// the name
 //
 function splitAddressList(value, separator = ',') {
   let quotesAfter = 0;
-  for (const element of value) {
-    if (element === '"') quotesAfter++;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '\\') i++;
+    else if (value[i] === '"') quotesAfter++;
   }
 
   const parts = [];
   let from = 0;
   for (let i = 0; i < value.length; i++) {
     const char = value[i];
-    if (char === '"') {
+    if (char === '\\') {
+      i++;
+    } else if (char === '"') {
       quotesAfter--;
     } else if (char === separator && quotesAfter % 2 === 0) {
       parts.push(value.slice(from, i));
@@ -374,37 +378,15 @@ function splitAddressList(value, separator = ',') {
 }
 
 //
-// "Name" <address> or Name <address>, as /^(?:"?([^"<>]*)"?\s*)?<([^<>]+)>$/
-// matched it (the same captures), without its backtracking: a long run of
-// spaces in an address took seconds for every ten thousand
+// "Name" <address> or Name <address>, as [str, name, address]: the address is
+// in the last "<...>", whatever quotes or "<" the name before it has
 //
 function matchAngleAddress(str) {
-  const open = str.indexOf('<');
-  if (open === -1 || str.includes('<', open + 1)) return null;
-  const close = str.indexOf('>');
+  const open = str.lastIndexOf('<');
+  if (open === -1) return null;
+  const close = str.indexOf('>', open);
   if (close !== str.length - 1 || close < open + 2) return null;
-  const prefix = str.slice(0, open);
-  const first = prefix.indexOf('"');
-  let name = prefix;
-  if (first !== -1) {
-    const second = prefix.indexOf('"', first + 1);
-    if (second === -1) {
-      // (one quote: before the name, or after it and before spaces)
-      if (first === 0) name = prefix.slice(1);
-      else if (prefix.slice(first + 1).trim() === '')
-        name = prefix.slice(0, first);
-      else return null;
-    } else if (
-      first === 0 &&
-      !prefix.includes('"', second + 1) &&
-      prefix.slice(second + 1).trim() === ''
-    ) {
-      name = prefix.slice(1, second);
-    } else {
-      return null;
-    }
-  }
-
+  const name = str.slice(0, open).trim().replace(/^"|"$/g, '');
   return [str, name, str.slice(open + 1, close)];
 }
 
@@ -707,17 +689,24 @@ class SieveEngine {
    */
   normalizeMessage(message) {
     // (no prototype: a header named "__proto__" or "constructor" is a header)
-    const headers = Object.create(null);
-
-    // Normalize headers to lowercase keys
-    if (message.headers) {
-      for (const [key, value] of Object.entries(message.headers)) {
+    const normalizeHeaders = (object) => {
+      const headers = Object.create(null);
+      for (const [key, value] of Object.entries(object || {})) {
         headers[key.toLowerCase()] = value;
       }
-    }
+
+      return headers;
+    };
+
+    // Normalize headers to lowercase keys
+    const headers = normalizeHeaders(message.headers);
 
     return {
       headers,
+      // (the same values before RFC 2047 decoding, for address tests)
+      encodedHeaders: message.encodedHeaders
+        ? normalizeHeaders(message.encodedHeaders)
+        : headers,
 
       size: message.size > 0 ? message.size : 0,
       // (an envelope without a sender has the null reverse-path)
@@ -921,18 +910,12 @@ class SieveEngine {
         // earlier change made are added to in place, as copying them for each
         // addheader took seconds in foreverypart loops)
         this.runTimed(state, () => {
-          const values = state.message.headers[addHeaderName.toLowerCase()];
-          if (state.editedHeaders.has(values)) {
+          this.editHeader(state, addHeaderName, (values) => {
+            if (!state.editedHeaders.has(values)) values = [...values];
             if (command.last) values.push(addHeaderValue);
             else values.unshift(addHeaderValue);
-            return;
-          }
-
-          this.editHeader(state, addHeaderName, (values) =>
-            command.last
-              ? [...values, addHeaderValue]
-              : [addHeaderValue, ...values]
-          );
+            return values;
+          });
         });
         break;
       }
@@ -973,15 +956,18 @@ class SieveEngine {
               state
             )
           );
+          // (the decoded values, given first, say which fields are kept)
+          let kept;
           this.editHeader(state, delHeaderName, (values) => {
             const position = command.last
               ? values.length - command.index
               : command.index - 1;
-            return values.filter(
+            kept ||= values.map(
               (value, i) =>
                 (command.index && i !== position) ||
                 (matchers.length > 0 && !matchers.some((match) => match(value)))
             );
+            return values.filter((_, i) => kept[i]);
           });
         });
         break;
@@ -1079,25 +1065,29 @@ class SieveEngine {
 
   /**
    * Change the values of a header of the message, so later tests see it
-   * (RFC 5293, section 7)
+   * (RFC 5293, section 7), both as decoded and as they came
    * @param {Object} state - Execution state
    * @param {string} name - The header name
    * @param {Function} edit - (values) => new values
    */
   editHeader(state, name, edit) {
-    const { headers } = state.message;
     const key = String(name).toLowerCase();
-    const current = getHeader(headers, key);
-    const values = edit(
-      current === undefined
-        ? []
-        : [current].flat().map((v) => toHeaderString(v))
-    );
-    if (values.length === 0) delete headers[key];
-    else if (values.length === 1) headers[key] = values[0];
-    else {
-      headers[key] = values;
-      state.editedHeaders.add(values);
+    const { headers, encodedHeaders } = state.message;
+    for (const object of new Set([headers, encodedHeaders])) {
+      const current = getHeader(object, key);
+      const values = edit(
+        current === undefined
+          ? []
+          : state.editedHeaders.has(current)
+          ? current
+          : [current].flat().map((v) => toHeaderString(v))
+      );
+      if (values.length === 0) delete object[key];
+      else if (values.length === 1) object[key] = values[0];
+      else {
+        object[key] = values;
+        state.editedHeaders.add(values);
+      }
     }
   }
 
@@ -1706,7 +1696,11 @@ class SieveEngine {
     //
     this.runTimed(state, () => {
       state.parsedAddresses ||= new Map();
-      for (const source of this.getHeaderSources(test, state)) {
+      for (const source of this.getHeaderSources(
+        test,
+        state,
+        'encodedHeaders'
+      )) {
         for (const value of this.getFieldValues(source, headers, test)) {
           let parsed = state.parsedAddresses.get(value);
           if (!parsed) {
@@ -1735,14 +1729,16 @@ class SieveEngine {
    * :anychild those of the parts in it too
    * @param {Object} test - The test
    * @param {Object} state - Execution state
+   * @param {string} key - "headers", or "encodedHeaders" for the values
+   *   before RFC 2047 decoding
    * @returns {Object[]} Header objects
    */
-  getHeaderSources(test, state) {
-    if (!test.mime) return [state.message.headers];
+  getHeaderSources(test, state, key = 'headers') {
+    if (!test.mime) return [state.message[key]];
     const parts = test.anychild
       ? this.getDescendantParts(state)
       : [this.getCurrentMimePart(state) || this.getMessagePart(state)];
-    return parts.map((part) => part.headers || {});
+    return parts.map((part) => part[key] || part.headers || {});
   }
 
   /**
@@ -3590,6 +3586,7 @@ class SieveEngine {
     );
     return {
       headers: state.message.headers,
+      encodedHeaders: state.message.encodedHeaders,
       contentType:
         contentType.split(';')[0].trim().toLowerCase() || 'text/plain'
     };

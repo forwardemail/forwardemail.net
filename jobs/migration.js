@@ -236,7 +236,7 @@ async function backfillPendingQueueFlag(Model, arrayField, flagField) {
           domain: domain._id,
           name: '*',
           recipients: [user.email],
-          locale: user[config.lastLocale]
+          locale: user[config.lastLocaleField]
         });
       })
     );

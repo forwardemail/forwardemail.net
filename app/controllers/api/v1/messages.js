@@ -1101,7 +1101,10 @@ async function list(ctx) {
     // it can also be "headers=X-Priority:1"
     //
     if (ctx.query.headers.includes(':')) {
-      const [key, value] = ctx.query.headers.split(':', 2);
+      // (the value can have a colon as well, e.g. a URL)
+      const index = ctx.query.headers.indexOf(':');
+      const key = ctx.query.headers.slice(0, index);
+      const value = ctx.query.headers.slice(index + 1);
 
       const sql = {
         query: HEADER_LIKE_KEY_VALUE_SQL,
@@ -1756,30 +1759,12 @@ async function update(ctx) {
         (message.mailbox?._id || message.mailbox).toString();
 
     if (!isCurrentMailbox) {
-      // create mailbox if it does not exist
-      if (mailbox) {
-        //
-        // NOTE: onCreatePromise below will check alias quota
-        //       so this is why we only have it here
-        //
-
-        // check if over quota
-        const { isOverQuota } = await Aliases.isOverQuota(
-          {
-            id: ctx.state.session.user.alias_id,
-            domain: ctx.state.session.user.domain_id,
-            locale: ctx.locale
-          },
-          0,
-          ctx.client
-        );
-        if (isOverQuota)
-          throw Boom.forbidden(
-            i18n.translate('IMAP_MAILBOX_OVER_QUOTA', ctx.locale)
-          );
-      } else {
-        mailbox = await createFolder(ctx, folderPath);
-      }
+      //
+      // Create the mailbox if it does not exist (which checks the quota).
+      // A move stores nothing new, so it is not refused over quota, as IMAP
+      // MOVE is not: deleting a message is a move to Trash.
+      //
+      if (!mailbox) mailbox = await createFolder(ctx, folderPath);
 
       try {
         await onMovePromise.call(

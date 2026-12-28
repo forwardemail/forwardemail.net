@@ -195,14 +195,13 @@ async function updateProfile(ctx) {
       throw Boom.badRequest(ctx.translateError('INVALID_EMAIL'));
 
     // if we've already sent a change email request in the past half hour
+    // (its link still works)
     if (
       ctx.state.user[config.userFields.changeEmailTokenExpiresAt] &&
       ctx.state.user[config.userFields.changeEmailToken] &&
       dayjs(
         ctx.state.user[config.userFields.changeEmailTokenExpiresAt]
-      ).isAfter(
-        dayjs().subtract(config.changeEmailTokenTimeoutMs, 'milliseconds')
-      )
+      ).isAfter(dayjs())
     )
       throw Boom.badRequest(
         ctx.translateError(

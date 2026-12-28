@@ -36,6 +36,24 @@ const directory = path.join(__dirname, '..', 'locales');
 //  of a plain object)
 //
 class Catalog {}
+
+//
+// A phrase that is not in a catalog is returned as written. Left to i18n, it
+// is also added to the catalog, and kept for as long as the process runs (e.g.
+// a validation error, which repeats what the user submitted).
+//
+// (`undefined` and `null` are looked up under these names, and stay empty)
+//
+const view = (catalog) =>
+  new Proxy(catalog, {
+    get(target, key) {
+      if (Object.hasOwn(target, key)) return target[key];
+      if (typeof key !== 'string' || key === 'undefined' || key === 'null')
+        return undefined;
+      return key;
+    }
+  });
+
 const staticCatalog = new Catalog();
 for (const locale of locales) {
   const file = path.join(directory, `${locale}.json`);
@@ -52,7 +70,7 @@ for (const locale of locales) {
     enumerable: true,
     get() {
       try {
-        const catalog = JSON.parse(fs.readFileSync(file, 'utf8'));
+        const catalog = view(JSON.parse(fs.readFileSync(file, 'utf8')));
         define(catalog);
         return catalog;
       } catch (err) {
@@ -60,7 +78,7 @@ for (const locale of locales) {
         // (left to i18n, a file that exists but could not be read is renamed)
         if (!unread) {
           console.error(err);
-          unread = {};
+          unread = view({});
         }
 
         return unread;

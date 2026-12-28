@@ -80,7 +80,7 @@ vm.zone_reclaim_mode=0
 **Configuration:**
 
 ```bash
-vm.numa_balancing=0
+kernel.numa_balancing=0
 ```
 
 **Impact:**
@@ -247,7 +247,7 @@ cat /proc/sys/vm/zone_reclaim_mode
 
 ```bash
 # Check current setting
-cat /proc/sys/vm/numa_balancing
+cat /proc/sys/kernel/numa_balancing
 
 # Expected output: 0 (for database servers)
 ```
@@ -395,7 +395,7 @@ sudo systemctl status rc-local
 **Check:**
 
 ```bash
-cat /proc/sys/vm/numa_balancing
+cat /proc/sys/kernel/numa_balancing
 ```
 
 **Solution:** Verify sysctl configuration is loaded:

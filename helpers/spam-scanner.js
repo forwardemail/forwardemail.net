@@ -520,9 +520,26 @@ let decoding = 0;
 let sharp;
 
 //
+// Whether an image is a JPEG, PNG or WebP by its first bytes. Only these are
+// given to sharp: the libvips loaders for other formats (GIF, TIFF, HEIF and
+// AVIF, SVG, VIPS) have known bugs fixed only in sharp 0.35, which needs
+// Node.js 20 (GHSA-f88m-g3jw-g9cj, GHSA-rgj7-g3m4-5g8c, GHSA-wq5f-xc86-pv6w),
+// and an image in a message is anyone's
+//
+function isJpegPngOrWebp(image) {
+  const bytes = Buffer.from(image.buffer, image.byteOffset, image.byteLength);
+  const ascii = (start, end) => bytes.toString('latin1', start, end);
+  return (
+    (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+    ascii(0, 8) === '\u0089PNG\r\n\u001A\n' ||
+    (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP')
+  );
+}
+
+//
 // An image Spam Scanner does not read itself (WebP, progressive JPEG), for
 // the QR codes in it: its pixels in grayscale, over white where it is
-// transparent, or null for one that is no image or larger than
+// transparent, or null for one that is no JPEG, PNG or WebP or larger than
 // `MAX_IMAGE_PIXELS`, or while `MAX_DECODING` are read (sharp reads it here,
 // in the main thread: off the event loop, and never in a worker, where it
 // must be loaded first here)
@@ -531,7 +548,8 @@ async function decodeImage(image) {
   if (
     !ArrayBuffer.isView(image) ||
     image.byteLength === 0 ||
-    decoding >= MAX_DECODING
+    decoding >= MAX_DECODING ||
+    !isJpegPngOrWebp(image)
   )
     return null;
   decoding++;
@@ -1689,7 +1707,8 @@ function snapshot(session) {
     ...(session.dmarc ? { dmarc: session.dmarc } : {}),
     ...(session.arc ? { arc: session.arc } : {}),
     hadAlignedAndPassingDKIM: session.hadAlignedAndPassingDKIM,
-    isTrustedArc: session.isTrustedArc
+    isTrustedArc: session.isTrustedArc,
+    isInboundRelay: session.isInboundRelay
   };
 }
 

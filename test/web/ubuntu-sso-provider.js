@@ -181,18 +181,29 @@ test('an assertion from Ubuntu One is verified as before', async (t) => {
   const verified = stubVerification(t);
 
   const id = 'https://login.ubuntu.com/+id/abc123';
+  const params = querystring.stringify(
+    assertion(t, {
+      'openid.op_endpoint': 'https://login.ubuntu.com/+openid',
+      'openid.claimed_id': id,
+      'openid.identity': id,
+      'openid.sreg.fullname': 'সৌম্যদীপ ঘোষ'
+    })
+  );
   await t.context.web
-    .get(
-      `/auth/ubuntu/ok?${querystring.stringify(
-        assertion(t, {
-          'openid.op_endpoint': 'https://login.ubuntu.com/+openid',
-          'openid.claimed_id': id,
-          'openid.identity': id
-        })
-      )}`
-    )
+    .get(`/auth/ubuntu/ok?${params}`)
     .set('Accept', 'application/json');
   t.is(verified.length, 1);
+
+  // (Ubuntu One posts it as a form, whose dotted names the body parser nests:
+  //  unless they are read flat, the sign in starts over, in a loop)
+  await t.context.web
+    .post('/auth/ubuntu/ok')
+    .set('Accept', 'application/json')
+    .type('form')
+    .send(params);
+  t.is(verified.length, 2);
+  t.deepEqual([...verified[1]], [...verified[0]]);
+  t.is(verified[1].get('openid.sreg.fullname'), 'সৌম্যদীপ ঘোষ');
   t.deepEqual(verified[0].getAll('openid.claimed_id'), [id]);
   t.is(verified[0].get('openid.claimed_id'), id);
   t.deepEqual(t.context.hits, []);

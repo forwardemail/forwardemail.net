@@ -48,7 +48,8 @@ function getMongoQuery(ctx) {
             [key]: { $exists: true }
           }
         );
-      } else if (Number.isFinite(Number.parseInt(value, 10))) {
+      } else if (/^-?\d+$/.test(value)) {
+        // (only a whole number, not e.g. an IP address or an id)
         query.$and.push(
           {
             [key]: Number.parseInt(value, 10)

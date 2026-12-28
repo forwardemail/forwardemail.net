@@ -334,3 +334,18 @@ test('brotli compression saves significant space on metadata', (t) => {
   const savings = ((jsonSize - compressed.length) / jsonSize) * 100;
   t.true(savings > 30, `Expected > 30% savings, got ${savings.toFixed(1)}%`);
 });
+
+test('a mimeTree of many inline text parts is read back whole', (t) => {
+  // (parts of up to 300 KB stay in the mimeTree, 4 bytes of JSON per byte)
+  const childNodes = Array.from({ length: 66 }, (_, i) => ({
+    partNumber: i,
+    body: Buffer.alloc(290 * 1024, 120)
+  }));
+  const decoded = decodeMetadata(
+    encodeMetadata({ childNodes }),
+    recursivelyParse
+  );
+  t.false(Buffer.isBuffer(decoded));
+  t.is(decoded.childNodes.length, 66);
+  t.is(decoded.childNodes[65].body.length, 290 * 1024);
+});

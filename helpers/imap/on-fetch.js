@@ -48,15 +48,18 @@ const builder = new Builder({ bufferAsNative: true });
 
 const { formatResponse } = IMAPConnection.prototype;
 
-async function renewConcurrentConnectionTTL(session) {
+async function renewConcurrentConnection(session) {
   const id = session?.user?.alias_id || session?.user?.domain_id;
-  if (!id) return;
+  if (!id || !session.id) return;
 
   try {
-    await this.client.pexpire(
-      `concurrent_imap_${config.env}:${id}`,
-      config.socketTimeout
-    );
+    // (see `countConnection` in helpers/on-auth.js)
+    const key = `connections_imap_${config.env}:${id}`;
+    await this.client
+      .pipeline()
+      .zadd(key, Date.now(), session.id)
+      .pexpire(key, config.socketTimeout)
+      .exec();
   } catch (err) {
     // The limiter is a safeguard; a Redis outage must not prevent retrieval of
     // a mailbox that was already authenticated successfully.
@@ -83,7 +86,7 @@ async function onFetch(mailboxId, options, session, fn) {
   // waited for one and then for the other.
   //
   const [, isOver] = await Promise.all([
-    renewConcurrentConnectionTTL.call(this, session),
+    renewConcurrentConnection.call(this, session),
     isOverBandwidth(this.client, {
       userId: session?.user?.alias_user_id,
       service: 'imap_download'

@@ -83,8 +83,9 @@ export function copyCerts(dir: string, files: { key: string; fullchain: string; 
   fixPermissions(dir);
 }
 
-// the app runs as uid 999, which reads ssl/ and writes data/mailboxes; on
-// Linux the files must belong to it (docker on macOS maps ownership itself)
+// the app runs as uid 999, which reads .env and ssl/ and writes
+// data/mailboxes; on Linux the files must belong to it (docker on macOS maps
+// ownership itself)
 export function fixPermissions(dir: string): void {
   const ssl = path.join(dir, 'ssl');
   const mailboxes = path.join(dir, 'data', 'mailboxes');
@@ -92,9 +93,9 @@ export function fixPermissions(dir: string): void {
   if (process.platform !== 'linux') return;
   if (process.getuid?.() !== 0)
     throw new CliError(
-      `On Linux the files must belong to the app's user: run \`sudo chown -R ${APP_UID}:${APP_UID} ${ssl} ${mailboxes}\` (or run this as root)`
+      `On Linux the files must belong to the app's user (uid ${APP_UID}): run this with sudo`
     );
-  for (const p of [ssl, mailboxes]) chownRecursive(p, APP_UID);
+  for (const p of [path.join(dir, '.env'), ssl, mailboxes]) chownRecursive(p, APP_UID);
 }
 
 function chownRecursive(p: string, uid: number): void {

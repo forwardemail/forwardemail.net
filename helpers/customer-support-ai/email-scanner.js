@@ -110,27 +110,20 @@ class EmailScanner {
 
     try {
       // Build search query
-      const searchParams = {
-        folder,
-        limit
-      };
+      const searchParams = { folder };
 
       if (since) {
-        searchParams.after = since.toISOString();
+        searchParams.since = since.toISOString();
       }
 
-      // Fetch messages from folder
-      const response = await this.client.listMessages(searchParams);
-
-      if (!response || !Array.isArray(response)) {
-        logger.warn(`No messages found in ${folder}`);
-        return [];
-      }
+      // Fetch messages from folder, newest first
+      // (the API lists at most 100 at a time, so `limit` is not passed on)
+      const messages = await this.client.listAllMessages(searchParams);
 
       // Process each message
       const processedMessages = [];
 
-      for (const message of response) {
+      for (const message of messages.slice(0, limit)) {
         try {
           const processed = await this.processMessage(
             message,
@@ -162,7 +155,7 @@ class EmailScanner {
    */
   async processMessage(message, folder) {
     try {
-      // listMessages only returns minimal metadata, so we need to fetch the full message
+      // listAllMessages only returns minimal metadata, so we need to fetch the full message
       // getMessage() handles raw decryption and parsing automatically
       logger.debug('Fetching full message', { id: message.id });
       const fullMessage = await this.client.getMessage(message.id);

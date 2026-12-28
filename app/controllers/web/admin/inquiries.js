@@ -3,9 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
-const { Buffer } = require('node:buffer');
 const path = require('node:path');
-const getStream = require('get-stream');
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
 const paginate = require('koa-ctx-paginate');
@@ -50,11 +48,6 @@ async function list(ctx) {
         [field]: { $regex: _.escapeRegExp(ctx.query.q), $options: 'i' }
       });
     }
-
-    // Filter for non-banned and verified users
-    // query[config.userFields.isBanned] = false;
-    // query[config.userFields.hasVerifiedEmail] = true;
-    query.$or.push({ is_resolved: false });
   }
 
   const sort = getAllowedSort(
@@ -120,74 +113,83 @@ async function list(ctx) {
   const isPageFirst =
     _.isEmpty(query) && !['email', 'plan'].includes(Object.keys($sort)[0]);
 
+  const stages = [
+    {
+      $lookup: {
+        from: 'users',
+        localField: 'user',
+        foreignField: '_id',
+        // (not the PDF of an enterprise account, see `enterprise_agreement` in
+        // the user model: it is large and never needed here)
+        pipeline: [{ $project: { 'enterprise_agreement.data': 0 } }],
+        as: 'user'
+      }
+    },
+    {
+      $unwind: {
+        path: '$user',
+        preserveNullAndEmptyArrays: true
+      }
+    },
+    {
+      $addFields: {
+        firstMessage: {
+          $ifNull: [
+            {
+              $arrayElemAt: [
+                {
+                  $sortArray: {
+                    input: '$messages',
+                    sortBy: { created_at: 1 }
+                  }
+                },
+                0
+              ]
+            },
+            {
+              content: '$text',
+              created_at: '$created_at',
+              updated_at: '$updated_at'
+            }
+          ]
+        },
+        email: { $ifNull: ['$user.email', '$sender_email'] },
+        plan: { $ifNull: ['$user.plan', null] }
+        // MostRecentMessage: {
+        //   $ifNull: [
+        //     { $arrayElemAt: [{ $sortArray: { input: '$messages', sortBy: { created_at: 1 } } }, -1] },
+        //     { content: '$message', created_at: '$created_at', updated_at: '$updated_at' }
+        //   ]
+        // }
+      }
+    },
+    {
+      $project: {
+        id: 1,
+        message: { $ifNull: ['$message', '$firstMessage.text', '$subject'] },
+        created_at: 1,
+        updated_at: 1,
+        reference: 1,
+        email: 1,
+        plan: 1,
+        is_resolved: 1,
+        is_denylist: 1
+      }
+    }
+  ];
+
   const [inquiries, itemCount] = await Promise.all([
-    Inquiries.aggregate([
-      ...(isPageFirst ? page : []),
-      {
-        $lookup: {
-          from: 'users',
-          localField: 'user',
-          foreignField: '_id',
-          // (not the PDF of an enterprise account, see `enterprise_agreement` in
-          // the user model: it is large and never needed here)
-          pipeline: [{ $project: { 'enterprise_agreement.data': 0 } }],
-          as: 'user'
-        }
-      },
-      {
-        $unwind: {
-          path: '$user',
-          preserveNullAndEmptyArrays: true
-        }
-      },
-      {
-        $addFields: {
-          firstMessage: {
-            $ifNull: [
-              {
-                $arrayElemAt: [
-                  {
-                    $sortArray: {
-                      input: '$messages',
-                      sortBy: { created_at: 1 }
-                    }
-                  },
-                  0
-                ]
-              },
-              {
-                content: '$text',
-                created_at: '$created_at',
-                updated_at: '$updated_at'
-              }
-            ]
-          },
-          email: { $ifNull: ['$user.email', '$sender_email'] },
-          plan: { $ifNull: ['$user.plan', null] }
-          // MostRecentMessage: {
-          //   $ifNull: [
-          //     { $arrayElemAt: [{ $sortArray: { input: '$messages', sortBy: { created_at: 1 } } }, -1] },
-          //     { content: '$message', created_at: '$created_at', updated_at: '$updated_at' }
-          //   ]
-          // }
-        }
-      },
-      {
-        $project: {
-          id: 1,
-          message: { $ifNull: ['$message', '$firstMessage.text'] },
-          created_at: 1,
-          updated_at: 1,
-          reference: 1,
-          email: 1,
-          plan: 1,
-          is_resolved: 1,
-          is_denylist: 1
-        }
-      },
-      ...(isPageFirst ? [] : [{ $match: query }, ...page])
-    ]).exec(),
-    Inquiries.countDocuments(query)
+    Inquiries.aggregate(
+      isPageFirst
+        ? [...page, ...stages]
+        : [...stages, { $match: query }, ...page]
+    ).exec(),
+    // (a search is on the fields the stages add, e.g. the email of the user)
+    _.isEmpty(query)
+      ? Inquiries.countDocuments()
+      : Inquiries.aggregate([...stages, { $match: query }, { $count: 'total' }])
+          .exec()
+          .then(([result]) => result?.total || 0)
   ]);
 
   const pageCount = Math.ceil(itemCount / ctx.query.limit);
@@ -286,20 +288,17 @@ async function reply(ctx) {
 
   const { body, files } = ctx.request;
 
-  const resolvedAttachments = await Promise.all(
-    files?.attachments.map(async (attachment) => {
-      const content = await getStream.buffer(attachment.stream);
-      return {
-        filename: attachment.originalName,
-        content,
-        content_type: attachment.detectedMimeType,
-        size: Buffer.byteLength(content)
-      };
-    })
-  );
+  if (!isSANB(body?.message))
+    throw Boom.badRequest(ctx.translateError('INVALID_MESSAGE'));
 
-  const lastMessageIndex = inquiry.messages.length - 1;
-  const lastMessage = inquiry.messages[lastMessageIndex];
+  const attachments = (files?.attachments || []).map((file) => ({
+    filename: file.originalname,
+    content: file.buffer,
+    contentType: file.mimetype
+  }));
+
+  // (a denylist request has no messages)
+  const lastMessage = inquiry.messages[inquiry.messages.length - 1];
 
   // https://github.com/nodemailer/nodemailer/issues/1312#issuecomment-891237590
   const { email, info } = await emailHelper({
@@ -307,15 +306,15 @@ async function reply(ctx) {
     message: {
       to: address,
       cc: config.email.message.from,
-      inReplyTo: lastMessage.reference,
-      references: lastMessage.reference,
+      inReplyTo: lastMessage?.reference,
+      references: lastMessage?.reference,
       subject: inquiry.subject,
-      attachments: resolvedAttachments
+      attachments
     },
     locals: {
       user: { email: address },
       inquiry,
-      response: { message: body?.message }
+      response: { message: body.message }
     }
   });
 
@@ -327,7 +326,7 @@ async function reply(ctx) {
     raw = object.message;
   }
 
-  inquiry.messages.push({ raw });
+  inquiry.messages.push({ raw, text: body.message });
 
   await inquiry.save();
 
@@ -351,6 +350,9 @@ async function reply(ctx) {
 async function bulkReply(ctx) {
   const { ids, message } = ctx.request.body;
 
+  if (!isSANB(message))
+    throw Boom.badRequest(ctx.translateError('INVALID_MESSAGE'));
+
   const repliedTo = new Set();
 
   try {
@@ -371,6 +373,7 @@ async function bulkReply(ctx) {
       // Rely on historical user.email or fall back to newer sender_email
       // for those sending direct emails instead of creating an inquiry
       const address = user?.email ?? inquiry.sender_email;
+      const lastMessage = inquiry.messages[inquiry.messages.length - 1];
 
       // If the user has multiple inquiries and we've just responded
       // in bulk to a previous message then let's skip the email
@@ -380,8 +383,8 @@ async function bulkReply(ctx) {
           message: {
             to: address,
             cc: config.email.message.from,
-            inReplyTo: inquiry?.messages[inquiry.messages.length - 1] || '',
-            references: inquiry.references,
+            inReplyTo: lastMessage?.reference,
+            references: lastMessage?.reference,
             subject: inquiry.subject
           },
           locals: {
@@ -399,7 +402,7 @@ async function bulkReply(ctx) {
           raw = object.message;
         }
 
-        inquiry.messages.push({ raw });
+        inquiry.messages.push({ raw, text: message });
 
         await inquiry.save();
 

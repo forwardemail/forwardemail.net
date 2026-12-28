@@ -1,6 +1,7 @@
 include ../../_sort-header
 include ../../_pagination
 include _change-plan-option
+include _domain-connect-text
 
 mixin renderProgressBar(domain, isMobile = false)
   if domain && domain.group !== 'admin' && domain.plan === "team" && domain.has_txt_record && config.ubuntuTeamMapping && Object.keys(config.ubuntuTeamMapping).includes(domain.name)
@@ -304,7 +305,7 @@ p.text-center
     data-toggle="modal",
     data-target="#modal-storage"
   )
-    = "Click here to learn about storage"
+    = t("Click here to learn about storage")
     = " "
     i.fa.fa-info-circle
 
@@ -408,6 +409,7 @@ else
                   if oneClick
                     form.domain-connect-form(
                       action=l("/domain-connect"),
+                      data-text=domainConnectText,
                       method="POST",
                       data-verify-url=l(`${base}/verify-records`),
                       data-next-url=l(base)

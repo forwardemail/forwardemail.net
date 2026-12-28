@@ -143,9 +143,16 @@ async function validateAlias(ctx, next) {
 
   if (!isSANB(body.name)) delete body.name;
 
-  body.description = isSANB(body.description)
-    ? striptags(body.description)
-    : '';
+  // (an API update without `description` or `labels` keeps them, as it does
+  //  `recipients` below)
+  const isApiUpdate = ctx.api && ctx.state.alias;
+
+  if (isApiUpdate && typeof body.description === 'undefined')
+    delete body.description;
+  else
+    body.description = isSANB(body.description)
+      ? striptags(body.description)
+      : '';
 
   if (isSANB(ctx.request.body.public_key))
     body.public_key = ctx.request.body.public_key;
@@ -181,6 +188,8 @@ async function validateAlias(ctx, next) {
         )
       )
     );
+  else if (isApiUpdate && typeof body.labels === 'undefined')
+    delete body.labels;
   else body.labels = [];
 
   // has_recipient_verification (defaults to domain's setting if not set)
@@ -258,7 +267,7 @@ async function validateAlias(ctx, next) {
         )
       )
     );
-  else if (ctx.api && ctx.state.alias && !recipientsProvidedInBody) {
+  else if (isApiUpdate && !recipientsProvidedInBody) {
     // API update without recipients in the body – keep existing recipients
     delete body.recipients;
   } else {
@@ -375,12 +384,12 @@ async function validateAlias(ctx, next) {
       }
     }
 
-    // if start_date AND end_date both set, ensure start_date is before
+    // if start_date AND end_date both set, ensure start_date is not after
     // (this logic is mirrored in alias model pre validate hook)
     if (
       _.isDate(body?.vacation_responder?.start_date) &&
       _.isDate(body?.vacation_responder?.end_date) &&
-      new Date(body.vacation_responder.start_date).getTime() >=
+      new Date(body.vacation_responder.start_date).getTime() >
         new Date(body.vacation_responder.end_date)
     )
       throw Boom.badRequest(

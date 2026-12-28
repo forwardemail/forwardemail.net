@@ -417,25 +417,30 @@ async function sendVacationResponder(vacationResponder, headers, session) {
 
   await this.client.set(key, true, 'PX', ms('4d'));
 
-  // message is a stream
-  const message = createVacationResponder(vacationResponder, headers, session);
-
   //
   // TODO: we should use this queue method instead of email helper
   //       and also for bounces in MX codebase
   //
   // queue the email
-  const email = await Emails.queue({
-    info: {
-      message,
-      envelope: {
-        from: punycode.toASCII(vacationResponder.from),
-        to: [session.originalFromAddress]
-      }
-    },
-    user: { id: vacationResponder.user },
-    is_bounce: true
-  });
+  let email;
+  try {
+    email = await Emails.queue({
+      info: {
+        // message is a stream
+        message: createVacationResponder(vacationResponder, headers, session),
+        envelope: {
+          from: punycode.toASCII(vacationResponder.from),
+          to: [session.originalFromAddress]
+        }
+      },
+      user: { id: vacationResponder.user },
+      is_bounce: true
+    });
+  } catch (err) {
+    // (nothing was sent: the next message is answered)
+    await this.client.del(key);
+    throw err;
+  }
 
   logger.debug('email created', {
     session: createSession(email),
@@ -3476,9 +3481,10 @@ async function handleData(session, headers, body) {
   // SMTP rejection is required, however, an explicit domain denylist must take
   // precedence over Gmail's authentication-specific local policy; otherwise a
   // domain admin loses the intended denylist reason and observability.
-  const denylistBounce = data?.bounces?.find(
-    ({ err }) => err instanceof DenylistError
-  );
+  // (otherwise the bounce is that recipient's alone, see `getDeliveryOutcome`)
+  const denylistBounce =
+    shouldRejectUnauthenticatedGmail &&
+    data?.bounces?.find(({ err }) => err instanceof DenylistError);
   if (denylistBounce) {
     spamScanAbort.abort();
     throw denylistBounce.err;

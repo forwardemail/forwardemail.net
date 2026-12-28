@@ -46,7 +46,11 @@ async function onExpunge(mailboxId, update, session, fn) {
           id: session.id,
           user: session.user,
           remoteAddress: session.remoteAddress,
-          selected: session.selected
+          // (the list of uids is not read, and can be that of a large mailbox)
+          selected: session.selected && {
+            ...session.selected,
+            uidList: undefined
+          }
         },
         mailboxId,
         update

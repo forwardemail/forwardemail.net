@@ -3,6 +3,7 @@ extends ../layout
 //-include ../_onboard
 
 block body
+  include ../my-account/domains/_domain-connect-text
   .fixed-bottom.text-center.d-print-none
     .bg-dark.p-2.border-top.border-themed
       ul.list-inline.mb-0
@@ -92,6 +93,7 @@ block body
                 if domain && domain.name
                   form.domain-connect-form.mr-1.mt-3(
                     action=l("/domain-connect"),
+                    data-text=domainConnectText,
                     method="POST",
                     style="display: inline",
                     data-verify-url=domain ? l(`/my-account/domains/${punycode.toASCII(domain.name)}/verify-records`) : ""
@@ -500,6 +502,7 @@ block body
             p.small.text-muted.mb-3= t("Enter your domain name to automatically configure all DNS records.")
             form.domain-connect-form(
               action=l("/domain-connect"),
+              data-text=domainConnectText,
               method="POST"
             )
               .form-group

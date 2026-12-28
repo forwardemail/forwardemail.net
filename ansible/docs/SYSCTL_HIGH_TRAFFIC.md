@@ -235,10 +235,11 @@ After deployment, verify the settings:
 sysctl -a | grep -E "vm.swappiness|tcp_keepalive|somaxconn|ip_local_port_range"
 
 # Check service-specific config file
-cat /etc/sysctl.d/99-mongodb.conf  # or redis, sqlite
+cat /etc/sysctl.d/99-zz-mongodb.conf  # or redis, sqlite
 
 # Reload sysctl settings manually if needed
-sudo sysctl --system
+# (not `sysctl --system`, which reads /etc/sysctl.conf after these files)
+sudo /lib/systemd/systemd-sysctl
 
 # Check MongoDB connection limit
 mongosh --eval "db.serverStatus().connections"

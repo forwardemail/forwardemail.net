@@ -19,6 +19,7 @@ const utils = require('../utils');
 
 const config = require('#config');
 const { Users } = require('#models');
+const Aliases = require('#models/aliases');
 const SieveScripts = require('#models/sieve-scripts');
 
 test.before(utils.setupMongoose);
@@ -160,6 +161,22 @@ test('changes a script saved before stricter checks with the content as the form
   t.is(script.description, 'Changed');
   t.true(script.is_active);
   t.is(script.content, content);
+
+  // (the form leaves out an unticked checkbox)
+  const unticked = await web
+    .put(
+      `/en/my-account/domains/${domain.name}/aliases/${alias.id}/sieve/${insertedId}`
+    )
+    .set('Accept', 'application/json')
+    .type('form')
+    .send({
+      name: 'saved-with-lf',
+      description: 'Changed',
+      content: 'require "variables";\r\nset "my-folder" "x";\r\n'
+    });
+  t.is(unticked.status, 200);
+  const stopped = await SieveScripts.findById(insertedId).lean();
+  t.false(stopped.is_active);
 });
 
 test('keeps a script saved with blank lines first as the form sends it', async (t) => {
@@ -226,4 +243,111 @@ test('keeps a script saved with blank lines first as the form sends it', async (
     t.is(script.description, description);
     t.is(script.content, content);
   }
+});
+
+test('creates and activates scripts, but not a vacation script with the vacation responder on', async (t) => {
+  const { user, web } = t.context;
+  user.plan = 'enhanced_protection';
+  await user.save();
+  const domain = await t.context.domainFactory
+    .withState({
+      name: `test-${randomUUID()}.example.com`,
+      members: [{ user: user._id, group: 'admin' }],
+      plan: 'enhanced_protection',
+      has_mx_record: true,
+      has_txt_record: true,
+      skip_verification: true
+    })
+    .create();
+  const alias = await t.context.aliasFactory
+    .withState({
+      user: user._id,
+      domain: domain._id,
+      recipients: [user.email],
+      has_imap: true
+    })
+    .create();
+  const url = `/en/my-account/domains/${domain.name}/aliases/${alias.id}/sieve`;
+  for (const [name, content] of [
+    ['redirect', 'redirect "a@example.com";'],
+    ['away', 'require "vacation"; vacation "Away";']
+  ]) {
+    const res = await web
+      .post(url)
+      .set('Accept', 'application/json')
+      .send({ name, content });
+    t.is(res.status, 200);
+  }
+
+  await Aliases.updateOne(
+    { _id: alias._id },
+    { $set: { 'vacation_responder.is_enabled': true } }
+  );
+  for (const [name, status] of [
+    ['redirect', 200],
+    ['away', 400]
+  ]) {
+    const script = await SieveScripts.findOne({ alias: alias._id, name });
+    const res = await web
+      .post(`${url}/${script.id}/activate`)
+      .set('Accept', 'application/json');
+    t.is(res.status, status);
+    const active = await SieveScripts.getActiveScript(alias._id);
+    t.is(active.name, 'redirect');
+  }
+});
+
+test('a member who is not an admin manages the scripts of their own alias only', async (t) => {
+  const { user, web } = t.context;
+  const admin = await t.context.userFactory
+    .withState({
+      plan: 'team',
+      [config.userFields.planSetAt]: new Date(),
+      [config.userFields.planExpiresAt]: new Date(Date.now() + 86_400_000)
+    })
+    .create();
+  const domain = await t.context.domainFactory
+    .withState({
+      name: `test-${randomUUID()}.example.com`,
+      members: [
+        { user: admin._id, group: 'admin' },
+        { user: user._id, group: 'user' }
+      ],
+      plan: 'team',
+      has_mx_record: true,
+      has_txt_record: true,
+      skip_verification: true
+    })
+    .create();
+  const createAlias = (owner) =>
+    t.context.aliasFactory
+      .withState({
+        user: owner._id,
+        domain: domain._id,
+        recipients: [owner.email],
+        has_imap: true
+      })
+      .create();
+  const own = await createAlias(user);
+  const other = await createAlias(admin);
+  const getPath = (alias) =>
+    `/en/my-account/domains/${domain.name}/aliases/${alias.id}/sieve`;
+
+  const page = await web.get(getPath(own)).set('Accept', 'text/html');
+  t.is(page.status, 200);
+  const created = await web
+    .post(getPath(own))
+    .set('Accept', 'application/json')
+    .send({ name: 'mine', content: 'keep;' });
+  t.is(created.status, 200);
+  t.is(await SieveScripts.countDocuments({ alias: own._id }), 1);
+
+  const hidden = await web.get(getPath(other));
+  t.is(hidden.status, 404);
+  const refused = await web
+    .post(getPath(other))
+    .set('Accept', 'application/json')
+    .send({ name: 'theirs', content: 'keep;' });
+  t.is(refused.status, 404);
+  t.is(await SieveScripts.countDocuments({ alias: other._id }), 0);
 });

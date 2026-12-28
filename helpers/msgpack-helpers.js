@@ -276,8 +276,10 @@ function decodeMetadata(value, recursivelyParse) {
   // New format: brotli-compressed Buffer
   if (Buffer.isBuffer(value)) {
     try {
+      // (a Buffer takes about 4 bytes of JSON per byte, so the mimeTree of a
+      // message of many inline text parts, up to 50 MB of them, is this large)
       const decompressed = zlib.brotliDecompressSync(value, {
-        maxOutputLength: 64 * 1024 * 1024
+        maxOutputLength: 256 * 1024 * 1024
       });
       const json = decompressed.toString('utf8');
       return recursivelyParse(json);

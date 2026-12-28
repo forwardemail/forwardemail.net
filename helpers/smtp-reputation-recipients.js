@@ -7,6 +7,10 @@ const punycode = require('node:punycode');
 
 const config = require('#config');
 const parseRootDomain = require('#helpers/parse-root-domain');
+const {
+  isSmtpOnHold,
+  isSmtpRestricted
+} = require('#helpers/get-user-smtp-limit');
 
 //
 // Consumer domains where dots in the local part do not matter
@@ -387,8 +391,55 @@ function getOwnFromNames(user, domainNames) {
   };
 }
 
+//
+// The domain of a recipient, in ASCII ('' if not an address)
+//
+function getRecipientHost(recipient) {
+  const address =
+    typeof recipient === 'string' ? recipient : recipient?.address;
+  if (typeof address !== 'string' || !address.includes('@')) return '';
+  const host = address.toLowerCase().trim().split('@').pop();
+  try {
+    return punycode.toASCII(host);
+  } catch {
+    return host;
+  }
+}
+
+/**
+ * Whether a message only goes to the sender's own domains (the one it is sent
+ * from, or another verified one of theirs), e.g. a form, a shop or a scanner
+ * that mails its owner.  It earns no reputation, so it does not use up the
+ * outbound threshold either: it counts toward an allowance of its own (see
+ * `countSmtpMessages` in `helpers/get-smtp-sending-limits.js`).
+ *
+ * @param {Object} options
+ * @param {Array} options.to - Recipients (addresses, or objects with one)
+ * @param {Object} options.user - Sending user
+ * @param {Object} options.domain - Domain sent from (verified, with `name`)
+ * @param {Object} options.Domains - Domains model
+ * @returns {Promise<boolean>} True if every recipient is on an own domain
+ */
+async function isInternalMessage({ to, user, domain, Domains }) {
+  if (!Array.isArray(to) || to.length === 0) return false;
+  // (one allowance for a sender an admin restricted, or who is on hold)
+  if (isSmtpRestricted(user) || isSmtpOnHold(user)) return false;
+  const hosts = new Set(to.map((recipient) => getRecipientHost(recipient)));
+  for (const name of getOwnFromNames(user, [domain?.name]).names)
+    hosts.delete(name);
+  if (hosts.size === 0) return true;
+  // (most mail goes to others, so their domains are only looked up if needed)
+  if (
+    [...hosts].some((host) => !host || isConsumerDomain(parseRootDomain(host)))
+  )
+    return false;
+  const { names } = await getOwnRecipients({ Domains, user });
+  return [...hosts].every((host) => names.includes(host));
+}
+
 module.exports = {
   senderRejectionExpression,
+  isInternalMessage,
   isExternalExpression,
   getOwnRecipients,
   getOwnFromNames,

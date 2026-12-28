@@ -665,9 +665,16 @@ Aliases.index(
 // a token is only ever saved with its salt and hash (see the helper)
 guardTokenPaths(Aliases, ['tokens', 'rekey_previous_tokens']);
 
+// whether a key or certificate was set, or its encryption was turned on (one
+// that expires later must not refuse every other change to the alias)
+function isKeyChanged(alias, key, has) {
+  return alias.isModified(key) || (alias[has] && alias.isModified(has));
+}
+
 // validate PGP key if any
 Aliases.pre('save', async function (next) {
-  if (!this.public_key) return next();
+  if (!this.public_key || !isKeyChanged(this, 'public_key', 'has_pgp'))
+    return next();
 
   try {
     await getKeyInfo(this.public_key, this.locale);
@@ -679,7 +686,11 @@ Aliases.pre('save', async function (next) {
 
 // validate S/MIME certificate if any
 Aliases.pre('save', async function (next) {
-  if (!this.smime_certificate) return next();
+  if (
+    !this.smime_certificate ||
+    !isKeyChanged(this, 'smime_certificate', 'has_smime')
+  )
+    return next();
 
   try {
     await getCertInfo(this.smime_certificate, this.locale);
@@ -869,7 +880,7 @@ Aliases.pre('validate', function (next) {
   if (
     _.isDate(this?.vacation_responder?.start_date) &&
     _.isDate(this?.vacation_responder?.end_date) &&
-    new Date(this.vacation_responder.start_date).getTime() >=
+    new Date(this.vacation_responder.start_date).getTime() >
       new Date(this.vacation_responder.end_date)
   )
     return next(
@@ -1708,38 +1719,17 @@ async function updateDomainCatchallRegexBooleans(alias) {
     if (!domain) throw new Error('Domain does not exist');
     if (domain.is_catchall_regex_disabled) return;
 
-    const arr = await alias.constructor
-      .aggregate([
-        {
-          $match: {
-            // (the domain's ObjectId and not `alias.domain`, which may be
-            //  populated: an aggregation is not cast, so it matched no alias
-            //  then and both booleans were saved as false)
-            domain: domain._id
-          }
-        },
-        {
-          $group: {
-            _id: '$name'
-          }
-        }
-      ])
-      .allowDiskUse(true)
-      .exec();
-
-    let hasCatchall = false;
-    let hasRegex = false;
-
-    for (const v of arr) {
-      if (hasCatchall && hasRegex) break;
-      if (v._id === '*') hasCatchall = true;
-      else if (v._id.startsWith('/')) hasRegex = true;
-    }
+    // (these use the index on `name` and `domain`, instead of a read of every
+    //  alias of the domain)
+    const [hasCatchall, hasRegex] = await Promise.all([
+      alias.constructor.exists({ name: '*', domain: domain._id }),
+      alias.constructor.exists({ name: /^\//, domain: domain._id })
+    ]);
 
     await conn.models.Domains.findByIdAndUpdate(alias.domain, {
       $set: {
-        has_catchall: hasCatchall,
-        has_regex: hasRegex
+        has_catchall: Boolean(hasCatchall),
+        has_regex: Boolean(hasRegex)
       }
     });
   } catch (err) {
@@ -2023,7 +2013,7 @@ Aliases.statics.isOverQuota = async function (
   //       leads to stale reads; quota config values change rarely (admin updates)
   if (client && !reset) {
     try {
-      const cache = await client.get(`alias_quota_v2:${alias.id}`);
+      const cache = await client.get(`alias_quota_v3:${alias.id}`);
       if (cache) {
         const json = JSON.parse(cache);
         if (typeof json.maxQuotaPerAlias === 'number')
@@ -2074,10 +2064,11 @@ Aliases.statics.isOverQuota = async function (
         true, // aliasesOnly = true (this domain's aliases only, not pooled across admin's domains)
         { domain }
       ),
-      // Domain-level quota (without alias-specific cap applied)
+      // Domain-level quota (the plan's, not the default cap of each alias)
       domainMaxQuota === undefined
         ? conn.models.Domains.getMaxQuota(domainId, undefined, undefined, {
-            domain
+            domain,
+            pooled: true
           })
         : domainMaxQuota
     ]);
@@ -2119,7 +2110,7 @@ Aliases.statics.isOverQuota = async function (
   if (size === 0)
     client
       .set(
-        `alias_quota_v2:${alias.id}`,
+        `alias_quota_v3:${alias.id}`,
         JSON.stringify({
           maxQuotaPerAlias,
           domainMaxQuota

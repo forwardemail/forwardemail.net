@@ -89,12 +89,15 @@ async function retrieveLog(ctx, next) {
         $in: nonAdminDomains.map((d) => d._id)
       }
     })
-      .select('name domain')
+      .select('name domain created_at')
       .lean()
       .exec();
 
     for (const alias of aliases) {
       if (!alias.domain) continue;
+
+      // (a log from before the alias is of whoever had the name before)
+      if (alias.created_at > log.created_at) continue;
 
       const domain = nonAdminDomains.find(
         (d) => d.id === alias.domain.toString()

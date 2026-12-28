@@ -4299,6 +4299,17 @@
             "AliasAuth": []
           }
         ],
+        "parameters": [
+          {
+            "name": "calendar_id",
+            "in": "query",
+            "required": false,
+            "description": "Calendar the event is in. An event ID is unique within a calendar, so the same ID can be in several. Without it, the most recently updated event with this ID is used.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Calendar event retrieved successfully",
@@ -4381,6 +4392,17 @@
         "security": [
           {
             "AliasAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "calendar_id",
+            "in": "query",
+            "required": false,
+            "description": "Calendar the event is in. An event ID is unique within a calendar, so the same ID can be in several. Without it, the most recently updated event with this ID is used.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6251,6 +6273,11 @@
         "tags": [
           "Domains"
         ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
         "parameters": [
           {
             "name": "domain_id",
@@ -6401,6 +6428,11 @@
         "description": "Deletes a domain-wide catch-all password using the provided token ID.",
         "tags": [
           "Domains"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
         ],
         "parameters": [
           {
@@ -6760,6 +6792,11 @@
         "description": "Generate a password for an alias. If `emailed_instructions` is not provided, the response will contain the generated username and password.",
         "tags": [
           "Aliases"
+        ],
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
         ],
         "parameters": [
           {
@@ -9880,6 +9917,15 @@
               "type": "string"
             },
             "description": "Push token document ID"
+          },
+          {
+            "name": "alias_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Required when using API token authentication"
           }
         ],
         "responses": {

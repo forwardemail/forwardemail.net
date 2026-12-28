@@ -57,6 +57,26 @@ function getAttendeeEmail(attendeeProp) {
 }
 
 //
+// Helper to check if attendees are to be told of a new version of a VEVENT.
+//
+function isChanged(oldVevent, newVevent) {
+  return [
+    'dtstart',
+    'dtend',
+    'duration',
+    'sequence',
+    'summary',
+    'location',
+    'description',
+    'status'
+  ].some(
+    (name) =>
+      String(oldVevent.getFirstPropertyValue(name) ?? '') !==
+      String(newVevent.getFirstPropertyValue(name) ?? '')
+  );
+}
+
+//
 // Helper to match a VEVENT from a list by its RECURRENCE-ID.
 // If recurrenceId is null (master), returns the VEVENT with no RECURRENCE-ID.
 //
@@ -68,6 +88,38 @@ function findMatchingVevent(vevents, recurrenceId) {
   }
 
   return null;
+}
+
+//
+// Helper to get an attendee's PARTSTAT in a VEVENT (null if not listed).
+//
+function getPartstat(vevent, email) {
+  const attendee = vevent
+    .getAllProperties('attendee')
+    .find((a) => getAttendeeEmail(a) === email);
+  return attendee
+    ? (attendee.getParameter('partstat') || 'NEEDS-ACTION').toUpperCase()
+    : null;
+}
+
+//
+// Helper to get the VEVENTs in which an attendee's PARTSTAT changed.
+// An occurrence that had no override yet was answered as the series was
+// (one that is new and not answered is not a change by the attendee).
+//
+function getAnsweredVevents(newVevents, oldVevents, email) {
+  return newVevents.filter((vevent) => {
+    const partstat = getPartstat(vevent, email);
+    const existing = findMatchingVevent(oldVevents, getRecurrenceId(vevent));
+    const oldVevent = existing || findMatchingVevent(oldVevents, null);
+    const oldPartstat = oldVevent && getPartstat(oldVevent, email);
+    return (
+      partstat &&
+      oldPartstat &&
+      partstat !== oldPartstat &&
+      (existing || partstat !== 'NEEDS-ACTION')
+    );
+  });
 }
 
 /**
@@ -100,37 +152,7 @@ function detectAttendeePartstatChange(newIcal, oldIcal, userEmail) {
   const oldVevents = oldComp.getAllSubcomponents('vevent');
   const email = userEmail.toLowerCase().trim();
 
-  for (const nv of newVevents) {
-    const rid = getRecurrenceId(nv);
-    const ov = findMatchingVevent(oldVevents, rid);
-    if (!ov) continue;
-
-    let oldPartstat = null;
-    let newPartstat = null;
-
-    for (const att of ov.getAllProperties('attendee')) {
-      if (getAttendeeEmail(att) === email) {
-        oldPartstat = (
-          att.getParameter('partstat') || 'NEEDS-ACTION'
-        ).toUpperCase();
-        break;
-      }
-    }
-
-    for (const att of nv.getAllProperties('attendee')) {
-      if (getAttendeeEmail(att) === email) {
-        newPartstat = (
-          att.getParameter('partstat') || 'NEEDS-ACTION'
-        ).toUpperCase();
-        break;
-      }
-    }
-
-    if (oldPartstat && newPartstat && oldPartstat !== newPartstat) {
-      result.changed = true;
-      break;
-    }
-  }
+  result.changed = getAnsweredVevents(newVevents, oldVevents, email).length > 0;
 
   // Read SCHEDULE-AGENT from the master VEVENT (first one without RECURRENCE-ID)
   if (result.changed) {
@@ -527,6 +549,150 @@ function buildICS(ctx, events, calendar, method = false, isWhole = false) {
 }
 
 /**
+ * RFC 6638 §4 — Local Delivery Bypass
+ * If the attendee is a local user on this server, we can deliver the
+ * scheduling message directly to their CalendarInvites collection
+ * instead of sending an email.
+ *
+ * @param {Object} options
+ * @param {Object} options.ctx - Koa context
+ * @param {Object} options.calendar - Calendar object from SQLite
+ * @param {Object} options.calendarEvent - CalendarEvent object from SQLite
+ * @param {string} options.method - iTIP method
+ * @param {Object} [options.instance] - SQLite/WSP instance
+ * @param {string} options.email - The attendee's email
+ * @param {ICAL.Component[]} options.timezones - VTIMEZONEs of the event
+ * @param {ICAL.Component[]} options.vevents - What the attendee is sent
+ * @param {number} options.sequence - SEQUENCE of the message
+ * @returns {Promise<boolean>} False if it is to be sent by email
+ */
+async function deliverLocally({
+  ctx,
+  calendar,
+  calendarEvent,
+  method,
+  instance,
+  email,
+  timezones,
+  vevents,
+  sequence
+}) {
+  try {
+    // RFC 6638: only REQUEST and CANCEL go through the local delivery
+    // bypass.  REPLY messages flow back to the organizer through the
+    // normal email path so existing iMIP processing remains intact.
+    const [localPart, domainPart] = email.split('@');
+    if (!localPart || !domainPart || method === 'REPLY') return false;
+
+    // (the domain whose verification record the name's DNS holds
+    //  now, not one of the same name in another account; without
+    //  it the invite goes by email, as to any other attendee)
+    const verified = await findForwardingDomain(
+      instance?.resolver || ctx?.resolver,
+      domainPart
+    );
+    const domainDoc = verified
+      ? await Domains.findOne({
+          _id: verified._id,
+          plan: { $in: ['enhanced_protection', 'team'] },
+          has_smtp: true
+        })
+          .lean()
+          .exec()
+      : null;
+    if (!domainDoc || domainDoc.is_global || domainDoc.smtp_suspended_sent_at)
+      return false;
+
+    const aliasDoc = await Aliases.findOne({
+      name: localPart,
+      domain: domainDoc._id,
+      is_enabled: true,
+      has_imap: true
+    })
+      .lean()
+      .exec();
+    if (
+      !aliasDoc ||
+      aliasDoc.is_banned ||
+      aliasDoc.name === '*' ||
+      aliasDoc.name.startsWith('/')
+    )
+      return false;
+
+    // Build a single-attendee ICS for the local delivery
+    const vc = new ICAL.Component(['vcalendar', [], []]);
+    for (const component of [...timezones, ...vevents]) {
+      vc.addSubcomponent(new ICAL.Component(component.toJSON()));
+    }
+
+    const localIcs = buildICS(
+      ctx,
+      [
+        {
+          eventId: calendarEvent.eventId,
+          calendar: calendar._id,
+          ical: vc.toString()
+        }
+      ],
+      calendar,
+      method
+    );
+
+    // Create the CalendarInvites record directly
+    await CalendarInvites.create({
+      eventUid: vevents[0].getFirstPropertyValue('uid'),
+      organizerEmail: email,
+      attendeeEmail: email,
+      response: method === 'CANCEL' ? 'CANCELLED' : 'NEEDS-ACTION',
+      method,
+      source: 'caldav-local',
+      rawIcs: localIcs,
+      processed: false,
+      processAttempts: 0,
+      // (sent by the organizer: the event's ORGANIZER is the
+      // signed-in user, checked by sendCalendarEmail)
+      organizerVerified: true,
+      sequence
+    });
+
+    //
+    // RFC 6638 §3.2 — wake the attendee's iPhone immediately
+    // so it processes the queued CalendarInvites record on its
+    // next CalDAV request instead of waiting for the polling
+    // interval (up to 15-60 min without push).
+    //
+    // ctx.client may be undefined in test environments.
+    //
+    if (ctx.client && aliasDoc.id) {
+      sendApnCalendar(ctx.client, aliasDoc.id)
+        .then()
+        .catch((apnErr) =>
+          ctx.logger.warn(apnErr, 'RFC 6638 local delivery APN push failed', {
+            attendeeEmail: email
+          })
+        );
+    }
+
+    ctx.logger.debug('RFC 6638 local delivery successful', {
+      eventId: calendarEvent.eventId,
+      attendeeEmail: email,
+      method
+    });
+    return true;
+  } catch (err) {
+    ctx.logger.error(
+      err,
+      'RFC 6638 local delivery failed, falling back to email',
+      {
+        eventId: calendarEvent.eventId,
+        attendeeEmail: email
+      }
+    );
+    return false;
+  }
+}
+
+/**
  * Send calendar invitation/update/cancellation emails to attendees.
  * Extracted from CalDAV.sendEmailWithICS() so it can be shared
  * between the CalDAV server and the REST API.
@@ -535,7 +701,8 @@ function buildICS(ctx, events, calendar, method = false, isWhole = false) {
  * @param {Object} calendar - Calendar object from SQLite
  * @param {Object} calendarEvent - CalendarEvent object from SQLite (needs eventId, ical)
  * @param {string} method - iTIP method: 'REQUEST', 'CANCEL', or 'REPLY'
- * @param {string} [oldCalStr] - Previous ICS string (for detecting removed attendees on updates)
+ * @param {string} [oldCalStr] - Previous ICS string (for detecting removed attendees on updates,
+ *   and the occurrences that a REPLY is for)
  * @param {Object} [instance] - SQLite/WSP instance for SCHEDULE-STATUS write-back (optional)
  */
 // eslint-disable-next-line max-params
@@ -695,7 +862,7 @@ async function sendCalendarEmail(
     else if (method === 'REPLY') {
       if (event.organizer) {
         const organizerEmail = event.organizer
-          .replace('mailto:', '')
+          .replace(/^mailto:/i, '')
           .trim()
           .toLowerCase();
 
@@ -712,15 +879,39 @@ async function sendCalendarEmail(
 
         if (organizerEmail && isEmail(organizerEmail)) {
           //
+          // The VEVENTs the user answered: of the series, or only of some of
+          // its occurrences (listed first, as a REPLY that starts with one is
+          // read as a REPLY for each occurrence it has).
+          //
+          const uid = vevent.getFirstPropertyValue('uid');
+          const answered = oldCalStr
+            ? getAnsweredVevents(
+                vevents.filter((v) => v.getFirstPropertyValue('uid') === uid),
+                new ICAL.Component(ICAL.parse(oldCalStr)).getAllSubcomponents(
+                  'vevent'
+                ),
+                ctx.state.user.username
+              ).sort(
+                (a, b) =>
+                  Boolean(getRecurrenceId(b)) - Boolean(getRecurrenceId(a))
+              )
+            : [];
+          if (answered.length === 0) answered.push(vevent);
+          const reply = new ICAL.Event(answered[0]);
+
+          //
           // RFC 5546 §3.2.2 — RSVP=FALSE means the attendee does not want a
           // reply to be sent to the organizer.  Skip the REPLY in that case.
           //
           let attendeeRsvp = true; // default per RFC is to send
-          if (event.attendees) {
-            for (const att of event.attendees) {
+          if (reply.attendees) {
+            for (const att of reply.attendees) {
               let attEmail = att.getFirstValue();
               if (attEmail)
-                attEmail = attEmail.replace('mailto:', '').toLowerCase().trim();
+                attEmail = attEmail
+                  .replace(/^mailto:/i, '')
+                  .toLowerCase()
+                  .trim();
               if (attEmail === ctx.state.user.username) {
                 const rsvpParam = att.getParameter('rsvp');
                 if (rsvpParam && rsvpParam.toUpperCase() === 'FALSE')
@@ -737,14 +928,14 @@ async function sendCalendarEmail(
             return;
           }
 
-          // Build a REPLY ICS containing only the attendee's VEVENT
+          // Build a REPLY ICS containing only the VEVENTs the attendee answered
           const vc = new ICAL.Component(['vcalendar', [], []]);
           // Preserve VTIMEZONE components (RFC 5545 Section 3.6.5)
           for (const vtz of comp.getAllSubcomponents('vtimezone')) {
-            vc.addSubcomponent(vtz);
+            vc.addSubcomponent(new ICAL.Component(vtz.toJSON()));
           }
 
-          vc.addSubcomponent(vevent);
+          for (const v of answered) vc.addSubcomponent(v);
           const ics = buildICS(
             ctx,
             [
@@ -758,26 +949,8 @@ async function sendCalendarEmail(
             'REPLY'
           );
           // Get the attendee's current PARTSTAT for the subject line
-          let partstat = 'NEEDS-ACTION';
-          if (event.attendees) {
-            for (const att of event.attendees) {
-              let attEmail = att.getFirstValue();
-              if (attEmail)
-                attEmail = attEmail.replace('mailto:', '').toLowerCase().trim();
-              if (attEmail === ctx.state.user.username) {
-                partstat = (
-                  att.getParameter('partstat') || 'NEEDS-ACTION'
-                ).toUpperCase();
-                break;
-              }
-            }
-          }
-
-          const summary =
-            event.summary ||
-            (event.getFirstPropertyValue &&
-              event.getFirstPropertyValue('summary')) ||
-            'Event';
+          const partstat = getPartstat(answered[0], ctx.state.user.username);
+          const summary = reply.summary || event.summary || 'Event';
 
           const subjectPrefix =
             partstat === 'DECLINED'
@@ -807,6 +980,9 @@ async function sendCalendarEmail(
           return;
         }
       }
+
+      // a REPLY is for the organizer only, never for the other attendees
+      isValid = false;
     }
     // mirror sabre/dav behavior
     //
@@ -816,8 +992,10 @@ async function sendCalendarEmail(
     else if (!event.organizer) isValid = false;
     // event.organizer = 'mailto:foo@bar.com'
     else if (
-      event.organizer.replace('mailto:', '').trim().toLowerCase() !==
-      ctx.state.user.username
+      event.organizer
+        .replace(/^mailto:/i, '')
+        .trim()
+        .toLowerCase() !== ctx.state.user.username
     )
       isValid = false;
     //
@@ -847,7 +1025,8 @@ async function sendCalendarEmail(
     // For recurring events with overrides, we must compare each VEVENT
     // (master + overrides) by RECURRENCE-ID to detect per-occurrence removals.
     //
-    if (oldCalStr) {
+    const removedFromSeries = new Set();
+    if (isValid && oldCalStr) {
       const oldComp = new ICAL.Component(ICAL.parse(oldCalStr));
       if (!oldComp) throw new TypeError('Old component not parsed');
 
@@ -876,7 +1055,27 @@ async function sendCalendarEmail(
             return addr === oldEmail;
           });
 
-          if (match) continue;
+          if (match || oldEmail === ctx.state.user.username) continue;
+
+          // (as for the attendees below)
+          const scheduleAgent = attendee.getParameter('schedule-agent');
+          if (
+            scheduleAgent &&
+            ['CLIENT', 'NONE'].includes(scheduleAgent.toUpperCase())
+          )
+            continue;
+
+          // an occurrence that is no longer changed is part of the series
+          // again: an attendee of the series is still invited to it
+          if (
+            !newV &&
+            vevent
+              .getAllProperties('attendee')
+              .some((a) => getAttendeeEmail(a) === oldEmail)
+          )
+            continue;
+
+          if (rid === null) removedFromSeries.add(oldEmail);
 
           //
           // Send CANCEL to this user (with the old event object)
@@ -890,11 +1089,55 @@ async function sendCalendarEmail(
           try {
             const vc = new ICAL.Component(['vcalendar', [], []]);
             // Preserve VTIMEZONE components (RFC 5545 Section 3.6.5)
-            for (const vtz of comp.getAllSubcomponents('vtimezone')) {
-              vc.addSubcomponent(vtz);
+            for (const vtz of oldComp.getAllSubcomponents('vtimezone')) {
+              vc.addSubcomponent(new ICAL.Component(vtz.toJSON()));
             }
 
-            vc.addSubcomponent(oldV);
+            //
+            // RFC 5546 Section 3.2.5: a CANCEL that uninvites an attendee
+            // lists only them, and has no STATUS (the event itself is not
+            // cancelled).
+            //
+            const cancelled = ICAL.Component.fromString(oldV.toString());
+            for (const a of cancelled.getAllProperties('attendee')) {
+              if (getAttendeeEmail(a) !== oldEmail) cancelled.removeProperty(a);
+            }
+
+            cancelled.removeAllProperties('status');
+            cancelled.updatePropertyWithValue('dtstamp', ICAL.Time.now());
+            cancelled.updatePropertyWithValue(
+              'sequence',
+              Math.max(
+                oldV.getFirstPropertyValue('sequence') || 0,
+                (newV || vevent).getFirstPropertyValue('sequence') || 0
+              )
+            );
+
+            // (as the REQUEST below, for the two to arrive in order)
+            const isDelivered = await deliverLocally({
+              ctx,
+              calendar,
+              calendarEvent,
+              method: 'CANCEL',
+              instance,
+              email: oldEmail,
+              timezones: oldComp.getAllSubcomponents('vtimezone'),
+              vevents: [cancelled],
+              sequence: cancelled.getFirstPropertyValue('sequence')
+            });
+            // (one who is no longer invited to any of it is emailed as well:
+            //  their calendar may never be opened)
+            if (
+              isDelivered &&
+              newVevents.some((v) =>
+                v
+                  .getAllProperties('attendee')
+                  .some((a) => getAttendeeEmail(a) === oldEmail)
+              )
+            )
+              continue;
+
+            vc.addSubcomponent(cancelled);
 
             const ics = buildICS(
               ctx,
@@ -906,7 +1149,7 @@ async function sendCalendarEmail(
                 }
               ],
               calendar,
-              method
+              'CANCEL'
             );
 
             const summary = oldV.getFirstPropertyValue('summary') || 'Event';
@@ -920,7 +1163,7 @@ async function sendCalendarEmail(
                   ctx.locale
                 )}: ${summary}`,
                 icalEvent: {
-                  method,
+                  method: 'CANCEL',
                   filename: 'invite.ics',
                   content: ics
                 }
@@ -948,7 +1191,7 @@ async function sendCalendarEmail(
       const attendeeInfo = [];
       const seenEmails = new Set();
       const organizerEmail = event.organizer
-        .replace('mailto:', '')
+        .replace(/^mailto:/i, '')
         .trim()
         .toLowerCase();
       const eventUid = vevent.getFirstPropertyValue('uid');
@@ -964,7 +1207,8 @@ async function sendCalendarEmail(
         }
       }
 
-      for (const v of vevents) {
+      // (the series first: who is sent that is not sent each occurrence)
+      for (const v of [vevent, ...vevents.filter((v) => v !== vevent)]) {
         const rid = getRecurrenceId(v);
         const attendees = v.getAllProperties('attendee');
 
@@ -1002,152 +1246,49 @@ async function sendCalendarEmail(
           if (seenEmails.has(email)) continue;
 
           //
-          // For updates (oldCalStr present): only send to attendees who are
-          // either in the master VEVENT or newly added to an override.
-          // This prevents re-sending invites to attendees who were already
-          // on the event and haven't changed.
+          // For updates (oldCalStr present): an attendee who was already on
+          // this occurrence, and is not sent the series, is only sent it when
+          // it changed.
           // For new events (no oldCalStr): send to all attendees.
+          // (one just removed from the series is sent the occurrences they
+          //  are still on, as the CANCEL above was for all of it)
           //
-          if (rid !== null && oldV && oldAttendeeEmails.has(email)) {
-            // Attendee already existed on this override — skip
-            // (they'll get the update from the master VEVENT processing)
-            seenEmails.add(email);
+          if (
+            rid !== null &&
+            oldV &&
+            oldAttendeeEmails.has(email) &&
+            !removedFromSeries.has(email) &&
+            !isChanged(oldV, v)
+          )
             continue;
-          }
 
           seenEmails.add(email);
 
           //
-          // RFC 6638 §4 — Local Delivery Bypass
-          // If the attendee is a local user on this server, we can deliver the
-          // scheduling message directly to their CalendarInvites collection
-          // instead of sending an email.
+          // An attendee with a mailbox here is sent it directly, see
+          // deliverLocally.
           //
-          let isLocalDelivery = false;
-          try {
-            const [localPart, domainPart] = email.split('@');
-            // RFC 6638: only REQUEST and CANCEL go through the local delivery
-            // bypass.  REPLY messages flow back to the organizer through the
-            // normal email path so existing iMIP processing remains intact.
-            if (localPart && domainPart && method !== 'REPLY') {
-              // (the domain whose verification record the name's DNS holds
-              //  now, not one of the same name in another account; without
-              //  it the invite goes by email, as to any other attendee)
-              const verified = await findForwardingDomain(
-                instance?.resolver || ctx?.resolver,
-                domainPart
-              );
-              const domainDoc = verified
-                ? await Domains.findOne({
-                    _id: verified._id,
-                    plan: { $in: ['enhanced_protection', 'team'] },
-                    has_smtp: true
-                  })
-                    .lean()
-                    .exec()
-                : null;
-              if (
-                domainDoc &&
-                !domainDoc.is_global &&
-                !domainDoc.smtp_suspended_sent_at
-              ) {
-                const aliasDoc = await Aliases.findOne({
-                  name: localPart,
-                  domain: domainDoc._id,
-                  is_enabled: true,
-                  has_imap: true
-                })
-                  .lean()
-                  .exec();
-
-                if (
-                  aliasDoc &&
-                  !aliasDoc.is_banned &&
-                  aliasDoc.name !== '*' &&
-                  !aliasDoc.name.startsWith('/')
-                ) {
-                  isLocalDelivery = true;
-
-                  // Build a single-attendee ICS for the local delivery
-                  const vc = new ICAL.Component(['vcalendar', [], []]);
-                  for (const vtz of comp.getAllSubcomponents('vtimezone')) {
-                    vc.addSubcomponent(vtz);
-                  }
-
-                  vc.addSubcomponent(new ICAL.Component(v.toJSON()));
-                  const localIcs = buildICS(
-                    ctx,
-                    [
-                      {
-                        eventId: calendarEvent.eventId,
-                        calendar: calendar._id,
-                        ical: vc.toString()
-                      }
-                    ],
-                    calendar,
-                    method
-                  );
-
-                  // Create the CalendarInvites record directly
-                  await CalendarInvites.create({
-                    eventUid,
-                    organizerEmail: email,
-                    attendeeEmail: email,
-                    response:
-                      method === 'CANCEL' ? 'CANCELLED' : 'NEEDS-ACTION',
-                    method,
-                    source: 'caldav-local',
-                    rawIcs: localIcs,
-                    processed: false,
-                    processAttempts: 0,
-                    // (sent by the organizer: the event's ORGANIZER is the
-                    // signed-in user, checked above)
-                    organizerVerified: true,
-                    sequence: v.getFirstPropertyValue('sequence') || 0
-                  });
-
-                  //
-                  // RFC 6638 §3.2 — wake the attendee's iPhone immediately
-                  // so it processes the queued CalendarInvites record on its
-                  // next CalDAV request instead of waiting for the polling
-                  // interval (up to 15-60 min without push).
-                  //
-                  // ctx.client may be undefined in test environments.
-                  //
-                  if (ctx.client && aliasDoc.id) {
-                    sendApnCalendar(ctx.client, aliasDoc.id)
-                      .then()
-                      .catch((apnErr) =>
-                        ctx.logger.warn(
-                          apnErr,
-                          'RFC 6638 local delivery APN push failed',
-                          { attendeeEmail: email }
-                        )
-                      );
-                  }
-
-                  // Set SCHEDULE-STATUS to 1.2 (Delivered) for local delivery
-                  attendee.setParameter('schedule-status', '1.2');
-
-                  ctx.logger.debug('RFC 6638 local delivery successful', {
-                    eventId: calendarEvent.eventId,
-                    attendeeEmail: email,
-                    method
-                  });
-                }
-              }
-            }
-          } catch (localDeliveryErr) {
-            ctx.logger.error(
-              localDeliveryErr,
-              'RFC 6638 local delivery failed, falling back to email',
-              {
-                eventId: calendarEvent.eventId,
-                attendeeEmail: email
-              }
-            );
-            isLocalDelivery = false;
-          }
+          // (the whole event as in an email, or the occurrences the
+          // attendee is on when not invited to the series)
+          const isListed = (component) =>
+            component
+              .getAllProperties('attendee')
+              .some((a) => getAttendeeEmail(a) === email);
+          const isLocalDelivery = await deliverLocally({
+            ctx,
+            calendar,
+            calendarEvent,
+            method,
+            instance,
+            email,
+            timezones: comp.getAllSubcomponents('vtimezone'),
+            vevents: vevents.filter(
+              (component) => isListed(vevent) || isListed(component)
+            ),
+            sequence: v.getFirstPropertyValue('sequence') || 0
+          });
+          // Set SCHEDULE-STATUS to 1.2 (Delivered) for local delivery
+          if (isLocalDelivery) attendee.setParameter('schedule-status', '1.2');
 
           const commonName = attendee.getParameter('cn');
           if (!isLocalDelivery) {

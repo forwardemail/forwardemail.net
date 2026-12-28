@@ -15,6 +15,7 @@ const config = require('#config');
 const Aliases = require('#models/aliases');
 const CalendarEvents = require('#models/calendar-events');
 const Calendars = require('#models/calendars');
+const getEventEnd = require('#helpers/get-event-end');
 const i18n = require('#helpers/i18n');
 const { createRecurrenceBudget } = require('#helpers/recurrence-budget');
 const setPaginationHeaders = require('#helpers/set-pagination-headers');
@@ -120,10 +121,27 @@ function incrementSynctoken(synctoken) {
 
   const base = parts.slice(0, -1).join('/');
   if (!base || !base.startsWith('http')) {
-    return `${DEFAULT_SYNC_BASE}/${num + 1}`;
+    return `${DEFAULT_SYNC_BASE}/${Math.max(num + 1, Date.now())}`;
   }
 
-  return `${base}/${num + 1}`;
+  // (at least the time, as two writes at once start from the same token and
+  // a client that has the first one would not see the second)
+  return `${base}/${Math.max(num + 1, Date.now())}`;
+}
+
+async function bumpSynctoken(ctx, calendarId) {
+  const calendar = await Calendars.findOne(ctx.instance, ctx.state.session, {
+    _id: calendarId
+  });
+  if (!calendar) return;
+  await Calendars.findByIdAndUpdate(
+    ctx.instance,
+    ctx.state.session,
+    calendar._id,
+    {
+      $set: { synctoken: incrementSynctoken(calendar.synctoken) }
+    }
+  );
 }
 
 function json(calendarEvent, calendar) {
@@ -312,13 +330,7 @@ async function list(ctx) {
 
           dtstart = dtstart.toJSDate();
 
-          let dtend = vevent.getFirstPropertyValue('dtend');
-          dtend = dtend && dtend instanceof ICAL.Time ? dtend.toJSDate() : null;
-
-          // If no dtend, use dtstart as both start and end (point-in-time event)
-          if (!dtend) {
-            dtend = dtstart;
-          }
+          const dtend = getEventEnd(vevent)?.toJSDate() || dtstart;
 
           // IMPORTANT: include DTSTART in the rule-set text. Without it,
           // rrulestr defaults the anchor to `new Date()` (parse-time),
@@ -390,7 +402,8 @@ async function list(ctx) {
 
           // (bounded in time, see helpers/recurrence-budget.js)
           const inRange = recurrenceBudget.matches(lines.join('\n'), {
-            start,
+            // (an occurrence that began before the range can still run into it)
+            start: start && new Date(start - Math.max(0, dtend - dtstart - 1)),
             end
           });
           if (inRange === null) {
@@ -574,8 +587,14 @@ async function list(ctx) {
     }
   }
 
-  // Deduplicate by eventId, keeping the most recently updated copy
-  const dedupedEvents = deduplicateCalendarEvents(calendarEvents);
+  //
+  // Deduplicate by eventId, keeping the most recently updated copy.
+  // (webmail and the apps tell the events of a list of every calendar apart by
+  // their id alone; the list of one calendar has its own copy of the event)
+  //
+  const dedupedEvents = deduplicateCalendarEvents(calendarEvents, {
+    acrossCalendars: !calendar
+  });
 
   ctx.body = dedupedEvents.map((calendarEvent) => {
     const cal = calendarMap.get(calendarEvent.calendar.toString());
@@ -765,41 +784,80 @@ async function create(ctx) {
     );
 }
 
+//
+// Find the event of a request by its id.
+//
+// An id is unique within a calendar only (one file imported into two calendars
+// gives both an event of that id), so `calendar` says which is meant.  Without
+// it the most recently updated one is used, and one that is not deleted before
+// one that is.  Other rows of that event in the same calendar are duplicates.
+//
+async function findEvent(ctx, { calendar, includeDeleted = false } = {}) {
+  const query = { eventId: ctx.params.id };
+  if (calendar) query.calendar = calendar._id;
+
+  let matches = await CalendarEvents.find(
+    ctx.instance,
+    ctx.state.session,
+    query
+  );
+  const active = matches.filter((event) => !event.deleted_at);
+  if (active.length > 0 || !includeDeleted) matches = active;
+
+  matches.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+  const [calendarEvent] = matches;
+
+  return {
+    calendarEvent,
+    duplicates: matches
+      .slice(1)
+      .filter(
+        (event) =>
+          event.calendar.toString() === calendarEvent.calendar.toString()
+      )
+  };
+}
+
+async function softDelete(ctx, events) {
+  for (const event of events) {
+    event.deleted_at = new Date();
+    event.instance = ctx.instance;
+    event.session = ctx.state.session;
+    event.isNew = false;
+    await event.save();
+  }
+}
+
+// The calendar named by an optional `calendar_id`
+async function findCalendar(ctx, calendarId) {
+  if (calendarId === undefined) return;
+
+  if (!isSANB(calendarId))
+    throw Boom.badRequest(ctx.translateError('CALENDAR_ID_REQUIRED'));
+
+  const calendar = await Calendars.findOne(ctx.instance, ctx.state.session, {
+    calendarId
+  });
+
+  if (!calendar)
+    throw Boom.badRequest(ctx.translateError('CALENDAR_DOES_NOT_EXIST'));
+
+  return calendar;
+}
+
 async function retrieve(ctx) {
   // Validate calendar event ID
   if (!isSANB(ctx.params.id))
     throw Boom.badRequest(ctx.translateError('CALENDAR_EVENT_INVALID_ID'));
 
   //
-  // Find ALL matching events (including duplicates) and return the latest.
+  // Return the latest of the matching events.
   // Soft-delete any extra duplicates encountered.
   //
-  const allMatches = await CalendarEvents.find(
-    ctx.instance,
-    ctx.state.session,
-    {
-      eventId: ctx.params.id,
-      deleted_at: { $exists: false }
-    }
-  );
-
-  let calendarEvent = null;
-  if (allMatches.length > 1) {
-    const deduped = deduplicateCalendarEvents(allMatches);
-    calendarEvent = deduped[0];
-    // Soft-delete extra duplicates
-    for (const dup of allMatches) {
-      if (dup._id.toString() !== calendarEvent._id.toString()) {
-        dup.deleted_at = new Date();
-        dup.instance = ctx.instance;
-        dup.session = ctx.state.session;
-        dup.isNew = false;
-        await dup.save();
-      }
-    }
-  } else if (allMatches.length === 1) {
-    calendarEvent = allMatches[0];
-  }
+  const { calendarEvent, duplicates } = await findEvent(ctx, {
+    calendar: await findCalendar(ctx, ctx.query.calendar_id || undefined)
+  });
+  await softDelete(ctx, duplicates);
 
   if (!calendarEvent)
     throw Boom.notFound(ctx.translateError('CALENDAR_EVENT_DOES_NOT_EXIST'));
@@ -821,35 +879,19 @@ async function update(ctx) {
   if (!isSANB(ctx.params.id))
     throw Boom.badRequest(ctx.translateError('CALENDAR_EVENT_INVALID_ID'));
 
-  //
-  // Find ALL matching events (including duplicates and soft-deleted).
-  // Keep the latest by updated_at, soft-delete extras, and resurrect if needed.
-  //
-  const allMatches = await CalendarEvents.find(
-    ctx.instance,
-    ctx.state.session,
-    {
-      eventId: ctx.params.id
-    }
-  );
+  // (the calendar the event is to be in: it is moved there from another)
+  const target = await findCalendar(ctx, body.calendar_id);
 
-  let calendarEvent = null;
-  if (allMatches.length > 1) {
-    const deduped = deduplicateCalendarEvents(allMatches);
-    calendarEvent = deduped[0];
-    // Soft-delete extra duplicates
-    for (const dup of allMatches) {
-      if (dup._id.toString() !== calendarEvent._id.toString()) {
-        dup.deleted_at = new Date();
-        dup.instance = ctx.instance;
-        dup.session = ctx.state.session;
-        dup.isNew = false;
-        await dup.save();
-      }
-    }
-  } else if (allMatches.length === 1) {
-    calendarEvent = allMatches[0];
-  }
+  //
+  // Keep the latest by updated_at, soft-delete extras, and resurrect if needed.
+  // (with an event of this id in the target already, that is the one meant)
+  //
+  let found = target ? await findEvent(ctx, { calendar: target }) : {};
+  if (!found.calendarEvent)
+    found = await findEvent(ctx, { includeDeleted: true });
+
+  const { calendarEvent, duplicates } = found;
+  await softDelete(ctx, duplicates);
 
   if (!calendarEvent) {
     throw Boom.notFound(ctx.translateError('CALENDAR_EVENT_DOES_NOT_EXIST'));
@@ -877,19 +919,24 @@ async function update(ctx) {
     throw Boom.forbidden(i18n.translate('IMAP_MAILBOX_OVER_QUOTA', ctx.locale));
 
   // Update calendar if specified
-  if (body.calendar_id !== undefined) {
-    if (!isSANB(body.calendar_id))
-      throw Boom.badRequest(ctx.translateError('CALENDAR_ID_REQUIRED'));
-
-    const calendar = await Calendars.findOne(ctx.instance, ctx.state.session, {
-      calendarId: body.calendar_id
+  const previous =
+    target && target._id.toString() !== calendarEvent.calendar.toString()
+      ? { calendar: calendarEvent.calendar, href: calendarEvent.href }
+      : null;
+  if (previous) {
+    // (what was deleted from the target under this id gives way to the event)
+    await CalendarEvents.deleteMany(ctx.instance, ctx.state.session, {
+      eventId: calendarEvent.eventId,
+      calendar: target._id
     });
 
-    if (!calendar) {
-      throw Boom.badRequest(ctx.translateError('CALENDAR_DOES_NOT_EXIST'));
-    }
-
-    calendarEvent.calendar = calendar._id;
+    calendarEvent.calendar = target._id;
+    // (the same file name, in the other calendar)
+    if (previous.href)
+      calendarEvent.href = `/dav/${ctx.state.session.user.username.replaceAll(
+        '@',
+        '%40'
+      )}/${target.calendarId}/${previous.href.split('/').pop()}`;
   }
 
   // Save old ICS for detecting removed attendees
@@ -909,6 +956,23 @@ async function update(ctx) {
   calendarEvent.isNew = false;
 
   await calendarEvent.save();
+
+  //
+  // A CalDAV client removes a moved event from the calendar it was in once a
+  // sync of that calendar reports it as deleted.
+  //
+  if (previous) {
+    await CalendarEvents.create({
+      instance: ctx.instance,
+      session: ctx.state.session,
+      eventId: calendarEvent.eventId,
+      calendar: previous.calendar,
+      href: previous.href,
+      ical: oldIcal,
+      deleted_at: new Date()
+    });
+    await bumpSynctoken(ctx, previous.calendar);
+  }
 
   const calendar = await Calendars.findOne(ctx.instance, ctx.state.session, {
     _id: calendarEvent.calendar
@@ -937,10 +1001,10 @@ async function update(ctx) {
     ctx.logger.fatal(err, { calendarEvent, session: ctx.state.session });
   }
 
-  // Suppress notifications when ICS data has not actually changed (no-op update)
+  // Suppress notifications when nothing has actually changed (no-op update)
   const icsChanged = String(oldIcal || '') !== String(calendarEvent.ical || '');
 
-  if (icsChanged) {
+  if (icsChanged || previous) {
     // Send apple push notification for calendar sync
     sendApnCalendar(ctx.client, ctx.state.session.user.alias_id)
       .then()
@@ -1007,12 +1071,17 @@ async function update(ctx) {
           (scheduleAgent &&
             ['CLIENT', 'NONE'].includes(scheduleAgent.toUpperCase()));
         if (changed && !suppressReply) {
-          sendCalendarEmail(ctx, calendar, calendarEvent, 'REPLY').catch(
-            (err) =>
-              ctx.logger.fatal(err, {
-                calendarEvent,
-                session: ctx.state.session
-              })
+          sendCalendarEmail(
+            ctx,
+            calendar,
+            calendarEvent,
+            'REPLY',
+            oldIcal
+          ).catch((err) =>
+            ctx.logger.fatal(err, {
+              calendarEvent,
+              session: ctx.state.session
+            })
           );
         }
       } else if (isOrganizer) {
@@ -1076,32 +1145,35 @@ async function remove(ctx) {
     throw Boom.badRequest(ctx.translateError('CALENDAR_EVENT_INVALID_ID'));
 
   //
-  // Find ALL matching events (including duplicates) and soft-delete them all.
-  // Use the first one for notification purposes.
+  // Soft-delete the event and any duplicates of it.
   //
-  const allMatches = await CalendarEvents.find(
-    ctx.instance,
-    ctx.state.session,
-    {
-      eventId: ctx.params.id,
-      deleted_at: { $exists: false }
-    }
-  );
+  // `calendar_id` in the query is the calendar to delete it from.  The one in
+  // the body only says which event of that id is preferred: webmail and the
+  // apps send the calendar picked in the form of the event, or the one it was
+  // in before it was moved, and take a 404 for an event that is gone.
+  //
+  let found = {};
+  if (ctx.query.calendar_id) {
+    found = await findEvent(ctx, {
+      calendar: await findCalendar(ctx, ctx.query.calendar_id)
+    });
+  } else {
+    const preferred = isSANB(ctx.request.body?.calendar_id)
+      ? await Calendars.findOne(ctx.instance, ctx.state.session, {
+          calendarId: ctx.request.body.calendar_id
+        })
+      : null;
+    if (preferred) found = await findEvent(ctx, { calendar: preferred });
+    if (!found.calendarEvent) found = await findEvent(ctx);
+  }
 
-  const calendarEvent = allMatches[0];
+  const { calendarEvent, duplicates } = found;
 
   if (!calendarEvent) {
     throw Boom.notFound(ctx.translateError('CALENDAR_EVENT_DOES_NOT_EXIST'));
   }
 
-  // Soft delete ALL matching events (including duplicates)
-  for (const ev of allMatches) {
-    ev.deleted_at = new Date();
-    ev.instance = ctx.instance;
-    ev.session = ctx.state.session;
-    ev.isNew = false;
-    await ev.save();
-  }
+  await softDelete(ctx, [calendarEvent, ...duplicates]);
 
   const calendar = await Calendars.findOne(ctx.instance, ctx.state.session, {
     _id: calendarEvent.calendar

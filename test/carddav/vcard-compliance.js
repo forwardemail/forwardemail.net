@@ -215,6 +215,38 @@ test('API-created contact vCard is valid VERSION:3.0', async (t) => {
   t.true(content.includes('TEL;TYPE=CELL:+1234567890'));
 });
 
+test('API update of a contact with a long line without a colon is quick', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+  const line = 'a'.repeat(50_000);
+
+  const res = await api
+    .post('/v1/contacts')
+    .set('Authorization', auth)
+    .send({
+      content: [
+        'BEGIN:VCARD',
+        'VERSION:3.0',
+        'item1.FN;CHARSET=UTF-8:Before',
+        line,
+        'END:VCARD'
+      ].join('\r\n')
+    });
+  t.is(res.status, 200);
+
+  const started = Date.now();
+  const updated = await api
+    .put(`/v1/contacts/${res.body.id}`)
+    .set('Authorization', auth)
+    .send({ full_name: 'After' });
+  t.is(updated.status, 200);
+  t.true(Date.now() - started < 4000);
+  t.true(updated.body.content.includes('FN:After'));
+  t.false(updated.body.content.includes('Before'));
+  t.true(updated.body.content.includes(line));
+});
+
 test('API contact list preserves every CardDAV EMAIL value for webmail autocomplete', async (t) => {
   const { api } = t.context;
   const { alias, domain, pass } = await createTestAlias(t);
@@ -320,6 +352,175 @@ test('API-updated contact vCard includes N property', async (t) => {
   t.true(content.includes('FN:Updated Name'));
   t.true(content.includes('PRODID:-//Forward Email//EN'));
   t.regex(content, /REV:\d{8}T\d{6}Z/);
+});
+
+test('API update of one field keeps the rest of the vCard', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+  const other = [
+    'ORG:Example\\, Inc',
+    'item1.ADR;TYPE=HOME:;;1 Main St;Town;;12345;',
+    'item1.X-ABLabel:Home',
+    'BDAY:1990-01-02',
+    'NOTE:A note that is long enough to be folded by a client at 75 octets\\, and',
+    '  its second line',
+    'PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoL',
+    ' DhgQDg0NDh0VFhEYIxo='
+  ];
+  const content = [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    'UID:partial-update',
+    'N:Smith;Jane;;Dr.;',
+    'FN:Dr. Jane Smith',
+    'item2.EMAIL;type=HOME;type=pref:jane@example.com',
+    'EMAIL;TYPE=WORK:work@example.com',
+    'TEL;TYPE=HOME:+1555',
+    ...other,
+    'END:VCARD'
+  ].join('\r\n');
+
+  const { body: contact } = await api
+    .post('/v1/contacts')
+    .set('Authorization', auth)
+    .send({ content });
+  const update = async (data) => {
+    const res = await api
+      .put(`/v1/contacts/${contact.id}`)
+      .set('Authorization', auth)
+      .send(data);
+    t.is(res.status, 200);
+    t.true(res.body.content.includes(other.join('\r\n')));
+    t.true(res.body.content.endsWith('\r\nEND:VCARD'));
+    return res.body;
+  };
+
+  // (an email kept in the list keeps its line, and an unchanged name its N)
+  let res = await update({
+    full_name: contact.full_name,
+    emails: [contact.emails[0], { value: 'new@example.com' }]
+  });
+  t.true(res.content.includes('N:Smith;Jane;;Dr.;\r\n'));
+  t.deepEqual(res.content.match(/^.*EMAIL.*$/gm), [
+    'item2.EMAIL;type=HOME;type=pref:jane@example.com',
+    'EMAIL;TYPE=INTERNET:new@example.com'
+  ]);
+  t.not(res.etag, contact.etag);
+
+  res = await update({ full_name: 'Jane Doe' });
+  t.is(res.full_name, 'Jane Doe');
+  t.deepEqual(res.content.match(/^F?N:.*$/gm), [
+    'FN:Jane Doe',
+    'N:Doe;Jane;;;'
+  ]);
+  t.is(res.emails.length, 2);
+  t.true(res.content.includes('TEL;TYPE=HOME:+1555'));
+
+  // `phone_numbers` alone, and its alias `phones`
+  res = await update({ phone_numbers: [{ value: '+1666' }] });
+  t.deepEqual(res.content.match(/^TEL.*$/gm), ['TEL;TYPE=CELL:+1666']);
+  res = await update({ phones: [{ value: '+1777', type: 'WORK' }] });
+  t.is(res.phone_numbers[0].value, '+1777');
+  t.deepEqual(res.content.match(/^TEL.*$/gm), ['TEL;TYPE=WORK:+1777']);
+  res = await update({ phone_numbers: [] });
+  t.notRegex(res.content, /^TEL/m);
+});
+
+test('API writes phones and addresses, and reads the fields of an updated vCard', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+
+  let res = await api
+    .post('/v1/contacts')
+    .set('Authorization', auth)
+    .send({
+      full_name: 'Jane Smith',
+      phones: [{ value: '+1555' }],
+      addresses: [
+        {
+          street: '1 Main St; Apt 2',
+          city: 'Town',
+          postalCode: '12345',
+          country: 'US',
+          type: 'WORK'
+        }
+      ]
+    });
+  t.is(res.status, 200);
+  t.is(res.body.phone_numbers[0].value, '+1555');
+  t.true(res.body.content.includes('TEL;TYPE=CELL:+1555'));
+  t.true(
+    res.body.content.includes(
+      'ADR;TYPE=WORK:;;1 Main St\\; Apt 2;Town;;12345;US\n'
+    )
+  );
+
+  const { id } = res.body;
+  const put = (data) =>
+    api.put(`/v1/contacts/${id}`).set('Authorization', auth).send(data);
+
+  res = await put({ addresses: [{ city: 'Village' }] });
+  t.is(res.status, 200);
+  t.deepEqual(res.body.content.match(/^ADR.*$/gm), [
+    'ADR;TYPE=HOME:;;;Village;;;'
+  ]);
+
+  res = await put({ phone_numbers: [{ value: '' }] });
+  t.is(res.status, 400);
+
+  res = await put({
+    content:
+      'BEGIN:VCARD\nVERSION:3.0\nFN:Jane Doe\nEMAIL:doe@example.com\nEND:VCARD'
+  });
+  t.is(res.status, 200);
+  t.is(res.body.full_name, 'Jane Doe');
+  t.is(res.body.emails[0].value, 'doe@example.com');
+  t.deepEqual(res.body.phone_numbers, []);
+});
+
+test('API indexes every phone and email of a vCard sent with only some of them', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+  const data = {
+    content:
+      'BEGIN:VCARD\nVERSION:3.0\nFN:Jane Doe\nEMAIL:a@example.com\nEMAIL:b@example.com\nTEL:+1555\nTEL:+1666\nEND:VCARD',
+    emails: [{ value: 'b@example.com', type: 'WORK' }],
+    phone_numbers: [{ value: '+1555', type: 'HOME' }]
+  };
+  const phones = [
+    { value: '+1555', type: 'HOME' },
+    { value: '+1666', type: 'CELL' }
+  ];
+  const getItems = (list) => list.map(({ value, type }) => ({ value, type }));
+
+  let res = await api
+    .post('/v1/contacts')
+    .set('Authorization', auth)
+    .send(data);
+  t.is(res.status, 200);
+  t.deepEqual(getItems(res.body.phone_numbers), phones);
+
+  res = await api
+    .put(`/v1/contacts/${res.body.id}`)
+    .set('Authorization', auth)
+    .send(data);
+  t.is(res.status, 200);
+  t.deepEqual(getItems(res.body.phone_numbers), phones);
+  t.deepEqual(getItems(res.body.emails), [
+    { value: 'a@example.com', type: 'INTERNET' },
+    { value: 'b@example.com', type: 'WORK' }
+  ]);
+
+  // (and one that is only in the body)
+  res = await api
+    .put(`/v1/contacts/${res.body.id}`)
+    .set('Authorization', auth)
+    .send({ ...data, emails: [{ value: 'new@example.com', type: 'HOME' }] });
+  t.is(res.status, 200);
+  t.true(res.body.emails.some(({ value }) => value === 'new@example.com'));
 });
 
 test('API-created contact with empty name still has N property', async (t) => {

@@ -26,6 +26,14 @@ mixin smtpReputationDetails(smtpReputation)
       = smtpReputation.threshold.toLocaleString(locale)
       = " "
       span.translate= t("per day")
+    dt.col-sm-7= t("Sent today")
+    dd.col-sm-5.notranslate= smtpReputation.sentToday.toLocaleString(locale)
+    if smtpReputation.sentByAccount > smtpReputation.sentToday
+      dt.col-sm-7= t("Sent today by all domains and members of your account")
+      dd.col-sm-5.notranslate= smtpReputation.sentByAccount.toLocaleString(locale)
+    if smtpReputation.sentToOwnDomains > 0
+      dt.col-sm-7= t("Sent today to your own domains (not counted)")
+      dd.col-sm-5.notranslate= smtpReputation.sentToOwnDomains.toLocaleString(locale)
     if smtpReputation.teamThreshold > 0
       dt.col-sm-7= t("Team domain threshold (highest admin)")
       dd.col-sm-5.notranslate
@@ -48,6 +56,8 @@ mixin smtpReputationDetails(smtpReputation)
     dd.col-sm-5.notranslate= smtpReputation.peak.toLocaleString(locale)
     dt.col-sm-7= t("Most recipient domains on a day")
     dd.col-sm-5.notranslate= smtpReputation.peakDomains.toLocaleString(locale)
+  p.small.text-muted.mt-2.mb-0
+    = t("The busiest day counts each recipient once, and includes a day two days after it, once delivery results are known.")
   if smtpReputation.next
     hr
     p.mb-2

@@ -155,3 +155,28 @@ test('WEB.DE can be compared with Forward Email', async (t) => {
   t.true(hrefs.has(webde.internetnl_mail_href));
   t.true(window.document.body.textContent.includes('WEB.DE'));
 });
+
+test('the title of a list counts the services it lists', async (t) => {
+  for (const path of [
+    'best-private-email-service',
+    'best-open-source-email-service',
+    'best-transactional-email-service',
+    'best-email-api-developer-service',
+    'best-email-spam-filtering-service'
+  ]) {
+    const window = await getPage(t, `/en/blog/${path}`);
+    const [count] = window.document
+      .querySelector('h1')
+      .textContent.match(/\d+/);
+    t.is(Number(count), tableNames(window).length, `${path}`);
+  }
+});
+
+test('the links of the reports are complete addresses', (t) => {
+  for (const a of config.alternatives) {
+    for (const key of Object.keys(a)) {
+      if (!key.endsWith('_href') || !a[key]) continue;
+      t.regex(a[key], /^https:\/\/[^\s<>"]+$/, `${a.name} ${key}`);
+    }
+  }
+});

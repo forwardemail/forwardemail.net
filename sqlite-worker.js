@@ -339,6 +339,7 @@ function onMessage(channel, message) {
       threshold: MIN_FREE_MEM,
       alias_id: payload?.session?.user?.alias_id
     });
+    releaseBackupClaims(payload);
     return;
   }
 

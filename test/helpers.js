@@ -4,6 +4,7 @@
  */
 
 // const crypto = require('node:crypto');
+const { Buffer } = require('node:buffer');
 
 const test = require('ava');
 const Redis = require('ioredis-mock');
@@ -36,6 +37,21 @@ test('creates instance', async (t) => {
   const client = new Redis();
   client.setMaxListeners(0);
   const tangerine = createTangerine(client);
+  // (answers with the question asked and one A record, as DNS servers do)
+  tangerine.request = async (url) => {
+    const question = new URL(url).searchParams.get('dns');
+    const answer = Buffer.from('c00c000100010000012c0004c0000201', 'hex');
+    const packet = Buffer.concat([
+      Buffer.from(question, 'base64url').subarray(0, 12),
+      Buffer.from('0c666f7277617264656d61696c036e65740000010001', 'hex'),
+      answer
+    ]);
+    packet.writeUInt16BE(0x81_80, 2); // response, recursion available
+    packet.writeUInt16BE(1, 6); // one answer
+    packet.writeUInt32BE(0, 8); // no other records
+    return { statusCode: 200, headers: {}, body: packet };
+  };
+
   await tangerine.resolve('forwardemail.net');
   const result = await client.get('tangerine:a:forwardemail.net');
   t.true(result !== null);

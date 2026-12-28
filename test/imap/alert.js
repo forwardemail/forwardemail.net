@@ -10,6 +10,7 @@
  */
 
 const net = require('node:net');
+const { Buffer } = require('node:buffer');
 const { setTimeout } = require('node:timers/promises');
 
 const Axe = require('axe');
@@ -650,4 +651,16 @@ test('an ALERT waits for a COMPRESS that was answered to take effect', async (t)
   sendAlert(refused, 'Your mailbox is full');
   await pWaitFor(() => sent.length > 1, { timeout: ms('1s') });
   t.is(sent[1].line, '* OK [ALERT] Your mailbox is full');
+});
+
+test('an ALERT with text outside of Latin-1 is sent as UTF-8', (t) => {
+  const sent = [];
+  // (imap-core writes a line as 'binary')
+  sendAlert(
+    { send: (line) => sent.push(Buffer.from(line, 'binary')) },
+    'x 上海.cn'
+  );
+  t.is(sent.length, 1);
+  t.is(sent[0].toString(), '* OK [ALERT] x 上海.cn');
+  t.false(sent[0].includes('\n'));
 });

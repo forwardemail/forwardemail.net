@@ -24,6 +24,7 @@ const path = require('node:path');
 const { Buffer } = require('node:buffer');
 const { randomUUID } = require('node:crypto');
 const { spawn } = require('node:child_process');
+const { PassThrough } = require('node:stream');
 
 const AdmZip = require('adm-zip');
 const Axe = require('axe');
@@ -732,4 +733,67 @@ test('the conversion script turns a mailbox file into the EML archive', async (t
   t.true(messages.every((entry) => entry.header.size > BODY_SIZE));
   t.true(messages.every((entry) => entry.header.method === 99));
   assertPortableResources(t, names);
+});
+
+test('mbox: a message that is not UTF-8 keeps its bytes', async (t) => {
+  t.timeout(ms('5m'));
+  await t.context.imapFlow.mailboxCreate('Latin');
+  await t.context.imapFlow.append(
+    'Latin',
+    Buffer.from(
+      [
+        'From: sender@example.com',
+        'Subject: latin',
+        'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=iso-8859-1',
+        'Content-Transfer-Encoding: 8bit',
+        '',
+        'caf\u00E9 cr\u00E8me'
+      ].join('\r\n'),
+      'latin1'
+    ),
+    [],
+    new Date()
+  );
+
+  // (the archive is encrypted: what is put in it)
+  const chunks = [];
+  const { write } = PassThrough.prototype;
+  PassThrough.prototype.write = function (chunk, ...args) {
+    if (chunk?.includes?.('Subject: latin')) chunks.push(Buffer.from(chunk));
+    return write.call(this, chunk, ...args);
+  };
+
+  try {
+    await backup(backupPayload(t, 'mbox'));
+  } finally {
+    PassThrough.prototype.write = write;
+  }
+
+  const entry = chunks.find((chunk) => chunk.toString().startsWith('From '));
+  t.truthy(entry);
+  t.true(entry.includes(Buffer.from('caf\u00E9 cr\u00E8me', 'latin1')));
+});
+
+test('a backup that fails closes the mailbox', async (t) => {
+  t.timeout(ms('5m'));
+  const handles = [];
+  const { exec } = Database.prototype;
+  Database.prototype.exec = function (sql) {
+    if (sql.startsWith('VACUUM INTO')) {
+      handles.push(this);
+      throw new Error('database or disk is full');
+    }
+
+    return exec.call(this, sql);
+  };
+
+  try {
+    await t.throwsAsync(backup(backupPayload(t, 'sqlite')));
+  } finally {
+    Database.prototype.exec = exec;
+  }
+
+  t.is(handles.length, 1);
+  t.false(handles[0].open);
 });

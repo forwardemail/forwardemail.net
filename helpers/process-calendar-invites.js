@@ -47,6 +47,10 @@ const CalendarInvites = require('#models/calendar-invites');
 const CalendarEvents = require('#models/calendar-events');
 const Calendars = require('#models/calendars');
 const config = require('#config');
+const {
+  createRecurrenceBudget,
+  MAX_EVENT_MS
+} = require('#helpers/recurrence-budget');
 const { sendApnCalendar } = require('#helpers/send-apn');
 const sendNotification = require('#helpers/send-notification');
 
@@ -302,11 +306,18 @@ async function processReply(instance, ctx, invite, calendars) {
   }
 
   // Update the attendee's PARTSTAT in the iCal data
-  const updatedIcal = updateAttendeePartstat(
-    calendarEvent.ical,
-    invite.attendeeEmail,
-    invite.response
-  );
+  // (of the occurrences it names only, when the reply is not for the series)
+  const updatedIcal = invite.recurrenceId
+    ? updateAttendeePartstatForInstances(
+        calendarEvent.ical,
+        invite.attendeeEmail,
+        invite.rawIcs
+      )
+    : updateAttendeePartstat(
+        calendarEvent.ical,
+        invite.attendeeEmail,
+        invite.response
+      );
 
   if (!updatedIcal) {
     await markProcessed(invite._id, 'Attendee not found in event');
@@ -517,7 +528,12 @@ async function processRequest(instance, ctx, invite, calendars) {
     }
 
     // Event exists - check SEQUENCE to avoid stale updates
-    const existingSequence = getSequenceFromIcal(calendarEvent.ical);
+    // (an occurrence has its own, when it was changed before)
+    const recurrenceIds = getRecurrenceIdsFromIcs(invite.rawIcs);
+    const existingSequence = getSequenceFromIcal(
+      calendarEvent.ical,
+      recurrenceIds[0]
+    );
     const incomingSequence = invite.sequence || 0;
 
     if (incomingSequence < existingSequence) {
@@ -533,9 +549,21 @@ async function processRequest(instance, ctx, invite, calendars) {
       return;
     }
 
-    // Update existing event with new ICS data
+    //
+    // Update existing event with new ICS data: an update that only has
+    // occurrences of a series is merged into it, as it would otherwise
+    // replace the whole series (one the user deleted is not brought back).
     // Strip METHOD from the stored ICS (it's only for transport)
-    const storedIcs = stripMethodFromIcs(invite.rawIcs);
+    //
+    const isDeleted =
+      calendarEvent.deleted_at !== null &&
+      calendarEvent.deleted_at !== undefined;
+    const storedIcs =
+      recurrenceIds.length > 0 && !isDeleted
+        ? mergeAddComponents(calendarEvent.ical, invite.rawIcs)
+        : stripMethodFromIcs(invite.rawIcs);
+    if (!storedIcs)
+      throw new TypeError('Occurrences could not be merged into the event');
 
     //
     // Resurrect soft-deleted events: if the event was previously deleted
@@ -543,10 +571,7 @@ async function processRequest(instance, ctx, invite, calendars) {
     // so it becomes active again.
     //
     const updateFields = { ical: storedIcs };
-    if (
-      calendarEvent.deleted_at !== null &&
-      calendarEvent.deleted_at !== undefined
-    ) {
+    if (isDeleted) {
       updateFields.deleted_at = null;
       ctx.logger.debug('processRequest: resurrecting soft-deleted event', {
         eventUid: invite.eventUid
@@ -775,39 +800,23 @@ async function processCancel(instance, ctx, invite, calendars) {
     return;
   }
 
-  // Check if CANCEL has RECURRENCE-ID (cancelling single instance)
-  let recurrenceId = null;
-  if (invite.rawIcs) {
-    recurrenceId = getRecurrenceIdFromIcs(invite.rawIcs);
-  }
+  // Check if CANCEL only has RECURRENCE-IDs (cancelling single instances)
+  const recurrenceIds = invite.rawIcs
+    ? getRecurrenceIdsFromIcs(invite.rawIcs)
+    : [];
 
-  if (recurrenceId) {
-    // Cancel a single recurrence instance
-    const updatedIcal = setCancelledStatusForInstance(
-      calendarEvent.ical,
-      recurrenceId
+  const updatedIcal =
+    recurrenceIds.length > 0
+      ? setCancelledStatusForInstances(calendarEvent.ical, recurrenceIds)
+      : setCancelledStatus(calendarEvent.ical);
+
+  if (updatedIcal) {
+    await CalendarEvents.findOneAndUpdate(
+      instance,
+      ctx.state.session,
+      { _id: calendarEvent._id },
+      { $set: { ical: updatedIcal } }
     );
-
-    if (updatedIcal) {
-      await CalendarEvents.findOneAndUpdate(
-        instance,
-        ctx.state.session,
-        { _id: calendarEvent._id },
-        { $set: { ical: updatedIcal } }
-      );
-    }
-  } else {
-    // Cancel the entire event
-    const updatedIcal = setCancelledStatus(calendarEvent.ical);
-
-    if (updatedIcal) {
-      await CalendarEvents.findOneAndUpdate(
-        instance,
-        ctx.state.session,
-        { _id: calendarEvent._id },
-        { $set: { ical: updatedIcal } }
-      );
-    }
   }
 
   // Bump calendar synctoken so CalDAV clients see the change
@@ -830,7 +839,7 @@ async function processCancel(instance, ctx, invite, calendars) {
           id: calendarEvent._id.toString(),
           eventId: calendarEvent.eventId,
           calendarId: cancelCal.calendarId,
-          ical: calendarEvent.ical || '',
+          ical: updatedIcal || calendarEvent.ical || '',
           object: 'calendar_event'
         }
       }
@@ -841,7 +850,7 @@ async function processCancel(instance, ctx, invite, calendars) {
   ctx.logger.info('CANCEL processed - event cancelled', {
     inviteId: invite._id,
     eventUid: invite.eventUid,
-    recurrenceId
+    recurrenceIds: recurrenceIds.map((rid) => rid.getFirstValue().toString())
   });
 }
 
@@ -930,7 +939,7 @@ async function processAdd(instance, ctx, invite, calendars) {
           id: calendarEvent._id.toString(),
           eventId: calendarEvent.eventId,
           calendarId: addCal.calendarId,
-          ical: calendarEvent.ical || '',
+          ical: updatedIcal || calendarEvent.ical || '',
           object: 'calendar_event'
         }
       }
@@ -1176,10 +1185,12 @@ function incrementSynctoken(synctoken) {
 
   const base = parts.slice(0, -1).join('/');
   if (!base || !base.startsWith('http')) {
-    return `${DEFAULT_SYNC_BASE}/${num + 1}`;
+    return `${DEFAULT_SYNC_BASE}/${Math.max(num + 1, Date.now())}`;
   }
 
-  return `${base}/${num + 1}`;
+  // (at least the time, as two writes at once start from the same token and
+  // a client that has the first one would not see the second)
+  return `${base}/${Math.max(num + 1, Date.now())}`;
 }
 
 /**
@@ -1275,6 +1286,184 @@ function eventHasUid(icalStr, uidVariants) {
 }
 
 /**
+ * Get the VEVENT and VTODO components of a calendar
+ *
+ * @param {ICAL.Component} comp - The VCALENDAR
+ * @returns {ICAL.Component[]} Its events and tasks
+ */
+function getEventComponents(comp) {
+  return [
+    ...comp.getAllSubcomponents('vevent'),
+    ...comp.getAllSubcomponents('vtodo')
+  ];
+}
+
+/**
+ * Get the component of the series (or of an event that does not repeat),
+ * as an occurrence with a RECURRENCE-ID can be listed before it
+ *
+ * @param {ICAL.Component} comp - The VCALENDAR
+ * @returns {ICAL.Component|undefined} The component with no RECURRENCE-ID
+ */
+function getMasterComponent(comp) {
+  return getEventComponents(comp).find((c) => !c.hasProperty('recurrence-id'));
+}
+
+/**
+ * Check if two times name the same occurrence. One can be in UTC and the
+ * other in a time zone; without the definition of the zone, the times are
+ * compared as they are written.
+ *
+ * @param {ICAL.Time} a - RECURRENCE-ID or start of an occurrence
+ * @param {ICAL.Time} b - RECURRENCE-ID or start of an occurrence
+ * @returns {boolean} True if they are the same
+ */
+function isSameOccurrence(a, b) {
+  if (
+    [a, b].every(
+      (time) => !time.isDate && time.zone !== ICAL.Timezone.localTimezone
+    )
+  )
+    return a.compare(b) === 0;
+  return a.toString() === b.toString();
+}
+
+/**
+ * Find the component that overrides an occurrence
+ *
+ * @param {ICAL.Component} comp - The VCALENDAR
+ * @param {ICAL.Time} recurrenceId - The RECURRENCE-ID of the occurrence
+ * @returns {ICAL.Component|undefined} The override if there is one
+ */
+function findOverride(comp, recurrenceId) {
+  return getEventComponents(comp).find((c) => {
+    const rid = c.getFirstPropertyValue('recurrence-id');
+    return rid && isSameOccurrence(rid, recurrenceId);
+  });
+}
+
+/**
+ * Add an override for an occurrence that is still the same as the series
+ *
+ * @param {ICAL.Component} comp - The VCALENDAR
+ * @param {ICAL.Time} recurrenceId - The RECURRENCE-ID of the occurrence
+ * @param {Object} recurrenceBudget - See helpers/recurrence-budget.js
+ * @returns {ICAL.Component|null} The override, or null if the series does
+ *   not have this occurrence
+ */
+function addOverride(comp, recurrenceId, recurrenceBudget) {
+  const master = getMasterComponent(comp);
+  if (!master || master.name !== 'vevent') return null;
+  const event = new ICAL.Event(master);
+  if (!event.isRecurring()) return null;
+
+  // the occurrence as the series has it, in the time zone of its DTSTART
+  // (as it is written, when the zone of either time is not known)
+  const { zone, isDate } = event.startDate;
+  const { localTimezone, utcTimezone } = ICAL.Timezone;
+  const isZoned = (time) => !time.isDate && time.zone !== localTimezone;
+  let start = recurrenceId.clone();
+  if (isZoned(start) && isZoned(event.startDate))
+    start = start.convertToZone(zone);
+  else start.zone = zone;
+  if (start.isDate !== isDate || !isSameOccurrence(start, recurrenceId))
+    return null;
+
+  const hasDate = (name) =>
+    master
+      .getAllProperties(name)
+      .flatMap((property) => property.getValues())
+      .some((value) => isSameOccurrence(value.start || value, start));
+  if (hasDate('exdate')) return null;
+
+  if (!isSameOccurrence(event.startDate, start) && !hasDate('rdate')) {
+    // (a series repeats by the local time, which is given here as if in UTC)
+    const toLocal = (time) => {
+      const local = isZoned(time) ? time.convertToZone(zone) : time.clone();
+      local.isDate = false;
+      local.zone = utcTimezone;
+      return local;
+    };
+
+    const lines = [`DTSTART:${toLocal(event.startDate).toICALString()}`];
+    for (const name of ['rrule', 'exrule']) {
+      for (const property of master.getAllProperties(name)) {
+        const rule = ICAL.Recur.fromString(property.getFirstValue().toString());
+        if (rule.until) rule.until = toLocal(property.getFirstValue().until);
+        lines.push(`${name.toUpperCase()}:${rule}`);
+      }
+    }
+
+    // (one that is too expensive to tell is not found)
+    const date = toLocal(start).toJSDate();
+    if (!recurrenceBudget.matches(lines.join('\n'), { start: date, end: date }))
+      return null;
+  }
+
+  const override = ICAL.Component.fromString(master.toString());
+  for (const name of ['rrule', 'rdate', 'exrule', 'exdate']) {
+    override.removeAllProperties(name);
+  }
+
+  const dtstart = override.getFirstProperty('dtstart');
+  dtstart.setValue(start);
+  const rid = new ICAL.Property('recurrence-id');
+  const tzid = dtstart.getParameter('tzid');
+  if (tzid) rid.setParameter('tzid', tzid);
+  rid.setValue(start.clone());
+  override.addProperty(rid);
+
+  const dtend = override.getFirstProperty('dtend');
+  if (dtend) {
+    const end = start.clone();
+    end.addDuration(event.duration);
+    dtend.setValue(end.convertToZone(event.endDate.zone));
+  }
+
+  comp.addSubcomponent(override);
+  return override;
+}
+
+/**
+ * Find an attendee of a component
+ *
+ * @param {ICAL.Component} component - The VEVENT or VTODO
+ * @param {string} attendeeEmail - The attendee's email
+ * @returns {ICAL.Property|undefined} The ATTENDEE property
+ */
+function findAttendee(component, attendeeEmail) {
+  return component.getAllProperties('attendee').find(
+    (attendee) =>
+      attendee
+        .getFirstValue()
+        ?.replace(/^mailto:/i, '')
+        .toLowerCase() === attendeeEmail.toLowerCase()
+  );
+}
+
+/**
+ * Set an attendee's PARTSTAT on a component
+ *
+ * @param {ICAL.Component} component - The VEVENT or VTODO
+ * @param {string} attendeeEmail - The attendee's email
+ * @param {string} partstat - The new PARTSTAT value
+ * @returns {boolean} False if the attendee is not on it
+ */
+function setAttendeePartstat(component, attendeeEmail, partstat) {
+  const attendee = findAttendee(component, attendeeEmail);
+  if (!attendee) return false;
+  attendee.setParameter('partstat', partstat);
+
+  // Update DTSTAMP to indicate modification (RFC 5546 Section 3.2.3)
+  const dtstamp = component.getFirstProperty('dtstamp');
+  if (dtstamp) {
+    dtstamp.setValue(ICAL.Time.now());
+  }
+
+  return true;
+}
+
+/**
  * Update an attendee's PARTSTAT in the iCal data
  *
  * @param {string} icalStr - The iCal string
@@ -1285,33 +1474,9 @@ function eventHasUid(icalStr, uidVariants) {
 function updateAttendeePartstat(icalStr, attendeeEmail, partstat) {
   try {
     const comp = new ICAL.Component(ICAL.parse(icalStr));
-    const vevent =
-      comp.getFirstSubcomponent('vevent') || comp.getFirstSubcomponent('vtodo');
-    if (!vevent) return null;
-
-    // Find the attendee property
-    const attendees = vevent.getAllProperties('attendee');
-    let found = false;
-
-    for (const attendee of attendees) {
-      const value = attendee.getFirstValue();
-      const email = value?.replace(/^mailto:/i, '').toLowerCase();
-
-      if (email === attendeeEmail.toLowerCase()) {
-        attendee.setParameter('partstat', partstat);
-        found = true;
-        break;
-      }
-    }
-
-    if (!found) return null;
-
-    // Update DTSTAMP to indicate modification (RFC 5546 Section 3.2.3)
-    const dtstamp = vevent.getFirstProperty('dtstamp');
-    if (dtstamp) {
-      dtstamp.setValue(ICAL.Time.now());
-    }
-
+    const component = getMasterComponent(comp) || getEventComponents(comp)[0];
+    if (!component || !setAttendeePartstat(component, attendeeEmail, partstat))
+      return null;
     return comp.toString();
   } catch {
     return null;
@@ -1319,7 +1484,49 @@ function updateAttendeePartstat(icalStr, attendeeEmail, partstat) {
 }
 
 /**
- * Set STATUS:CANCELLED on a VEVENT
+ * Update an attendee's PARTSTAT for the occurrences a REPLY names, and leave
+ * the one for the rest of the series as it is
+ *
+ * @param {string} icalStr - The iCal string
+ * @param {string} attendeeEmail - The attendee's email
+ * @param {string} replyIcal - The REPLY iCal string
+ * @returns {string|null} Updated iCal string, or null if the attendee or the
+ *   occurrences are not found
+ */
+function updateAttendeePartstatForInstances(icalStr, attendeeEmail, replyIcal) {
+  try {
+    const comp = new ICAL.Component(ICAL.parse(icalStr));
+    const replyComp = new ICAL.Component(ICAL.parse(replyIcal));
+    // (all occurrences of a reply have the time of one event)
+    const recurrenceBudget = createRecurrenceBudget({
+      maxRequestMs: MAX_EVENT_MS
+    });
+    let found = false;
+
+    for (const reply of getEventComponents(replyComp)) {
+      const partstat = findAttendee(reply, attendeeEmail)
+        ?.getParameter('partstat')
+        ?.toUpperCase();
+      if (
+        !['ACCEPTED', 'DECLINED', 'TENTATIVE', 'DELEGATED'].includes(partstat)
+      )
+        continue;
+      const rid = reply.getFirstPropertyValue('recurrence-id');
+      const component = rid
+        ? findOverride(comp, rid) || addOverride(comp, rid, recurrenceBudget)
+        : getMasterComponent(comp);
+      if (component && setAttendeePartstat(component, attendeeEmail, partstat))
+        found = true;
+    }
+
+    return found ? comp.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Set STATUS:CANCELLED on an event (its changed occurrences included)
  *
  * @param {string} icalStr - The iCal string
  * @returns {string|null} Updated iCal string
@@ -1327,15 +1534,13 @@ function updateAttendeePartstat(icalStr, attendeeEmail, partstat) {
 function setCancelledStatus(icalStr) {
   try {
     const comp = new ICAL.Component(ICAL.parse(icalStr));
-    const vevent =
-      comp.getFirstSubcomponent('vevent') || comp.getFirstSubcomponent('vtodo');
-    if (!vevent) return null;
+    const components = getEventComponents(comp);
+    if (components.length === 0) return null;
 
-    // Set STATUS to CANCELLED
-    vevent.updatePropertyWithValue('status', 'CANCELLED');
-
-    // Update DTSTAMP
-    vevent.updatePropertyWithValue('dtstamp', ICAL.Time.now());
+    for (const component of components) {
+      component.updatePropertyWithValue('status', 'CANCELLED');
+      component.updatePropertyWithValue('dtstamp', ICAL.Time.now());
+    }
 
     return comp.toString();
   } catch {
@@ -1344,59 +1549,36 @@ function setCancelledStatus(icalStr) {
 }
 
 /**
- * Set STATUS:CANCELLED for a specific recurrence instance
+ * Set STATUS:CANCELLED for specific recurrence instances
  *
  * @param {string} icalStr - The iCal string
- * @param {string} recurrenceId - The RECURRENCE-ID to cancel
+ * @param {ICAL.Property[]} recurrenceIds - The RECURRENCE-IDs to cancel
  * @returns {string|null} Updated iCal string
  */
-function setCancelledStatusForInstance(icalStr, recurrenceId) {
+function setCancelledStatusForInstances(icalStr, recurrenceIds) {
   try {
     const comp = new ICAL.Component(ICAL.parse(icalStr));
 
-    // Look for existing VEVENT with this RECURRENCE-ID
-    const vevents = comp.getAllSubcomponents('vevent');
-    let found = false;
-
-    for (const vevent of vevents) {
-      const rid = vevent.getFirstPropertyValue('recurrence-id');
-      if (rid && rid.toString() === recurrenceId) {
-        vevent.updatePropertyWithValue('status', 'CANCELLED');
-        vevent.updatePropertyWithValue('dtstamp', ICAL.Time.now());
-        found = true;
-        break;
+    for (const recurrenceId of recurrenceIds) {
+      const rid = recurrenceId.getFirstValue();
+      const override = findOverride(comp, rid);
+      if (override) {
+        override.updatePropertyWithValue('status', 'CANCELLED');
+        override.updatePropertyWithValue('dtstamp', ICAL.Time.now());
+        continue;
       }
-    }
 
-    if (!found) {
       // Add an EXDATE for this recurrence instance
       // This is the standard way to exclude a single instance
-      const mainVevent =
-        comp.getFirstSubcomponent('vevent') ||
-        comp.getFirstSubcomponent('vtodo');
-      if (mainVevent) {
-        const exdate = new ICAL.Property('exdate');
-        // Convert iCal format (20250108T100000Z) to ISO format for ical.js v2
-        let isoStr = recurrenceId;
-        if (/^\d{8}T\d{6}Z?$/.test(recurrenceId)) {
-          isoStr =
-            recurrenceId.slice(0, 4) +
-            '-' +
-            recurrenceId.slice(4, 6) +
-            '-' +
-            recurrenceId.slice(6, 8) +
-            'T' +
-            recurrenceId.slice(9, 11) +
-            ':' +
-            recurrenceId.slice(11, 13) +
-            ':' +
-            recurrenceId.slice(13, 15) +
-            (recurrenceId.endsWith('Z') ? 'Z' : '');
-        }
-
-        exdate.setValue(ICAL.Time.fromString(isoStr));
-        mainVevent.addProperty(exdate);
-      }
+      // (in the time zone of the RECURRENCE-ID, without it no occurrence
+      // of a series in that zone is excluded)
+      const master = getMasterComponent(comp);
+      if (!master) continue;
+      const exdate = new ICAL.Property('exdate');
+      const tzid = recurrenceId.getParameter('tzid');
+      if (tzid) exdate.setParameter('tzid', tzid);
+      exdate.setValue(rid.clone());
+      master.addProperty(exdate);
     }
 
     return comp.toString();
@@ -1417,24 +1599,28 @@ function mergeAddComponents(existingIcal, addIcal) {
     const existingComp = new ICAL.Component(ICAL.parse(existingIcal));
     const addComp = new ICAL.Component(ICAL.parse(addIcal));
 
+    // Add the time zones the new instances use (RFC 5545 Section 3.6.5)
+    const tzids = new Set(
+      existingComp
+        .getAllSubcomponents('vtimezone')
+        .map((vtz) => vtz.getFirstPropertyValue('tzid'))
+    );
+    for (const vtz of addComp.getAllSubcomponents('vtimezone')) {
+      if (!tzids.has(vtz.getFirstPropertyValue('tzid')))
+        existingComp.addSubcomponent(new ICAL.Component(vtz.toJSON()));
+    }
+
     // Get all VEVENT components from the ADD message
-    const addVevents = addComp.getAllSubcomponents('vevent');
+    const addVevents = getEventComponents(addComp);
 
     for (const addVevent of addVevents) {
       // Only add components with RECURRENCE-ID (these are override instances)
       const recurrenceId = addVevent.getFirstPropertyValue('recurrence-id');
       if (!recurrenceId) continue;
 
-      // Check if this override already exists
-      const existingVevents = existingComp.getAllSubcomponents('vevent');
-      for (const existing of existingVevents) {
-        const existingRid = existing.getFirstPropertyValue('recurrence-id');
-        if (existingRid && existingRid.toString() === recurrenceId.toString()) {
-          // Replace existing override
-          existingComp.removeSubcomponent(existing);
-          break;
-        }
-      }
+      // Replace the override if there is one already
+      const existing = findOverride(existingComp, recurrenceId);
+      if (existing) existingComp.removeSubcomponent(existing);
 
       // Add the new/replacement override
       // Clone by serializing and re-parsing to avoid shared references
@@ -1477,36 +1663,40 @@ function stripMethodFromIcs(icalStr) {
  * Get SEQUENCE number from iCal data
  *
  * @param {string} icalStr - The iCal string
+ * @param {ICAL.Property} [recurrenceId] - Get the one of this occurrence, if
+ *   it was changed before
  * @returns {number} Sequence number (0 if not found)
  */
-function getSequenceFromIcal(icalStr) {
+function getSequenceFromIcal(icalStr, recurrenceId) {
   try {
     const comp = new ICAL.Component(ICAL.parse(icalStr));
-    const vevent =
-      comp.getFirstSubcomponent('vevent') || comp.getFirstSubcomponent('vtodo');
-    if (!vevent) return 0;
-    return vevent.getFirstPropertyValue('sequence') || 0;
+    const component =
+      (recurrenceId && findOverride(comp, recurrenceId.getFirstValue())) ||
+      getMasterComponent(comp) ||
+      getEventComponents(comp)[0];
+    if (!component) return 0;
+    return component.getFirstPropertyValue('sequence') || 0;
   } catch {
     return 0;
   }
 }
 
 /**
- * Get RECURRENCE-ID from ICS data
+ * Get the RECURRENCE-IDs of ICS data that only has occurrences of a series
  *
  * @param {string} icalStr - The iCal string
- * @returns {string|null} Recurrence ID string or null
+ * @returns {ICAL.Property[]} RECURRENCE-ID properties, none if the data has
+ *   the series itself (or an event that does not repeat)
  */
-function getRecurrenceIdFromIcs(icalStr) {
+function getRecurrenceIdsFromIcs(icalStr) {
   try {
     const comp = new ICAL.Component(ICAL.parse(icalStr));
-    const vevent =
-      comp.getFirstSubcomponent('vevent') || comp.getFirstSubcomponent('vtodo');
-    if (!vevent) return null;
-    const rid = vevent.getFirstPropertyValue('recurrence-id');
-    return rid ? rid.toString() : null;
+    if (getMasterComponent(comp)) return [];
+    return getEventComponents(comp).map((c) =>
+      c.getFirstProperty('recurrence-id')
+    );
   } catch {
-    return null;
+    return [];
   }
 }
 

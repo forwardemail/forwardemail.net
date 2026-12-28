@@ -13,6 +13,7 @@ block append scripts
 include _zone-file
 
 block body
+  include _domain-connect-text
   - const provider = nsProviderLookup(domain);
   if !domain.has_mx_record || !domain.has_txt_record
     .fixed-bottom.text-center.d-print-none
@@ -156,6 +157,7 @@ block body
                 if domain.plan !== 'free'
                   form.domain-connect-form.mr-1.mt-3(
                     action=l("/domain-connect"),
+                    data-text=domainConnectText,
                     method="POST",
                     style="display: inline",
                     data-verify-url=l(`/my-account/domains/${punycode.toASCII(domain.name)}/verify-records`)
@@ -254,6 +256,7 @@ block body
                   .text-center.mt-3
                     form.domain-connect-form(
                       action=l("/domain-connect"),
+                      data-text=domainConnectText,
                       method="POST",
                       style="display: inline",
                       data-verify-url=l(`/my-account/domains/${punycode.toASCII(domain.name)}/verify-records`)

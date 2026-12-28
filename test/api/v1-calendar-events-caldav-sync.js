@@ -25,15 +25,20 @@ const ip = require('ip');
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');
 const request = require('supertest');
+const sinon = require('sinon');
 const test = require('ava');
 const tsdav = require('tsdav');
+const undici = require('undici');
 const { listen } = require('async-listen');
+const { simpleParser } = require('mailparser');
 
 const utils = require('../utils');
 const API = require('../../api-server');
 const CalDAV = require('../../caldav-server');
 const SQLite = require('../../sqlite-server');
 const ApiWebSocketHandler = require('#helpers/api-websocket-handler');
+const CalendarEvents = require('#models/calendar-events');
+const Emails = require('#models/emails');
 const Users = require('#models/users');
 const apiConfig = require('#config/api');
 const calDAVConfig = require('#config/caldav');
@@ -456,3 +461,489 @@ test.serial(
     t.regex(response.body.message, /invalid calendar event sort field/i);
   }
 );
+
+/* eslint-disable unicorn/no-await-expression-member */
+
+//
+// Helpers of the tests below: requests over the API and over CalDAV as one user
+//
+function getClients(t) {
+  const { api, username, pass, calDAVURL } = t.context;
+  const auth = createAliasAuth(username, pass);
+  const home = `${calDAVURL}dav/${encodeURIComponent(username)}/`;
+
+  const dav = async (method, url, body, headers = {}) => {
+    const res = await undici.fetch(new URL(url, home), {
+      method,
+      headers: { Authorization: auth, ...headers },
+      body
+    });
+    return { status: res.status, text: await res.text() };
+  };
+
+  const report = (calendarId, body) =>
+    dav('REPORT', `${calendarId}/`, body, {
+      'Content-Type': 'application/xml; charset=utf-8',
+      Depth: '1'
+    });
+
+  return {
+    async v1(method, path, data) {
+      const res = await api[method](path).set('Authorization', auth).send(data);
+      return res;
+    },
+    async createCalendar(name) {
+      const res = await api
+        .post('/v1/calendars')
+        .set('Authorization', auth)
+        .send({ name });
+      return res.body.id;
+    },
+    dav,
+    put: (url, lines) =>
+      dav('PUT', url, toCalendar(lines), {
+        'Content-Type': 'text/calendar; charset=utf-8'
+      }),
+    async sync(calendarId, token = '') {
+      const { status, text } = await report(
+        calendarId,
+        `<D:sync-collection xmlns:D="DAV:"><D:sync-token>${token}</D:sync-token><D:sync-level>1</D:sync-level><D:prop><D:getetag/></D:prop></D:sync-collection>`
+      );
+      return {
+        status,
+        token: text.match(/sync-token>([^<]+)</i)[1].trim(),
+        // href -> whether it is there, or reported as deleted
+        hrefs: Object.fromEntries(
+          text
+            .split(/<(?:\w+:)?response>/i)
+            .slice(1)
+            .map((part) => [
+              part.match(/href>([^<]+)</i)[1],
+              !/<\/(?:\w+:)?href>\s*<(?:\w+:)?status>[^<]*404/i.test(part)
+            ])
+        )
+      };
+    },
+    // the UIDs of what is in a range of time
+    async query(calendarId, start, end, component = 'VEVENT') {
+      const { text } = await report(
+        calendarId,
+        `<C:calendar-query xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop><C:filter><C:comp-filter name="VCALENDAR"><C:comp-filter name="${component}"><C:time-range start="${start}" end="${end}"/></C:comp-filter></C:comp-filter></C:filter></C:calendar-query>`
+      );
+      return [
+        ...new Set([...text.matchAll(/^UID:([\w-]+)\s*$/gm)].map((m) => m[1]))
+      ]
+        .filter((uid) => uid !== calendarId)
+        .sort();
+    },
+    multiget: (calendarId, href) =>
+      report(
+        calendarId,
+        `<C:calendar-multiget xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop><D:getetag/><C:calendar-data/></D:prop><D:href>${href}</D:href></C:calendar-multiget>`
+      )
+  };
+}
+
+function toCalendar(lines) {
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Example//EN',
+    ...lines,
+    'END:VCALENDAR'
+  ].join('\r\n');
+}
+
+function toComponent(uid, lines, name = 'VEVENT') {
+  return [
+    `BEGIN:${name}`,
+    `UID:${uid}`,
+    'DTSTAMP:20260101T000000Z',
+    `SUMMARY:${uid}`,
+    ...lines,
+    `END:${name}`
+  ];
+}
+
+const AN_HOUR = ['DTSTART:20260601T100000Z', 'DTEND:20260601T110000Z'];
+
+test.serial(
+  'one event id in two calendars is an event of each of them',
+  async (t) => {
+    const { v1, createCalendar } = getClients(t);
+    const a = await createCalendar('Same id A');
+    const b = await createCalendar('Same id B');
+    const ical = toCalendar(toComponent('same-id', AN_HOUR));
+    for (const calendar_id of [a, b]) {
+      const res = await v1('post', '/v1/calendar-events', {
+        calendar_id,
+        event_id: 'same-id',
+        ical
+      });
+      t.is(res.status, 200);
+    }
+
+    const count = async (id) =>
+      (await v1('get', `/v1/calendar-events?calendar_id=${id}`)).body.length;
+
+    let res = await v1('get', '/v1/calendar-events/same-id');
+    t.is(res.body.calendar_id, b);
+    res = await v1('get', `/v1/calendar-events/same-id?calendar_id=${a}`);
+    t.is(res.body.calendar_id, a);
+    t.is(await count(a), 1);
+    t.is(await count(b), 1);
+
+    // (the list of every calendar has an id once, as webmail and the apps tell
+    // its events apart by id: the one that a request without a calendar means)
+    const listAll = async (query = '') => {
+      const res = await v1('get', `/v1/calendar-events?limit=50${query}`);
+      return res.body
+        .filter((event) => event.id === 'same-id')
+        .map((event) => event.calendar_id);
+    };
+
+    t.deepEqual(await listAll(), [b]);
+
+    // (the event of the calendar that the update names)
+    res = await v1('put', '/v1/calendar-events/same-id', {
+      calendar_id: a,
+      ical: ical.replace('SUMMARY:same-id', 'SUMMARY:Changed')
+    });
+    t.is(res.body.summary, 'Changed');
+    res = await v1('get', `/v1/calendar-events/same-id?calendar_id=${b}`);
+    t.is(res.body.summary, 'same-id');
+
+    // (sent in the body, as webmail does)
+    res = await v1('delete', '/v1/calendar-events/same-id', { calendar_id: b });
+    t.is(res.status, 200);
+    t.is(res.body.calendar_id, b);
+    t.is(await count(a), 1);
+    t.is(await count(b), 0);
+    // (and not the deleted one, which was updated last)
+    t.deepEqual(await listAll('&include_deleted=true'), [a]);
+
+    res = await v1('delete', `/v1/calendar-events/same-id?calendar_id=${b}`);
+    t.is(res.status, 404);
+    res = await v1('delete', '/v1/calendar-events/same-id');
+    t.is(res.body.calendar_id, a);
+    t.is(await count(a), 0);
+  }
+);
+
+test.serial(
+  'an event is deleted also when the body names a calendar it is not in',
+  async (t) => {
+    const { v1, createCalendar } = getClients(t);
+    const a = await createCalendar('Delete A');
+    const b = await createCalendar('Delete B');
+    const ical = toCalendar(toComponent('delete-id', AN_HOUR));
+    const path = '/v1/calendar-events/delete-id';
+
+    // (the calendar picked in the form of the event, and one that is gone)
+    for (const calendar_id of [b, 'missing']) {
+      let res = await v1('post', '/v1/calendar-events', {
+        calendar_id: a,
+        event_id: 'delete-id',
+        ical
+      });
+      t.is(res.status, 200);
+
+      // (the query is strict)
+      res = await v1('delete', `${path}?calendar_id=${calendar_id}`);
+      t.is(res.status, calendar_id === b ? 404 : 400);
+
+      res = await v1('delete', path, { calendar_id });
+      t.is(res.status, 200);
+      t.is(res.body.calendar_id, a);
+      t.is((await v1('get', path)).status, 404);
+      t.is((await v1('delete', path, { calendar_id })).status, 404);
+    }
+  }
+);
+
+test.serial(
+  'an update over the API is of the event and not of its deleted copy',
+  async (t) => {
+    const { v1, dav, put, createCalendar } = getClients(t);
+    const a = await createCalendar('Moved from');
+    const b = await createCalendar('Moved to');
+    const event = toComponent('dav-move', AN_HOUR);
+
+    // (how a CalDAV client moves an event)
+    t.is((await put(`${a}/dav-move`, event)).status, 201);
+    t.is((await put(`${b}/dav-move`, event)).status, 201);
+    t.is((await dav('DELETE', `${a}/dav-move`)).status, 204);
+
+    const res = await v1('put', '/v1/calendar-events/dav-move', {
+      ical: toCalendar(event)
+    });
+    t.is(res.status, 200);
+    t.is(res.body.calendar_id, b);
+    const list = await v1('get', `/v1/calendar-events?calendar_id=${a}`);
+    t.is(list.body.length, 0);
+  }
+);
+
+test.serial(
+  'an event moved over the API leaves its calendar for CalDAV clients',
+  async (t) => {
+    const { v1, dav, put, sync, createCalendar } = getClients(t);
+    const a = await createCalendar('API move A');
+    const b = await createCalendar('API move B');
+    t.is(
+      (await put(`${a}/api-move.ics`, toComponent('api-move', AN_HOUR))).status,
+      201
+    );
+    let from = await sync(a);
+    let to = await sync(b);
+    t.is(Object.keys(from.hrefs).length, 1);
+
+    const [{ id }] = (await v1('get', `/v1/calendar-events?calendar_id=${a}`))
+      .body;
+
+    // there, and back again
+    for (const [source, target] of [
+      [a, b],
+      [b, a]
+    ]) {
+      const res = await v1('put', `/v1/calendar-events/${id}`, {
+        calendar_id: target
+      });
+      t.is(res.status, 200);
+      t.is(res.body.calendar_id, target);
+
+      const left = await sync(source, from.token);
+      const [oldHref] = Object.keys(left.hrefs);
+      t.true(oldHref.includes(source));
+      t.deepEqual(left.hrefs, { [oldHref]: false });
+
+      const joined = await sync(target, to.token);
+      const [href] = Object.keys(joined.hrefs);
+      t.true(href.includes(target));
+      t.deepEqual(joined.hrefs, { [href]: true });
+      const got = await dav('GET', href);
+      t.is(got.status, 200);
+      t.true(got.text.includes('UID:api-move'));
+
+      [from, to] = [joined, left];
+    }
+  }
+);
+
+test.serial(
+  'the backup of a deleted calendar is without the events deleted before',
+  async (t) => {
+    const { v1, dav, put, createCalendar } = getClients(t);
+    for (const name of ['Backup by API', 'Backup by CalDAV']) {
+      const id = await createCalendar(name);
+      await put(`${id}/kept.ics`, toComponent('kept', AN_HOUR));
+      await put(`${id}/gone.ics`, toComponent('gone', AN_HOUR));
+      t.is((await dav('DELETE', `${id}/gone.ics`)).status, 204);
+
+      if (name.endsWith('API'))
+        t.is((await v1('delete', `/v1/calendars/${id}`)).status, 200);
+      else t.is((await dav('DELETE', `${id}/`)).status, 204);
+
+      const email = await Emails.findOne({
+        alias: t.context.alias._id,
+        subject: { $regex: name }
+      })
+        .lean()
+        .exec();
+      t.regex(email.subject, /\b1\b/);
+      const { attachments } = await simpleParser(
+        await Emails.getMessage(email.message)
+      );
+      const ics = attachments.map((a) => a.content.toString()).join('\n');
+      t.true(ics.includes('UID:kept'));
+      t.false(ics.includes('UID:gone'));
+    }
+  }
+);
+
+test.serial('a query by time finds what is in the range', async (t) => {
+  const { v1, put, query, createCalendar } = getClients(t);
+  const id = await createCalendar('By time');
+  const events = {
+    'all-day': ['DTSTART;VALUE=DATE:20260110'],
+    duration: ['DTSTART:20260110T100000Z', 'DURATION:PT4H'],
+    'no-duration': ['DTSTART:20260110T100000Z', 'DURATION:invalid'],
+    // (Friday 22:00 to Saturday 02:00)
+    weekly: [
+      'DTSTART:20260102T220000Z',
+      'DTEND:20260103T020000Z',
+      'RRULE:FREQ=WEEKLY'
+    ],
+    // (Friday 22:00 to midnight)
+    'weekly-before': [
+      'DTSTART:20260102T220000Z',
+      'DURATION:PT2H',
+      'RRULE:FREQ=WEEKLY'
+    ]
+  };
+  for (const [uid, lines] of Object.entries(events))
+    t.is((await put(`${id}/${uid}.ics`, toComponent(uid, lines))).status, 201);
+
+  const byAPI = async (start, end) =>
+    (
+      await v1(
+        'get',
+        `/v1/calendar-events?calendar_id=${id}&start_date=${start}&end_date=${end}`
+      )
+    ).body
+      .map((event) => event.id.replace('.ics', ''))
+      .sort();
+
+  // Saturday
+  let expected = ['all-day', 'duration', 'no-duration', 'weekly'];
+  t.deepEqual(
+    await query(id, '20260110T000000Z', '20260111T000000Z'),
+    expected
+  );
+  t.deepEqual(
+    await byAPI('2026-01-10T00:00:00Z', '2026-01-11T00:00:00Z'),
+    expected
+  );
+
+  // Saturday from 13:00 to 14:00
+  expected = ['all-day', 'duration'];
+  t.deepEqual(
+    await query(id, '20260110T130000Z', '20260110T140000Z'),
+    expected
+  );
+  t.deepEqual(
+    await byAPI('2026-01-10T13:00:00Z', '2026-01-10T14:00:00Z'),
+    expected
+  );
+
+  // Monday
+  t.deepEqual(await query(id, '20260112T000000Z', '20260113T000000Z'), []);
+});
+
+test.serial('a task is not found by the date it had before', async (t) => {
+  const { put, query, createCalendar } = getClients(t);
+  const id = await createCalendar('Tasks by time');
+  const url = `${id}/task.ics`;
+  const range = ['20260101T000000Z', '20260201T000000Z', 'VTODO'];
+
+  await put(
+    url,
+    toComponent(
+      'task',
+      ['DTSTART:20200101T100000Z', 'DUE:20200101T110000Z'],
+      'VTODO'
+    )
+  );
+  t.deepEqual(await query(id, ...range), []);
+
+  t.is((await put(url, toComponent('task', [], 'VTODO'))).status, 204);
+  t.deepEqual(await query(id, ...range), ['task']);
+});
+
+test.serial('a calendar can be published again as a whole', async (t) => {
+  const { dav, put, createCalendar } = getClients(t);
+  const id = await createCalendar('Published');
+  const daily = [
+    ...toComponent('daily', [...AN_HOUR, 'RRULE:FREQ=DAILY;COUNT=5']),
+    ...toComponent('daily', [
+      'RECURRENCE-ID:20260602T100000Z',
+      'DTSTART:20260602T140000Z',
+      'DTEND:20260602T150000Z'
+    ])
+  ];
+  t.is((await put(`${id}/`, daily)).status, 201);
+  t.is(
+    (await put(`${id}/`, [...daily, ...toComponent('added', AN_HOUR)])).status,
+    201
+  );
+
+  t.is((await dav('GET', `${id}/added.ics`)).status, 200);
+  const { text } = await dav('GET', `${id}/daily.ics`);
+  t.is(text.match(/BEGIN:VEVENT/g).length, 2);
+  t.true(text.includes('RRULE:FREQ=DAILY;COUNT=5'));
+  t.true(text.includes('RECURRENCE-ID:20260602T100000Z'));
+});
+
+test.serial(
+  'calendar-multiget finds an event by the href it was given',
+  async (t) => {
+    const { put, sync, multiget, createCalendar } = getClients(t);
+    const id = await createCalendar('Encoded names');
+    t.is(
+      (await put(`${id}/a%3Ab%20c.ics`, toComponent('encoded', AN_HOUR)))
+        .status,
+      201
+    );
+    const [href] = Object.keys((await sync(id)).hrefs);
+    t.true(href.endsWith('a%3Ab%20c.ics'));
+    const { text } = await multiget(id, href);
+    t.true(text.includes('UID:encoded'));
+  }
+);
+
+test.serial('an event deleted twice is cancelled once', async (t) => {
+  const { dav, put, createCalendar } = getClients(t);
+  const id = await createCalendar('Deleted twice');
+  const url = `${id}/cancelled-once.ics`;
+  await put(
+    url,
+    toComponent('cancelled-once', [
+      ...AN_HOUR,
+      `ORGANIZER:mailto:${t.context.username}`,
+      'ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:attendee@example.com'
+    ])
+  );
+
+  // (the invitation, and what each DELETE sends)
+  const send = sinon.spy(t.context.calDAV, 'sendEmailWithICS');
+  t.teardown(() => send.restore());
+  const count = () =>
+    send.getCalls().filter((c) => c.args[3] === 'CANCEL').length;
+
+  t.is((await dav('DELETE', url)).status, 204);
+  await pWaitFor(() => count() === 1, { timeout: ms('10s') });
+  t.is((await dav('DELETE', url)).status, 204);
+  await new Promise((resolve) => {
+    setTimeout(resolve, 500);
+  });
+  t.is(count(), 1);
+});
+
+test.serial(
+  'of two events written at once, a sync between them misses none',
+  async (t) => {
+    const { put, sync, createCalendar } = getClients(t);
+    const id = await createCalendar('At once');
+
+    // both have read the calendar before either is stored, and the second is
+    // stored after the sync
+    const create = CalendarEvents.create.bind(CalendarEvents);
+    let release;
+    const synced = new Promise((resolve) => {
+      release = resolve;
+    });
+    let arrived = 0;
+    const stub = sinon.stub(CalendarEvents, 'create');
+    stub.callsFake(async (doc) => {
+      arrived++;
+      await pWaitFor(() => arrived === 2, { timeout: ms('30s') });
+      if (doc.eventId.startsWith('second')) await synced;
+      return create(doc);
+    });
+    t.teardown(() => stub.restore());
+
+    const first = put(`${id}/first.ics`, toComponent('first', AN_HOUR));
+    const second = put(`${id}/second.ics`, toComponent('second', AN_HOUR));
+    t.is((await first).status, 201);
+    const { token, hrefs } = await sync(id);
+    t.is(Object.keys(hrefs).length, 1);
+    release();
+    t.is((await second).status, 201);
+
+    const next = await sync(id, token);
+    t.not(next.token, token);
+    t.true(Object.keys(next.hrefs).some((href) => href.endsWith('second.ics')));
+  }
+);
+
+/* eslint-enable unicorn/no-await-expression-member */

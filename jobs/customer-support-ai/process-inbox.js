@@ -119,12 +119,6 @@ ${quotedOriginal}`;
     // API returns these at root level and in nodemailer.headers
     const messageId = message.header_message_id || message.id;
 
-    // Get in-reply-to from nodemailer headers
-    const inReplyTo =
-      message.nodemailer?.headers?.['in-reply-to'] ||
-      message.nodemailer?.inReplyTo ||
-      messageId;
-
     // Get references from root level (API) or nodemailer
     // API returns references as array at root level
     let references = message.references || message.nodemailer?.references || [];
@@ -145,7 +139,7 @@ ${quotedOriginal}`;
       to,
       subject,
       text,
-      inReplyTo,
+      inReplyTo: messageId,
       references
     };
 
@@ -331,14 +325,12 @@ async function processMessage(message, vectorStore, historyVectorStore) {
     const draftMessageIds = new Set();
     for (const draft of allDrafts) {
       // Check in-reply-to and references headers
-      const inReplyTo = draft.header_in_reply_to || draft.in_reply_to;
-      const references = draft.references || [];
-
-      if (inReplyTo) draftMessageIds.add(inReplyTo);
-      if (Array.isArray(references)) {
-        for (const ref of references) {
-          draftMessageIds.add(ref);
-        }
+      // (the API returns references as one space-separated string)
+      for (const id of [draft.in_reply_to, draft.references]
+        .filter(Boolean)
+        .join(' ')
+        .split(' ')) {
+        if (id) draftMessageIds.add(id);
       }
     }
 

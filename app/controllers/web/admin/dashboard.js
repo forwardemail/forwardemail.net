@@ -131,6 +131,57 @@ async function getMRR(date, isCurrent = false) {
 }
 
 //
+// The number of users that changed from one plan to the other in a period: by
+// the plan of their last payment in it, and that of the last one before it
+// (one that changed plans earlier is not counted again with every payment)
+//
+async function countPlanChanges(start, end, method) {
+  const docs = await Payments.aggregate([
+    {
+      $match: {
+        invoice_at: { $gte: start, $lte: end },
+        method
+      }
+    },
+    { $sort: { invoice_at: 1 } },
+    { $group: { _id: '$user', plan: { $last: '$plan' } } },
+    {
+      $lookup: {
+        from: 'payments',
+        let: { userId: '$_id' },
+        pipeline: [
+          {
+            $match: {
+              $expr: { $eq: ['$user', '$$userId'] },
+              invoice_at: { $lt: start },
+              method
+            }
+          },
+          { $sort: { invoice_at: -1 } },
+          { $limit: 1 },
+          { $project: { plan: 1 } }
+        ],
+        as: 'previous'
+      }
+    },
+    { $unwind: '$previous' },
+    {
+      $group: {
+        _id: { from: '$previous.plan', to: '$plan' },
+        total: { $sum: 1 }
+      }
+    }
+  ]);
+
+  const count = (from, to) =>
+    docs.find((doc) => doc._id.from === from && doc._id.to === to)?.total || 0;
+  return {
+    upgrades: count('enhanced_protection', 'team'),
+    downgrades: count('team', 'enhanced_protection')
+  };
+}
+
+//
 // Calculate MRR breakdown (New, Expansion, Contraction, Churn)
 //
 async function getMRRBreakdown(startDate, endDate) {
@@ -201,85 +252,19 @@ async function getMRRBreakdown(startDate, endDate) {
     churnMRR += getUserMRR(user);
   }
 
-  // Get upgrades (users who increased their plan)
-  const upgrades = await Payments.aggregate([
-    {
-      $match: {
-        invoice_at: { $gte: start, $lte: end },
-        plan: 'team',
-        // (an account that became enterprise is counted below)
-        method: {
-          $nin: ['free_beta_program', 'plan_conversion', 'enterprise']
-        }
-      }
-    },
-    {
-      $lookup: {
-        from: 'payments',
-        let: { userId: '$user' },
-        pipeline: [
-          {
-            $match: {
-              $expr: { $eq: ['$user', '$$userId'] },
-              invoice_at: { $lt: start },
-              plan: 'enhanced_protection'
-            }
-          },
-          { $limit: 1 }
-        ],
-        as: 'previousEnhanced'
-      }
-    },
-    {
-      $match: {
-        previousEnhanced: { $ne: [] }
-      }
-    }
-  ]);
+  // Get upgrades and downgrades (users who changed their plan)
+  // (an account that became enterprise is counted below)
+  const { upgrades, downgrades } = await countPlanChanges(start, end, {
+    $nin: ['free_beta_program', 'plan_conversion', 'enterprise']
+  });
 
   // Expansion MRR from upgrades (team price - enhanced_protection price)
   let expansionMRR =
-    upgrades.length * (PLAN_PRICES.team - PLAN_PRICES.enhanced_protection);
-
-  // Get downgrades
-  const downgrades = await Payments.aggregate([
-    {
-      $match: {
-        invoice_at: { $gte: start, $lte: end },
-        plan: 'enhanced_protection',
-        // (an account that became enterprise is counted below)
-        method: {
-          $nin: ['free_beta_program', 'plan_conversion', 'enterprise']
-        }
-      }
-    },
-    {
-      $lookup: {
-        from: 'payments',
-        let: { userId: '$user' },
-        pipeline: [
-          {
-            $match: {
-              $expr: { $eq: ['$user', '$$userId'] },
-              invoice_at: { $lt: start },
-              plan: 'team'
-            }
-          },
-          { $limit: 1 }
-        ],
-        as: 'previousTeam'
-      }
-    },
-    {
-      $match: {
-        previousTeam: { $ne: [] }
-      }
-    }
-  ]);
+    upgrades * (PLAN_PRICES.team - PLAN_PRICES.enhanced_protection);
 
   // Contraction MRR from downgrades (team price - enhanced_protection price)
   const contractionMRR =
-    downgrades.length * (PLAN_PRICES.team - PLAN_PRICES.enhanced_protection);
+    downgrades * (PLAN_PRICES.team - PLAN_PRICES.enhanced_protection);
 
   //
   // Enterprise accounts that started in the period: new MRR for a customer
@@ -682,82 +667,9 @@ async function getUpgradesDowngrades(days = 30) {
   const now = dayjs();
   const startDate = now.subtract(days, 'day').toDate();
 
-  // Upgrades: users who paid for 'team' in this period but previously
-  // had an 'enhanced_protection' payment (indicating plan upgrade)
-  const upgrades = await Payments.aggregate([
-    {
-      $match: {
-        invoice_at: { $gte: startDate, $lte: now.toDate() },
-        plan: 'team',
-        method: { $nin: ['free_beta_program', 'plan_conversion'] }
-      }
-    },
-    {
-      $lookup: {
-        from: 'payments',
-        let: { userId: '$user' },
-        pipeline: [
-          {
-            $match: {
-              $expr: { $eq: ['$user', '$$userId'] },
-              invoice_at: { $lt: startDate },
-              plan: 'enhanced_protection'
-            }
-          },
-          { $limit: 1 }
-        ],
-        as: 'previousEnhanced'
-      }
-    },
-    {
-      $match: {
-        previousEnhanced: { $ne: [] }
-      }
-    },
-    { $group: { _id: '$user' } },
-    { $count: 'total' }
-  ]);
-
-  // Downgrades: users who paid for 'enhanced_protection' in this period
-  // but previously had a 'team' payment (indicating plan downgrade)
-  const downgrades = await Payments.aggregate([
-    {
-      $match: {
-        invoice_at: { $gte: startDate, $lte: now.toDate() },
-        plan: 'enhanced_protection',
-        method: { $nin: ['free_beta_program', 'plan_conversion'] }
-      }
-    },
-    {
-      $lookup: {
-        from: 'payments',
-        let: { userId: '$user' },
-        pipeline: [
-          {
-            $match: {
-              $expr: { $eq: ['$user', '$$userId'] },
-              invoice_at: { $lt: startDate },
-              plan: 'team'
-            }
-          },
-          { $limit: 1 }
-        ],
-        as: 'previousTeam'
-      }
-    },
-    {
-      $match: {
-        previousTeam: { $ne: [] }
-      }
-    },
-    { $group: { _id: '$user' } },
-    { $count: 'total' }
-  ]);
-
-  return {
-    upgrades: upgrades[0]?.total || 0,
-    downgrades: downgrades[0]?.total || 0
-  };
+  return countPlanChanges(startDate, now.toDate(), {
+    $nin: ['free_beta_program', 'plan_conversion']
+  });
 }
 
 //

@@ -1859,6 +1859,7 @@ async function handlePayload(data, ws) {
 
                 // Handle vacation auto-reply (similar to on-data-mx.js sendVacationResponder)
                 if (sieveResult.vacation) {
+                  let claimedKey;
                   try {
                     const { vacation } = sieveResult;
                     //
@@ -1915,6 +1916,21 @@ async function handlePayload(data, ws) {
                       });
                     } else if (
                       !vacationCache &&
+                      // (only a reply that would be sent counts)
+                      !(await sieveIntegration.isVacationAllowed(
+                        session.user.alias_id
+                      ))
+                    ) {
+                      logger.warn('sieve vacation rate limited', {
+                        user: { id: session.user.alias_user_id },
+                        domains: [
+                          new mongoose.Types.ObjectId(session.user.domain_id)
+                        ],
+                        session,
+                        ignore_hook: false
+                      });
+                    } else if (
+                      !vacationCache &&
                       // (auto-replies are capped per user and per recipient
                       // per day)
                       !(await reserveAutoReplyFor({
@@ -1950,6 +1966,7 @@ async function handlePayload(data, ws) {
                         'PX',
                         vacationTtlMs
                       );
+                      claimedKey = vacationKey;
 
                       // Create proper MIME message like on-data-mx.js
                       const rootNode = new MimeNode(
@@ -2057,6 +2074,7 @@ async function handlePayload(data, ws) {
                         user: { id: session.user.alias_user_id },
                         is_bounce: true
                       });
+                      claimedKey = null;
 
                       logger.info('sieve vacation email created', {
                         session: createSession(vacationEmail),
@@ -2067,6 +2085,11 @@ async function handlePayload(data, ws) {
                       });
                     }
                   } catch (err) {
+                    // (nothing was sent: the next message is answered)
+                    if (claimedKey)
+                      this.client
+                        .del(claimedKey)
+                        .catch((err) => logger.fatal(err, { session }));
                     logger.error('sieve vacation reply failed', {
                       user: { id: session.user.alias_user_id },
                       domains: [
@@ -3534,6 +3557,7 @@ async function handlePayload(data, ws) {
           // (the domain must have room for the copy, see helpers/get-clone-quota.js)
           const { size, left, hasRoom } = await getCloneQuota(
             payload.session.user.alias_id,
+            payload.clone_alias_id,
             payload.session.user.domain_id,
             payload.session.user.locale
           );

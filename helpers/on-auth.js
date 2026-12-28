@@ -222,6 +222,85 @@ function getRetryAfter(pttl, duration) {
   return Math.ceil((pttl > 0 ? pttl : duration) / 1000);
 }
 
+//
+// NOTE: this connection rate limiting is ONLY applied for IMAP
+//       (see `imap-notifier.js`'s releaseConnection function)
+//       (and `onClose` handler of SMTP)
+//
+// ensure we don't have more than 60 connections per alias
+// (or per domain if we're using a catch-all)
+//
+// NOTE: this is only for IMAP servers
+//       <https://github.com/zone-eu/wildduck/issues/629#issuecomment-1956910918>
+//
+// (every sign-in is counted, also one answered from the auth cache)
+//
+// Each connection has an entry of its own, with the time it was last active
+// (a sign-in or a FETCH, see helpers/imap/on-fetch.js), and is not counted
+// after `config.socketTimeout` without either: one that was never released (a
+// worker was killed, or the client left during the sign-in) does not count
+// for as long as others of the alias are active.
+//
+async function countConnection(session, { id, name, to, locale, adminExists }) {
+  const key = `connections_imap_${config.env}:${id}`;
+  const now = Date.now();
+  const expired = now - config.socketTimeout;
+  const count = await this.client.zcount(key, `(${expired}`, '+inf');
+  if (!adminExists && count > 60) {
+    // alert owner by email
+    this.client
+      .get(`concurrent_check:${id}`)
+      .then(async (cache) => {
+        if (cache) return;
+        try {
+          await this.client.set(`concurrent_check:${id}`, true, 'PX', ms('7d'));
+          await email({
+            template: 'alert',
+            message: {
+              to,
+              // bcc: config.email.message.from,
+              subject: i18n.translate(
+                'CONCURRENCY_EXCEEDED_SUBJECT',
+                locale,
+                name
+              )
+            },
+            locals: {
+              message: i18n.translate(
+                'CONCURRENCY_EXCEEDED_MESSAGE',
+                locale,
+                name
+              ),
+              locale
+            }
+          });
+        } catch (err) {
+          this.logger.fatal(err, { session, resolver: this.resolver });
+          // backoff for 30m for the next retry
+          this.client
+            .set(`concurrent_check:${id}`, true, 'PX', ms('30m'))
+            .then()
+            .catch((err) =>
+              this.logger.fatal(err, { session, resolver: this.resolver })
+            );
+        }
+      })
+      .catch((err) =>
+        this.logger.fatal(err, { session, resolver: this.resolver })
+      );
+    throw new SMTPError('Too many concurrent connections', {
+      responseCode: 421
+    });
+  }
+
+  await this.client
+    .pipeline()
+    .zremrangebyscore(key, '-inf', expired)
+    .zadd(key, now, session.id)
+    .pexpire(key, config.socketTimeout)
+    .exec();
+}
+
 async function onAuth(auth, session, fn) {
   this.logger.debug('AUTH', { auth, session });
 
@@ -364,11 +443,12 @@ async function onAuth(auth, session, fn) {
     // another form of the name (Unicode or punycode, composed or decomposed:
     // "fællestest" for "xn--fllestest-g3a", see #619), in that order
     //
+    const usernameVariants = isSANB(name) ? getUsernameVariants(name) : [];
     const aliasNames = isSANB(name)
       ? [
           ...new Set([
             name,
-            ...getUsernameVariants.getQueryNames(getUsernameVariants(name))
+            ...getUsernameVariants.getQueryNames(usernameVariants)
           ])
         ]
       : [];
@@ -399,6 +479,17 @@ async function onAuth(auth, session, fn) {
 
     // trim password in-memory
     auth.password = auth.password.trim();
+
+    // The distinct wrong passwords of this username from this client. Unlike
+    // the count of the client, which any successful sign-in resets, only a
+    // sign-in to this alias removes them. (Counted under one form of the name,
+    // as the alias is found with any of them, see `aliasNames` above.)
+    const canonicalName = getUsernameVariants.toASCIIUsername(
+      usernameVariants[usernameVariants.length - 1] || name
+    );
+    const aliasAttemptsKey = `${attemptsKey}:${getPasswordDigest(
+      `${canonicalName}@${domainName}`
+    )}`;
 
     //
     // rate limiting (checks if we have had more than X failed auth attempts in Y time period)
@@ -436,6 +527,8 @@ async function onAuth(auth, session, fn) {
         .get(authLimitKey)
         .get(attemptsKey)
         .pttl(authLimitKey)
+        .scard(aliasAttemptsKey)
+        .pttl(aliasAttemptsKey)
         .exec();
 
       // Extract results from pipeline
@@ -450,7 +543,10 @@ async function onAuth(auth, session, fn) {
           .pexpire(authLimitKey, config.smtpLimitAuthDuration)
           .catch((err) => this.logger.debug(err));
 
-      if (count >= config.smtpLimitAuth) {
+      const isAliasLimited =
+        (Number(results[3][1]) || 0) >= config.smtpLimitAuth;
+
+      if (count >= config.smtpLimitAuth || isAliasLimited) {
         const err = new SMTPError(
           `You have exceeded the maximum number of failed authentication attempts. Please try again later or contact us at ${config.supportEmail}`,
           // { ignoreHook: true },
@@ -461,7 +557,9 @@ async function onAuth(auth, session, fn) {
         // (a limit, not wrong credentials: HTTP callers answer 429)
         err.isRateLimited = true;
         err.retryAfter = getRetryAfter(
-          results[2][1],
+          isAliasLimited
+            ? Math.max(results[2][1], results[4][1])
+            : results[2][1],
           config.smtpLimitAuthDuration
         );
         throw err;
@@ -637,6 +735,17 @@ async function onAuth(auth, session, fn) {
           const authVia = user.auth_via;
           delete user.auth_at;
           delete user.auth_via;
+          const adminExists = user.admin_exists;
+          delete user.admin_exists;
+
+          if (isIMAP && this.server)
+            await countConnection.call(this, session, {
+              id: user.id,
+              name: user.username,
+              to: user.owner_full_email,
+              locale: user.locale,
+              adminExists
+            });
 
           // Re-encrypt the current request's password (same password since
           // the cache key includes the password hash) so the session has
@@ -1084,6 +1193,14 @@ async function onAuth(auth, session, fn) {
 
       if (!Array.isArray(previousPasswordHashes)) previousPasswordHashes = [];
 
+      // (only another wrong password renews it: a device that retries an old
+      //  one would otherwise keep the others counted for good)
+      if (await this.client.sadd(aliasAttemptsKey, hash))
+        await this.client.pexpire(
+          aliasAttemptsKey,
+          config.smtpLimitAuthDuration
+        );
+
       if (catchallRepeatKey)
         await this.client
           .pipeline()
@@ -1243,8 +1360,8 @@ async function onAuth(auth, session, fn) {
     // Clear auth limit and get locale info can run in parallel
     //
     const [, obj] = await Promise.all([
-      // Clear authentication limit for this IP address
-      this.client.del(authLimitKey),
+      // Clear authentication limit for this IP address (and this alias)
+      this.client.del(authLimitKey, aliasAttemptsKey),
       // this also ensures that at least one admin has a verified email address
       Domains.getToAndMajorityLocaleByDomain(domain)
     ]);
@@ -1435,88 +1552,15 @@ async function onAuth(auth, session, fn) {
       return m.group === 'admin' && m?.user?.group === 'admin';
     });
 
-    //
-    // NOTE: this connection rate limiting is ONLY applied for IMAP
-    //       (see `imap-notifier.js`'s releaseConnection function)
-    //       (and `onClose` handler of SMTP)
-    //
-    // ensure we don't have more than 60 connections per alias
-    // (or per domain if we're using a catch-all)
-    //
-    // NOTE: this is only for IMAP servers
-    //       <https://github.com/zone-eu/wildduck/issues/629#issuecomment-1956910918>
-    //
-    if (isIMAP && this.server) {
-      const key = `concurrent_${this.constructor.name.toLowerCase()}_${
-        config.env
-      }:${alias ? alias.id : domain.id}`;
-      const count = await this.client.incrby(key, 0);
-      if (count < 0) await this.client.del(key); // safeguard
-      else if (!adminExists && count > 60) {
-        // alert owner by email
-        this.client
-          .get(`concurrent_check:${alias ? alias.id : domain.id}`)
-          .then(async (cache) => {
-            if (cache) return;
-            try {
-              await this.client.set(
-                `concurrent_check:${alias ? alias.id : domain.id}`,
-                true,
-                'PX',
-                ms('7d')
-              );
-              await email({
-                template: 'alert',
-                message: {
-                  to,
-                  // bcc: config.email.message.from,
-                  subject: i18n.translate(
-                    'CONCURRENCY_EXCEEDED_SUBJECT',
-                    locale,
-                    alias ? `${alias.name}@${domain.name}` : domain.name
-                  )
-                },
-                locals: {
-                  message: i18n.translate(
-                    'CONCURRENCY_EXCEEDED_MESSAGE',
-                    locale,
-                    alias ? `${alias.name}@${domain.name}` : domain.name
-                  ),
-                  locale
-                }
-              });
-            } catch (err) {
-              this.logger.fatal(err, { session, resolver: this.resolver });
-              // backoff for 30m for the next retry
-              this.client
-                .set(
-                  `concurrent_check:${alias ? alias.id : domain.id}`,
-                  true,
-                  'PX',
-                  ms('30m')
-                )
-                .then()
-                .catch((err) =>
-                  this.logger.fatal(err, { session, resolver: this.resolver })
-                );
-            }
-          })
-          .catch((err) =>
-            this.logger.fatal(err, { session, resolver: this.resolver })
-          );
-        throw new SMTPError('Too many concurrent connections', {
-          responseCode: 421
-        });
-      }
-
-      // TODO: we need to use rate limiting concept here where it's rolling as opposed to fix
-      // increase counter for alias by 1 (with ttl safeguard)
-      await this.client
-        .pipeline()
-        .incr(key)
-        .pexpire(key, config.socketTimeout)
-        .exec();
-    }
+    // (see `countConnection`)
+    if (isIMAP && this.server)
+      await countConnection.call(this, session, {
+        id: alias ? alias.id : domain.id,
+        name: alias ? `${alias.name}@${domain.name}` : domain.name,
+        to,
+        locale,
+        adminExists
+      });
 
     // prepare user object for `session.user`
     // <https://github.com/nodemailer/wildduck/issues/510>
@@ -1612,7 +1656,9 @@ async function onAuth(auth, session, fn) {
         ...userWithoutPassword,
         auth_at: authStartedAt,
         // which password verified this login (see the cache hit above)
-        auth_via: authVia
+        auth_via: authVia,
+        // (for the connection limit, see `countConnection`)
+        admin_exists: adminExists
       });
       const pipeline = this.client.pipeline();
       pipeline.set(authCacheKey, cacheValue, 'PX', AUTH_CACHE_TTL);

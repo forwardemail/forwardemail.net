@@ -74,7 +74,7 @@ convert-sqlite-to-eml
   =============================================
 
   Path to SQLite backup file: /path/to/backup.sqlite
-  IMAP/alias password: ********
+  IMAP/alias password:
   Output ZIP path [/path/to/backup-2025-03-01T12-00-00-000Z.zip]:
 ```
 

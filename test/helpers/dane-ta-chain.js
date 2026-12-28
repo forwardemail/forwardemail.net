@@ -30,10 +30,12 @@ function openssl(dir, ...args) {
 }
 
 // a CA and a leaf it signs for `cn` (with a matching subjectAltName)
-function leafFrom(dir, ca, name, cn) {
+// (or an intermediate CA)
+// eslint-disable-next-line max-params
+function leafFrom(dir, ca, name, cn, isCA = false) {
   fs.writeFileSync(
     path.join(dir, `${name}.ext`),
-    `basicConstraints=CA:FALSE\nsubjectAltName=DNS:${cn}\n`
+    `basicConstraints=CA:${isCA ? 'TRUE' : 'FALSE'}\nsubjectAltName=DNS:${cn}\n`
   );
   openssl(dir, 'genrsa', '-out', `${name}.key`, '2048');
   openssl(
@@ -98,6 +100,10 @@ test.before((t) => {
   leafFrom(dir, 'ta', 'genuine', HOST);
   leafFrom(dir, 'fake', 'forged', HOST);
   leafFrom(dir, 'ta', 'other', 'mx.someone-else.example');
+  // a certificate signed with someone else's leaf, and with an intermediate CA
+  leafFrom(dir, 'other', 'viaLeaf', HOST);
+  leafFrom(dir, 'ta', 'intermediate', 'Intermediate', true);
+  leafFrom(dir, 'intermediate', 'viaCA', HOST);
   const anchor = new crypto.X509Certificate(
     fs.readFileSync(path.join(dir, 'ta.crt'))
   );
@@ -116,11 +122,18 @@ test.after.always((t) => {
 });
 
 // connect with DANE to a server sending `leaf` followed by the trust anchor
-async function connect(t, leaf) {
+// (and by `issuer` between them)
+async function connect(t, leaf, issuer) {
   const { dir, tlsaRecords } = t.context;
   const read = (file) => fs.readFileSync(path.join(dir, file), 'utf8');
   const server = tls.createServer(
-    { key: read(`${leaf}.key`), cert: read(`${leaf}.crt`) + read('ta.crt') },
+    {
+      key: read(`${leaf}.key`),
+      cert:
+        read(`${leaf}.crt`) +
+        (issuer ? read(`${issuer}.crt`) : '') +
+        read('ta.crt')
+    },
     (socket) => {
       socket.end('220 hello\r\n');
     }
@@ -160,6 +173,14 @@ test('rejects a certificate not signed by the trust anchor it is sent with', asy
 
 test('rejects a certificate from the trust anchor for another host', async (t) => {
   t.false(await connect(t, 'other'));
+});
+
+test('accepts a certificate issued through an intermediate CA', async (t) => {
+  t.true(await connect(t, 'viaCA', 'intermediate'));
+});
+
+test('rejects a certificate signed with a certificate that is not a CA', async (t) => {
+  t.false(await connect(t, 'viaLeaf', 'other'));
 });
 
 test('other tls.connect call forms keep their options', async (t) => {

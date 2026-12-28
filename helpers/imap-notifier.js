@@ -427,20 +427,13 @@ class IMAPNotifier extends EventEmitter {
       return fn(null, true);
 
     // decrease # connections for this alias (or domain if using catch-all)
-    const key = `concurrent_imap_${config.env}:${
+    // (see `countConnection` in helpers/on-auth.js)
+    const key = `connections_imap_${config.env}:${
       data.session.user.alias_id || data.session.user.domain_id
     }`;
 
     try {
-      // Atomic decrement-if-positive to avoid TOCTOU race
-      const result = await this.publisher.eval(
-        "local c = redis.call('get', KEYS[1]) if c and tonumber(c) > 0 then return redis.call('decr', KEYS[1]) else return 0 end",
-        1,
-        key
-      );
-      // Safeguard: if somehow negative, reset
-      if (typeof result === 'number' && result < 0)
-        await this.publisher.del(key);
+      await this.publisher.zrem(key, data.session.id);
     } catch (err) {
       logger.fatal(err);
     }

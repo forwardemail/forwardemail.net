@@ -109,26 +109,35 @@ ansible-playbook -i inventory ansible/playbooks/mongo.yml
 
 #### Step 2: Restore from Cloudflare R2 Backup
 
+Run this on the new server. `mongorestore` connects to MongoDB, so `mongod` must be running.
+
 ```bash
-# List available backups
-aws s3 ls s3://forwardemail-backups/mongodb/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
+# As root: the R2 and database credentials and the backup passphrase, which
+# the playbook wrote to /etc/forwardemail-backups, are readable by root only
+sudo -i
+set -a; . /etc/forwardemail-backups/mongodb.env; set +a
+
+# The restore connects to the database by its public hostname, which still
+# points to the old server: point it to this one
+echo '127.0.0.1 mongo.example.com # restore' >> /etc/hosts
+
+# List available backups (those of the logs server are named logs-mongo-backup-*)
+aws s3 ls s3://forwardemail-backups/mongo/mongo-backup- --endpoint-url="$AWS_ENDPOINT_URL"
 
 # Choose the most recent backup
-BACKUP_PATH="mongodb/2025/11/20/00/mongodb-backup-20251120-000000.archive.gz.gpg"
-
-# Stop MongoDB on new server
-sudo systemctl stop mongod
+BACKUP_PATH="mongo/mongo-backup-2025-11-20T02:00:00Z.gz.gpg"
 
 # Restore encrypted backup
+systemctl is-active mongod
 aws s3 cp "s3://forwardemail-backups/${BACKUP_PATH}" - --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase | \
-  mongorestore --archive --gzip --oplogReplay --drop
+  mongorestore --config /etc/forwardemail-backups/mongodump.yml --archive --gzip --drop
 
-# Start MongoDB
-sudo systemctl start mongod
+# Remove the hostname override
+sed -i '/ # restore$/d' /etc/hosts
 
-# Verify restoration
-mongosh --tls --tlsCertificateKeyFile=/etc/mongodb/ssl/mongodb.pem --tlsCAFile=/etc/mongodb/ssl/ca.pem
+# Verify restoration (asks for the password)
+mongosh --tls --tlsCAFile=/etc/mongodb/ssl/ca.pem --tlsAllowInvalidHostnames -u YOUR_MONGO_USER --authenticationDatabase admin
 db.adminCommand({ listDatabases: 1 })
 ```
 
@@ -178,9 +187,9 @@ mongosh --host mongo.example.com --tls --tlsCertificateKeyFile=/path/to/client.p
 #### Step 1: Stop Application Writes
 
 ```bash
-# Put MongoDB in read-only mode
-mongosh --tls --tlsCertificateKeyFile=/etc/mongodb/ssl/mongodb.pem --tlsCAFile=/etc/mongodb/ssl/ca.pem
-db.adminCommand({ fsync: 1, lock: true })
+# On each application server, stop the applications (a lock with fsync would
+# also block the restore)
+pm2 stop all
 ```
 
 #### Step 2: Validate Database
@@ -194,21 +203,24 @@ db.adminCommand({ validate: "collectionName", full: true })
 
 #### Step 3: Restore from Point-in-Time Backup
 
+`mongorestore` connects to MongoDB, so `mongod` must be running. If it no longer starts, restore to a new server instead (see [Scenario 1](#scenario-1-complete-server-failure)).
+
 ```bash
-# Stop MongoDB
-sudo systemctl stop mongod
+# As root, with the credentials the playbook wrote
+sudo -i
+set -a; . /etc/forwardemail-backups/mongodb.env; set +a
 
 # Backup current (corrupted) data
-sudo mv /var/lib/mongodb /var/lib/mongodb.corrupted.$(date +%Y%m%d-%H%M%S)
+systemctl stop mongod
+cp -a /var/lib/mongodb /var/lib/mongodb.corrupted.$(date +%Y%m%d-%H%M%S)
+systemctl start mongod
 
-# Restore from R2 backup (choose backup before corruption occurred)
-aws s3 cp "s3://forwardemail-backups/mongodb/2025/11/19/18/mongodb-backup-20251119-180000.archive.gz.gpg" - \
+# Restore from R2 backup (choose backup before corruption occurred), in place
+# of each collection that is in it
+aws s3 cp "s3://forwardemail-backups/mongo/mongo-backup-2025-11-19T02:00:00Z.gz.gpg" - \
   --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase | \
-  mongorestore --archive --gzip --oplogReplay
-
-# Start MongoDB
-sudo systemctl start mongod
+  mongorestore --config /etc/forwardemail-backups/mongodump.yml --archive --gzip --drop
 ```
 
 #### Step 4: Verify Data Integrity
@@ -222,8 +234,8 @@ db.adminCommand({ validate: "collectionName", full: true })
 #### Step 5: Resume Application Writes
 
 ```bash
-# Unlock MongoDB
-db.adminCommand({ fsyncUnlock: 1 })
+# On each application server
+pm2 start all
 ```
 
 **Expected Downtime:** 10-30 minutes (depending on database size)
@@ -255,25 +267,30 @@ ansible-playbook -i inventory ansible/playbooks/redis.yml
 #### Step 2: Restore from Cloudflare R2 Backup
 
 ```bash
+# As root: the R2 credentials and the backup passphrase, which the playbook
+# wrote to /etc/forwardemail-backups, are readable by root only
+sudo -i
+set -a; . /etc/forwardemail-backups/redis.env; set +a
+
 # List available backups
 aws s3 ls s3://forwardemail-backups/redis/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
 
 # Choose the most recent backup
-BACKUP_PATH="redis/2025/11/20/00/redis-backup-20251120-000000.rdb.gpg"
+BACKUP_PATH="redis/redis-backup-2025-11-20T02:30:00Z.rdb.gpg"
 
-# Stop Redis
-sudo systemctl stop redis-server
+# Stop Redis (Valkey), which writes its own data to dump.rdb when it stops
+systemctl stop valkey-server
 
 # Restore encrypted backup
 aws s3 cp "s3://forwardemail-backups/${BACKUP_PATH}" - --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase > /var/lib/valkey/dump.rdb
 
 # Set correct permissions
-sudo chown redis:redis /var/lib/valkey/dump.rdb
-sudo chmod 640 /var/lib/valkey/dump.rdb
+chown valkey:valkey /var/lib/valkey/dump.rdb
+chmod 640 /var/lib/valkey/dump.rdb
 
 # Start Redis
-sudo systemctl start redis-server
+systemctl start valkey-server
 ```
 
 #### Step 3: Update DNS Records
@@ -316,21 +333,23 @@ redis-cli -h redis.example.com -p 6380 --tls --cert /path/to/client.crt --key /p
 #### Step 1: Verify Redis is Running
 
 ```bash
-sudo systemctl status redis-server
+sudo systemctl status valkey-server
 ```
 
 #### Step 2: Restore from Latest Backup (Optional)
 
 ```bash
 # If you need to restore cached data (usually not necessary for cache)
-sudo systemctl stop redis-server
+sudo -i
+set -a; . /etc/forwardemail-backups/redis.env; set +a
+systemctl stop valkey-server
 
 aws s3 cp "s3://forwardemail-backups/redis/LATEST_BACKUP.rdb.gpg" - \
   --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase > /var/lib/valkey/dump.rdb
 
-sudo chown redis:redis /var/lib/valkey/dump.rdb
-sudo systemctl start redis-server
+chown valkey:valkey /var/lib/valkey/dump.rdb
+systemctl start valkey-server
 ```
 
 #### Step 3: Warm Up Cache
@@ -461,14 +480,22 @@ ansible-playbook -i test-inventory ansible/playbooks/mongo.yml
 #### Step 2: Restore from Production Backup
 
 ```bash
+# On the test server, as root, with the credentials the playbook wrote
+sudo -i
+set -a; . /etc/forwardemail-backups/mongodb.env; set +a
+
+# The restore connects to this host and replaces its data: it must be the
+# test server, never production
+grep uri /etc/forwardemail-backups/mongodump.yml
+
 # Choose a recent production backup
-aws s3 ls s3://forwardemail-backups/mongodb/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
+aws s3 ls s3://forwardemail-backups/mongo/mongo-backup- --endpoint-url="$AWS_ENDPOINT_URL"
 
 # Restore to test server
-aws s3 cp "s3://forwardemail-backups/mongodb/BACKUP_PATH.archive.gz.gpg" - \
+aws s3 cp "s3://forwardemail-backups/mongo/BACKUP_NAME.gz.gpg" - \
   --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase | \
-  mongorestore --archive --gzip --oplogReplay --host test-mongo.example.com
+  mongorestore --config /etc/forwardemail-backups/mongodump.yml --archive --gzip --drop
 ```
 
 #### Step 3: Verify Data Integrity
@@ -522,9 +549,19 @@ Create a script to automatically verify backups:
 # /usr/local/bin/verify-backups.sh
 
 set -e
+set -o pipefail
+
+# R2 credentials that the playbook wrote
+set -a
+. /etc/forwardemail-backups/mongodb.env
+set +a
 
 # List recent backups
-RECENT_BACKUPS=$(aws s3 ls s3://forwardemail-backups/mongodb/ --recursive --endpoint-url="$AWS_ENDPOINT_URL" | tail -10)
+if ! RECENT_BACKUPS=$(aws s3 ls s3://forwardemail-backups/mongo/mongo-backup- --endpoint-url="$AWS_ENDPOINT_URL" | tail -10) ||
+  [ -z "$RECENT_BACKUPS" ]; then
+  echo "ERROR: No backups found!"
+  exit 1
+fi
 
 echo "Recent MongoDB backups:"
 echo "$RECENT_BACKUPS"
@@ -544,10 +581,8 @@ fi
 
 # Verify backup can be decrypted
 LATEST_FILE=$(echo "$RECENT_BACKUPS" | tail -1 | awk '{print $4}')
-aws s3 cp "s3://forwardemail-backups/${LATEST_FILE}" - --endpoint-url="$AWS_ENDPOINT_URL" | \
-  gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase | head -c 1000 > /dev/null
-
-if [ $? -eq 0 ]; then
+if aws s3 cp "s3://forwardemail-backups/mongo/${LATEST_FILE}" - --endpoint-url="$AWS_ENDPOINT_URL" | \
+  gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase > /dev/null; then
   echo "OK: Backup can be decrypted"
 else
   echo "ERROR: Backup decryption failed!"

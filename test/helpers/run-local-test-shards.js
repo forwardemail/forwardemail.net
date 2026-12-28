@@ -18,7 +18,8 @@ const {
 
 test('uses the CI-compatible six-shard default', (t) => {
   t.is(DEFAULT_TOTAL_SHARDS, 6);
-  t.is(getTotalShards(), 6);
+  // (as with no LOCAL_TEST_SHARDS set, which may be for this very run)
+  t.is(getTotalShards(''), 6);
 });
 
 test('resolves the installed AVA and NYC runner entrypoints', (t) => {

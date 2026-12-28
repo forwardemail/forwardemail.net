@@ -152,7 +152,6 @@ async function onAppend(path, flags, date, raw, session, fn) {
   //       (anywhere onAppendPromise is called to, e.g. POP3)
 
   let thread;
-  let hasNodeBodies;
   let maildata;
   let mimeTreeData;
 
@@ -810,7 +809,7 @@ async function onAppend(path, flags, date, raw, session, fn) {
 
     maildata = this.indexer.getMaildata(mimeTree);
 
-    [hasNodeBodies, mailbox, thread] = await Promise.all([
+    const results = await Promise.allSettled([
       // store node bodies
       this.indexer.storeNodeBodies(this, session, maildata, mimeTree),
 
@@ -833,6 +832,12 @@ async function onAppend(path, flags, date, raw, session, fn) {
       // get thread ID
       Threads.getThreadId(this, session, subject, mimeTree)
     ]);
+
+    // (only once all are done, so the cleanup below sees each stored body)
+    const failed = results.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    mailbox = results[1].value;
+    thread = results[2].value;
 
     if (!mailbox)
       throw new IMAPError(
@@ -974,7 +979,9 @@ async function onAppend(path, flags, date, raw, session, fn) {
 
     // db virtual helper
     data.instance = this;
-    data.session = session;
+    // (stored at once or not at all: its UID is taken already, and seconds
+    //  later clients may have seen a higher one and would not look for it)
+    data.session = { ...session, retries: 0 };
 
     // store the message
     const message = await Messages.create(data);
@@ -1097,12 +1104,8 @@ async function onAppend(path, flags, date, raw, session, fn) {
     raw = null;
   } catch (err) {
     // delete attachments if we need to cleanup
-    const attachmentIds =
-      hasNodeBodies && mimeTreeData?.attachmentMap
-        ? Object.keys(mimeTreeData.attachmentMap || {}).map(
-            (key) => mimeTreeData.attachmentMap[key]
-          )
-        : [];
+    // (the map has the ones that were stored, even if storing another failed)
+    const attachmentIds = Object.values(mimeTreeData?.attachmentMap || {});
 
     if (attachmentIds.length > 0) {
       try {

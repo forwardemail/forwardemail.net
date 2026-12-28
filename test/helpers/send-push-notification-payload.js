@@ -7,8 +7,14 @@ const { Buffer } = require('node:buffer');
 
 const test = require('ava');
 
-const { buildPayload, formatSenderString, extractSenderName } =
-  require('#helpers/send-push-notification')._test;
+const config = require('#config');
+const {
+  buildPayload,
+  deliverApns,
+  deliverFcm,
+  formatSenderString,
+  extractSenderName
+} = require('#helpers/send-push-notification')._test;
 
 test('extractSenderName > display names, quotes and bare addresses', (t) => {
   for (const [from, expected] of [
@@ -349,4 +355,69 @@ test('buildPayload > a list is sent whole or not at all', (t) => {
   ({ data } = buildPayload('messagesExpunged', { uids }));
   t.true(data.uids.length <= 255);
   t.deepEqual(JSON.parse(data.uids), uids);
+});
+
+test('APNs and FCM messages stay within 4096 bytes whatever the sender writes', async (t) => {
+  const saved = { ...config.pushNotifications };
+  t.teardown(() => Object.assign(config.pushNotifications, saved));
+  Object.assign(config.pushNotifications, {
+    fcmProjectId: 'push-test-123',
+    fcmServiceAccountPath: '/etc/forwardemail/firebase-service-account.json',
+    appleKeyPath: '/etc/forwardemail/apns.p8',
+    appleKeyId: 'APNSKEYID1',
+    appleTeamId: 'APNSTEAM01'
+  });
+
+  const control = String.fromCodePoint(1);
+  // (half an emoji, which JSON writes as six bytes like a control character)
+  const half = '\uD83D';
+  const encoded = `=?utf-8?B?${Buffer.from(control.repeat(270)).toString(
+    'base64'
+  )}?=`;
+  for (const text of [
+    control.repeat(270),
+    encoded,
+    half.repeat(270),
+    '\u6F22'.repeat(270),
+    '"'.repeat(270)
+  ]) {
+    const payload = buildPayload('newMessage', {
+      aliasId: 'a'.repeat(24),
+      mailbox: 'INBOX',
+      message: {
+        id: 'b'.repeat(24),
+        from: [{ name: text, address: 'sender@example.com' }],
+        subject: text,
+        snippet: text
+      }
+    });
+    t.false(payload.title.includes(control));
+    t.false(payload.data.subject.includes(control));
+
+    let note;
+    await deliverApns({ token: 'apns-device-token' }, payload, {
+      getProvider: () => ({
+        async send(value) {
+          note = value;
+          return { sent: [{}], failed: [] };
+        }
+      })
+    });
+    t.true(Buffer.byteLength(note.compile()) <= 4096);
+
+    let body;
+    await deliverFcm({ token: 'f'.repeat(163) }, payload, undefined, {
+      async fetch(url, options) {
+        body = options.body;
+        return { statusCode: 200, body: { text: async () => '' } };
+      },
+      GoogleAuthClass: class {
+        async getAccessToken() {
+          return 'test-access-token';
+        }
+      }
+    });
+    t.true(Buffer.byteLength(body) <= 4096);
+    t.is(JSON.parse(body).message.data.message_id, 'b'.repeat(24));
+  }
 });

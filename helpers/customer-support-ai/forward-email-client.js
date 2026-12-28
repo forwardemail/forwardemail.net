@@ -39,31 +39,6 @@ class ForwardEmailClient {
     }
   }
 
-  async listMessages(options = {}) {
-    try {
-      const response = await axios.get(`${this.apiBase}/v1/messages`, {
-        auth: {
-          username: this.aliasUsername,
-          password: this.aliasPassword
-        },
-        params: {
-          folder: options.folder || 'INBOX',
-          limit: options.limit || 100,
-          eml: false, // Exclude EML file
-          raw: false, // Exclude raw MIME
-          nodemailer: false, // Exclude parsed content
-          pagination: true, // Enable pagination
-          ...options
-        }
-      });
-
-      return response.data;
-    } catch (err) {
-      logger.error(err, { context: 'forward email list messages' });
-      throw err;
-    }
-  }
-
   /**
    * List ALL messages with automatic pagination
    * @param {Object} options - Options for listing messages
@@ -88,6 +63,7 @@ class ForwardEmailClient {
             eml: false,
             raw: false,
             nodemailer: false,
+            lightweight: true, // Include In-Reply-To and References
             pagination: true,
             ...options
           }

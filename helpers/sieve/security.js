@@ -894,25 +894,6 @@ class SieveRateLimiter {
   }
 
   /**
-   * Record a notification action
-   * @param {string} userId - The user ID
-   */
-  async recordNotification(userId) {
-    return this.checkNotification(userId);
-  }
-
-  /**
-   * Record a redirect action
-   * @param {string} userId - The user ID
-   * @param {string} address - The redirect address
-   */
-  async recordRedirect(userId, _address) {
-    // Note: _address reserved for future per-address tracking
-    const result = await this.checkRedirect(userId);
-    return result;
-  }
-
-  /**
    * Record a vacation response
    * @param {string} userId - The user ID
    * @param {string} recipient - The recipient address

@@ -81,7 +81,9 @@ async function validate(ctx, next) {
     throw Boom.badRequest(ctx.translateError('INVALID_KEY_VALUE'));
   }
 
+  // (an IPv6 address has colons of its own)
   if (
+    !isIP(ctx.request.body.value) &&
     ctx.request.body.value
       .split(':')
       .some((value) => !isFQDN(value) && !isEmail(value) && !isIP(value))

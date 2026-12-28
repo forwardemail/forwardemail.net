@@ -1532,14 +1532,26 @@ async function _runDeferredMaintenance(instance, db, session, checks) {
                   },
                   undeleted: 0
                 },
-                {
-                  mailbox: {
-                    $in: mailboxes.map((m) => m._id.toString())
-                  },
+                //
+                // In the folder for `days` (fewer than its retention as the
+                // mailbox fills up).  `rdate` is when the message was put in
+                // the folder plus the folder's retention; `created_at` is
+                // when it was first stored, which a move keeps, so alone it
+                // would purge an old message as soon as it is deleted.
+                //
+                ...mailboxes.map((m) => ({
+                  mailbox: m._id.toString(),
                   created_at: {
                     $lte: dayjs().subtract(days, 'days').toDate().toISOString()
+                  },
+                  rdate: {
+                    $lte: dayjs()
+                      .subtract(days, 'days')
+                      .add(m.retention || 0, 'ms')
+                      .toDate()
+                      .toISOString()
                   }
-                }
+                }))
               ]
             },
             limit: TRASH_PURGE_BATCH_SIZE

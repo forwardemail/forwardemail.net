@@ -150,7 +150,10 @@ async function ensurePaidToDate(ctx, next) {
               : { cc: config.alertsEmail }),
             subject
           },
-          locals: { message, locale: ctx.state.user[config.lastLocale] }
+          locals: {
+            message,
+            locale: ctx.state.user[config.lastLocaleField]
+          }
         });
       } catch (err) {
         // mark that we did not send this email

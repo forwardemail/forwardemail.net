@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const punycode = require('node:punycode');
+const { Buffer } = require('node:buffer');
+
 const bytes = require('@forwardemail/bytes');
 const isSANB = require('is-string-and-not-blank');
 const ms = require('ms');
@@ -74,7 +77,8 @@ function sendAlert(connection, message, attempts = 0) {
   }
 
   try {
-    connection.send(`* OK [ALERT] ${message}`);
+    // (written as 'binary', one byte per character, by imap-core)
+    connection.send(`* OK [ALERT] ${Buffer.from(message).toString('binary')}`);
   } catch (err) {
     logger.debug('Failed to send IMAP ALERT', { err });
   }
@@ -164,7 +168,7 @@ async function checkQuotaAlert(client, alias, aliasId, locale) {
     // queries of `isOverQuota`, one a sum over every alias of the domain,
     // on every sign in).
     //
-    const cache = await client.get(`alias_quota_v2:${aliasId}`);
+    const cache = await client.get(`alias_quota_v3:${aliasId}`);
     const json = cache ? JSON.parse(cache) : null;
     if (typeof json?.maxQuotaPerAlias === 'number') {
       maxQuotaPerAlias = json.maxQuotaPerAlias;
@@ -307,7 +311,9 @@ async function checkSmtpAlert(client, domain, aliasId, locale) {
       'IMAP_ALERT_SMTP_NOT_ENABLED',
       locale,
       domain.name,
-      `${config.urls.web}/my-account/domains/${domain.name}/verify-smtp`
+      `${config.urls.web}/my-account/domains/${punycode.toASCII(
+        domain.name
+      )}/verify-smtp`
     );
   } catch (err) {
     logger.debug('IMAP ALERT SMTP check error', { err });

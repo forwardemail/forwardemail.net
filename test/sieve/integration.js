@@ -9,8 +9,6 @@
  * test/mx/sieve.js which requires the full test infrastructure.
  */
 
-/* eslint-disable ava/no-ignored-test-files */
-
 const dayjs = require('dayjs-with-plugins');
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');

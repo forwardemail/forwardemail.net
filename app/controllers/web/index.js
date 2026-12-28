@@ -468,7 +468,8 @@ async function generateOpenGraphImage(ctx, next) {
 // never emailed, see helpers/alias-password-link.js).  A link for the owner
 // requires them to be logged in (so a link scanner cannot use it up) and
 // re-opens the password popup on the aliases page; a link for emailed
-// instructions opens the popup on the email client setup guide.
+// instructions shows a page with a button first (GET), which opens the popup
+// on the email client setup guide (POST).
 //
 async function regenerateAliasPassword(ctx) {
   const invalid = () =>
@@ -493,6 +494,14 @@ async function regenerateAliasPassword(ctx) {
       ctx.session.returnTo = ctx.originalUrl;
       ctx.flash('warning', ctx.translate('LOGIN_REQUIRED'));
       ctx.redirect(ctx.state.l('/login'));
+      return;
+    }
+
+    // (nor by a session that still owes its second factor, the same check as
+    // `ensureOtp` of @ladjs/policies)
+    if (ctx.state.user[config.passport.fields.otpEnabled] && !ctx.session.otp) {
+      ctx.session.returnTo = ctx.originalUrl;
+      ctx.redirect(ctx.state.l(config.loginOtpRoute));
       return;
     }
 
@@ -524,6 +533,15 @@ async function regenerateAliasPassword(ctx) {
       alias.emailed_instructions !== record.emailed_instructions
     )
       throw new Error('Emailed instructions do not match');
+
+    // a link that was emailed to someone else needs no login, so it is only
+    // used up by the button on this page (mail systems open links to check
+    // them)
+    if (record.emailed_instructions && ctx.method !== 'POST') {
+      ctx.state.aliasPasswordUsername = `${alias.name}@${domain.name}`;
+      await ctx.render('alias-password');
+      return;
+    }
 
     // the link is used up here, whatever happens next
     const password = await claimAliasPasswordLink(ctx.client, ctx.params.token);

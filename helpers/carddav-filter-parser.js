@@ -7,11 +7,24 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const RE2 = require('re2');
+
 const logger = require('#helpers/logger');
 const _ = require('#helpers/lodash');
 
+//
+// The start of a property in a vCard, up to the parameters it may have, e.g.
+// `item1.ADR;TYPE=HOME` (a quoted parameter may hold a ";" or ":")
+//
+const PARAMS = '(?:;(?:"[^"\\r\\n]*"|[^":;\\r\\n])*)*';
+const startOf = (propertyName) =>
+  `^(?:[^.:;\\r\\n]+\\.)?${propertyName}${PARAMS}`;
+
 class CardDAVFilterParser {
   constructor() {
+    // Compiled patterns of the query (each is tested on every contact)
+    this.patterns = new Map();
+
     // Map vCard properties to database fields
     this.propertyMap = {
       FN: 'fullName',
@@ -25,12 +38,6 @@ class CardDAVFilterParser {
     this.arrayProperties = {
       EMAIL: true,
       TEL: true
-    };
-
-    // Parameter mappings for array properties
-    this.parameterMap = {
-      TYPE: 'type',
-      PREF: 'pref'
     };
 
     // Whitelist of allowed property names for security
@@ -125,7 +132,7 @@ class CardDAVFilterParser {
    * @returns {Object} MongoDB query object
    */
   processPropFilter(propFilter) {
-    const propertyName = propFilter._attr?.name;
+    const propertyName = propFilter._attr?.name?.toUpperCase();
     if (!propertyName) {
       return {};
     }
@@ -138,20 +145,13 @@ class CardDAVFilterParser {
       return {};
     }
 
-    const dbField = this.propertyMap[propertyName];
-    if (!dbField) {
-      // Unknown property - search in content if it's a valid vCard property
-      if (this.isValidVCardProperty(propertyName)) {
-        return this.processContentPropFilter(propFilter, propertyName);
-      }
-
-      return {}; // Skip unknown properties
-    }
+    // (a property without a field of its own is searched in the vCard)
+    const dbField = this.propertyMap[propertyName] || 'content';
 
     const queries = [];
 
-    // Handle is-not-defined - Updated to work with normalized tags
-    if (propFilter['is-not-defined']) {
+    // Handle is-not-defined (an empty element is parsed as an empty string)
+    if (Object.hasOwn(propFilter, 'is-not-defined')) {
       queries.push(
         this.processIsNotDefined(
           propertyName,
@@ -180,7 +180,7 @@ class CardDAVFilterParser {
       : [];
 
     for (const paramFilter of paramFilters) {
-      queries.push(this.processParamFilter(propertyName, dbField, paramFilter));
+      queries.push(this.processParamFilter(propertyName, paramFilter));
     }
 
     // Combine queries for this property
@@ -193,74 +193,10 @@ class CardDAVFilterParser {
       return validQueries[0];
     }
 
-    return { $and: validQueries };
-  }
-
-  /**
-   * Process content-based prop-filter (for properties not extracted to fields)
-   * @param {Object} propFilter - The prop-filter element (previously card:prop-filter)
-   * @param {string} propertyName - vCard property name
-   * @returns {Object} MongoDB query object
-   */
-  processContentPropFilter(propFilter, propertyName) {
-    const queries = [];
-
-    // Handle is-not-defined - Updated to work with normalized tags
-    if (propFilter['is-not-defined']) {
-      const negateCondition =
-        propFilter['is-not-defined']._attr?.['negate-condition'] === 'yes';
-      if (negateCondition) {
-        // Property must exist in content
-        queries.push({
-          content: { $regex: `^${propertyName}:`, $options: 'm' }
-        });
-      } else {
-        // Property must not exist in content
-        queries.push({
-          content: { $not: new RegExp(`^${propertyName}:`, 'm') }
-        });
-      }
-    }
-
-    // Handle text-match elements - Updated to work with normalized tags
-    const textMatches = Array.isArray(propFilter['text-match'])
-      ? propFilter['text-match']
-      : propFilter['text-match']
-      ? [propFilter['text-match']]
-      : [];
-
-    for (const textMatch of textMatches) {
-      queries.push(
-        this.buildContentTextQuery(
-          propertyName,
-          textMatch._ || textMatch,
-          textMatch._attr?.['match-type'] || 'contains',
-          textMatch._attr?.collation || 'i;unicode-casemap'
-        )
-      );
-    }
-
-    // Handle param-filter elements - Updated to work with normalized tags
-    const paramFilters = Array.isArray(propFilter['param-filter'])
-      ? propFilter['param-filter']
-      : propFilter['param-filter']
-      ? [propFilter['param-filter']]
-      : [];
-
-    for (const paramFilter of paramFilters) {
-      queries.push(this.processContentParamFilter(propertyName, paramFilter));
-    }
-
-    const validQueries = queries.filter((q) => Object.keys(q).length > 0);
-    if (validQueries.length === 0) {
-      return {};
-    }
-
-    if (validQueries.length === 1) {
-      return validQueries[0];
-    }
-
-    return { $and: validQueries };
+    // (RFC 6352 section 10.5.1: "anyof" is the default)
+    return propFilter._attr.test === 'allof'
+      ? { $and: validQueries }
+      : { $or: validQueries };
   }
 
   /**
@@ -272,6 +208,13 @@ class CardDAVFilterParser {
    */
   processIsNotDefined(propertyName, dbField, isNotDefined) {
     const negateCondition = isNotDefined._attr?.['negate-condition'] === 'yes';
+
+    if (dbField === 'content') {
+      const query = {
+        content: { $regex: `${startOf(propertyName)}:`, $options: 'im' }
+      };
+      return negateCondition ? query : { $not: query };
+    }
 
     if (this.arrayProperties[propertyName]) {
       // For array properties
@@ -375,156 +318,74 @@ class CardDAVFilterParser {
   }
 
   /**
-   * Process a param-filter element
+   * Process a param-filter element (parameters are searched in the vCard, as
+   * the fields of a contact do not have those of each email and phone number)
    * @param {string} propertyName - vCard property name
-   * @param {string} dbField - Database field name
    * @param {Object} paramFilter - The param-filter element (previously card:param-filter)
    * @returns {Object} MongoDB query object
    */
-  processParamFilter(propertyName, dbField, paramFilter) {
+  processParamFilter(propertyName, paramFilter) {
     const paramName = paramFilter._attr?.name;
     if (!paramName) {
       return {};
     }
 
-    if (!this.arrayProperties[propertyName]) {
-      // For non-array properties, search in content
-      return this.processContentParamFilter(propertyName, paramFilter);
-    }
+    // Escape both paramName and searchValue to prevent ReDoS
+    const start = `${startOf(propertyName)};${_.escapeRegExp(paramName)}`;
 
-    const paramFieldName =
-      this.parameterMap[paramName] || paramName.toLowerCase();
-
-    // Handle is-not-defined for parameter - Updated to work with normalized tags
-    if (paramFilter['is-not-defined']) {
+    if (Object.hasOwn(paramFilter, 'is-not-defined')) {
       const negateCondition =
         paramFilter['is-not-defined']._attr?.['negate-condition'] === 'yes';
-      if (negateCondition) {
-        // Parameter must exist
-        return {
-          [dbField]: {
-            $elemMatch: {
-              [paramFieldName]: { $exists: true, $ne: null }
-            }
-          }
-        };
-      }
-
-      // Parameter must not exist
-      return {
-        $or: [
-          { [dbField]: { $size: 0 } },
-          {
-            [dbField]: {
-              $not: {
-                $elemMatch: {
-                  [paramFieldName]: { $exists: true, $ne: null }
-                }
-              }
-            }
-          }
-        ]
-      };
+      const query = { content: { $regex: `${start}[=;:]`, $options: 'im' } };
+      return negateCondition ? query : { $not: query };
     }
 
-    // Handle text-match for parameter - Updated to work with normalized tags
     const textMatch = paramFilter['text-match'];
-    if (textMatch) {
-      const searchValue = textMatch._ || textMatch;
-      const collation = textMatch._attr?.collation || 'i;unicode-casemap';
-      const matchType = textMatch._attr?.['match-type'] || 'contains';
-      const negateCondition = textMatch._attr?.['negate-condition'] === 'yes';
-
-      const isCaseInsensitive = collation.includes('i;');
-      const flags = isCaseInsensitive ? 'i' : '';
-      const regex = this.buildRegexPattern(searchValue, matchType, flags);
-
-      let query = {
-        [dbField]: {
-          $elemMatch: {
-            [paramFieldName]: regex
-          }
-        }
-      };
-
-      if (negateCondition) {
-        query = { $not: query };
-      }
-
-      return query;
-    }
-
-    return {};
-  }
-
-  /**
-   * Process parameter filter for content-based properties
-   * @param {string} propertyName - vCard property name
-   * @param {Object} paramFilter - The param-filter element (previously card:param-filter)
-   * @returns {Object} MongoDB query object
-   */
-  processContentParamFilter(propertyName, paramFilter) {
-    const paramName = paramFilter._attr?.name;
-    if (!paramName) {
+    const searchValue = textMatch?._ || textMatch;
+    if (!searchValue || typeof searchValue !== 'string') {
       return {};
     }
 
-    // Updated to work with normalized tags
-    const textMatch = paramFilter['text-match'];
-
-    if (!textMatch) {
-      return {};
-    }
-
-    const searchValue = textMatch._ || textMatch;
     const collation = textMatch._attr?.collation || 'i;unicode-casemap';
     const matchType = textMatch._attr?.['match-type'] || 'contains';
     const negateCondition = textMatch._attr?.['negate-condition'] === 'yes';
-
-    const isCaseInsensitive = collation.includes('i;');
-    const flags = isCaseInsensitive ? 'im' : 'm';
-
-    // Build regex to match parameter in vCard content based on match type
-    // Escape both paramName and searchValue to prevent ReDoS
-    const escapedParamName = _.escapeRegExp(paramName);
     const escapedValue = _.escapeRegExp(searchValue);
+
+    // (a parameter may have a list of values, e.g. `TYPE=WORK,VOICE`)
+    const first = '=(?:[^:;\\r\\n]*,)?"?';
+    const any = '=[^:;\\r\\n]*';
+    const last = '"?[,;:]';
     let pattern;
 
     switch (matchType) {
       case 'equals': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedParamName}=${escapedValue}(?:[;:]|$)`;
-        break;
-      }
-
-      case 'contains': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedParamName}=[^;:]*${escapedValue}`;
+        pattern = `${start}${first}${escapedValue}${last}`;
         break;
       }
 
       case 'starts-with': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedParamName}=${escapedValue}`;
+        pattern = `${start}${first}${escapedValue}`;
         break;
       }
 
       case 'ends-with': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedParamName}=[^;:]*${escapedValue}(?:[;:]|$)`;
+        pattern = `${start}${any}${escapedValue}${last}`;
         break;
       }
 
       default: {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedParamName}=[^;:]*${escapedValue}`;
+        pattern = `${start}${any}${escapedValue}`;
       }
     }
 
-    let query = {
-      content: { $regex: pattern, $options: flags }
+    const query = {
+      content: {
+        $regex: pattern,
+        $options: collation.includes('i;') ? 'im' : 'm'
+      }
     };
 
-    if (negateCondition) {
-      query = { $not: query };
-    }
-
-    return query;
+    return negateCondition ? { $not: query } : query;
   }
 
   /**
@@ -628,31 +489,104 @@ class CardDAVFilterParser {
     let pattern;
     switch (matchType) {
       case 'equals': {
-        pattern = `^${propertyName}:${escapedValue}$`;
+        pattern = `${startOf(propertyName)}:${escapedValue}$`;
         break;
       }
 
       case 'contains': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedValue}`;
+        pattern = `${startOf(propertyName)}:[^\\r\\n]*${escapedValue}`;
         break;
       }
 
       case 'starts-with': {
-        pattern = `^${propertyName}:${escapedValue}`;
+        pattern = `${startOf(propertyName)}:${escapedValue}`;
         break;
       }
 
       case 'ends-with': {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedValue}$`;
+        pattern = `${startOf(propertyName)}:[^\\r\\n]*${escapedValue}$`;
         break;
       }
 
       default: {
-        pattern = `^${propertyName}:[^\\r\\n]*${escapedValue}`;
+        pattern = `${startOf(propertyName)}:[^\\r\\n]*${escapedValue}`;
       }
     }
 
     return { content: { $regex: pattern, $options: flags } };
+  }
+
+  /**
+   * Check if a contact matches a query from parseFilter
+   * @param {Object} contact - Contact (or an item of one of its arrays)
+   * @param {Object} query - MongoDB query object
+   * @returns {boolean} True if the contact matches
+   */
+  matches(contact, query) {
+    return Object.entries(query).every(([key, value]) => {
+      if (key === '$and') return value.every((q) => this.matches(contact, q));
+      if (key === '$or') return value.some((q) => this.matches(contact, q));
+      if (key === '$not') return !this.matches(contact, value);
+      return this.matchesCondition(contact[key] ?? null, value);
+    });
+  }
+
+  /**
+   * Check if the value of a field matches its condition in a query
+   * @param {*} actual - Value of the field
+   * @param {*} condition - Value to equal, or object of operators
+   * @returns {boolean} True if the value matches
+   */
+  matchesCondition(actual, condition) {
+    if (condition === null || typeof condition !== 'object')
+      return actual === condition;
+
+    return Object.entries(condition).every(([operator, expected]) => {
+      switch (operator) {
+        case '$regex': {
+          const key = `${condition.$options}/${expected}`;
+          let pattern = this.patterns.get(key);
+          if (!pattern) {
+            pattern = new RE2(expected, condition.$options);
+            this.patterns.set(key, pattern);
+          }
+
+          // (a long line of a vCard is folded, so it is unfolded first, and
+          //  lines end with "\n" as that is all `^` and `$` of RE2 know)
+          return pattern.test(
+            (actual ?? '').replace(/\r\n?/g, '\n').replace(/\n[ \t]/g, '')
+          );
+        }
+
+        case '$options': {
+          return true;
+        }
+
+        case '$exists': {
+          return (actual !== null) === expected;
+        }
+
+        case '$nin': {
+          return !expected.includes(actual);
+        }
+
+        case '$size': {
+          return actual?.length === expected;
+        }
+
+        case '$elemMatch': {
+          return Boolean(actual?.some((item) => this.matches(item, expected)));
+        }
+
+        case '$not': {
+          return !this.matchesCondition(actual, expected);
+        }
+
+        default: {
+          throw new TypeError(`Unsupported operator: ${operator}`);
+        }
+      }
+    });
   }
 
   /**
@@ -662,49 +596,6 @@ class CardDAVFilterParser {
    */
   escapeRegex(string) {
     return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
-  /**
-   * Check if a property name is a valid vCard property
-   * @param {string} propertyName - Property name to check
-   * @returns {boolean} True if valid vCard property
-   */
-  isValidVCardProperty(propertyName) {
-    const validProperties = [
-      'FN',
-      'N',
-      'NICKNAME',
-      'PHOTO',
-      'BDAY',
-      'ANNIVERSARY',
-      'GENDER',
-      'ADR',
-      'TEL',
-      'EMAIL',
-      'IMPP',
-      'LANG',
-      'TZ',
-      'GEO',
-      'TITLE',
-      'ROLE',
-      'LOGO',
-      'ORG',
-      'MEMBER',
-      'RELATED',
-      'CATEGORIES',
-      'NOTE',
-      'PRODID',
-      'REV',
-      'SOUND',
-      'UID',
-      'CLIENTPIDMAP',
-      'URL',
-      'KEY',
-      'FBURL',
-      'CALADRURI',
-      'CALURI'
-    ];
-    return validProperties.includes(propertyName.toUpperCase());
   }
 }
 

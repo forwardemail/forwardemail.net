@@ -12,7 +12,8 @@ const allFilePatterns = [
   'test/**/*.js',
   'test/**/**/*.js',
   '!test/utils.js',
-  '!test/sieve/**/*.js',
+  // (the other sieve tests use node:test, see `testSieve` in package-scripts.js)
+  '!test/sieve/!(auth|integration|e2e).js',
   // test/visual/sweep.js is a standalone puppeteer CLI (it reads process.argv
   // and calls process.exit), not an AVA test — AVA rejects the process.exit and
   // fails the run, so it is excluded here the same way test/utils.js is.
@@ -33,6 +34,9 @@ function walkSync(dir, results) {
 
   return results;
 }
+
+// (these sieve tests use AVA, the others node:test, see `allFilePatterns`)
+const AVA_SIEVE_TESTS = /^test\/sieve\/(auth|integration|e2e)\.js$/;
 
 // Count test declarations in a file (approximate weight)
 function countTests(filePath) {
@@ -67,7 +71,11 @@ function getFiles() {
   // Resolve all test files manually (no external glob dependency)
   const all = walkSync('test', [])
     .map((f) => f.split(path.sep).join('/'))
-    .filter((f) => !f.startsWith('test/sieve/') && f !== 'test/utils.js')
+    .filter(
+      (f) =>
+        (!f.startsWith('test/sieve/') || AVA_SIEVE_TESTS.test(f)) &&
+        f !== 'test/utils.js'
+    )
     .sort();
 
   // Weighted distribution: sort files by test count (heaviest first),

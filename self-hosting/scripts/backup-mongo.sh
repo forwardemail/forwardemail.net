@@ -2,6 +2,8 @@
 
 set -e  # Exit script on any error
 
+# (aws is a snap, whose directory cron does not have in PATH on every host)
+export PATH="$PATH:/snap/bin"
 
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M")
 RETENTION_DAYS=7

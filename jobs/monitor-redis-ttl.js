@@ -42,7 +42,7 @@ const MONITORED_PREFIXES = [
   'v1_settings:',
   'v1_max_forwarded:',
   'vacuum_check:',
-  'alias_quota_v2:',
+  'alias_quota_v3:',
   'backscatter:',
   'whois:'
 ];

@@ -56,8 +56,17 @@ should_send_alert() {
         fi
     fi
 
-    touch "$lockfile" 2>/dev/null || true
     return 0
+}
+
+# Commit the local cooldown only after the shared sender has accepted the email.
+record_alert_sent() {
+    local lockfile="$LOCK_DIR/open-ports-monitor.lock"
+
+    if ! touch "$lockfile"; then
+        log_message "ERROR: Failed to record open ports alert cooldown"
+        return 1
+    fi
 }
 
 # Send email alert
@@ -67,10 +76,14 @@ send_alert() {
 
     log_message "Sending alert: $subject"
 
-    if [ -x /usr/local/bin/send-rate-limited-email.sh ]; then
-        /usr/local/bin/send-rate-limited-email.sh "open-ports-monitor" "$subject" "$body"
-    else
+    if [ ! -x /usr/local/bin/send-rate-limited-email.sh ]; then
         log_message "ERROR: send-rate-limited-email.sh not found"
+        return 1
+    fi
+
+    if ! /usr/local/bin/send-rate-limited-email.sh "open-ports-monitor" "$subject" "$body"; then
+        log_message "ERROR: Failed to queue open ports alert"
+        return 1
     fi
 }
 
@@ -171,18 +184,10 @@ initialize_state() {
     return 0
 }
 
-# Compare port lists
-compare_ports() {
-    local old_ports="$1"
-    local new_ports="$2"
-
-    # Find new ports
-    local new=$(comm -13 <(echo "$old_ports" | sort -n) <(echo "$new_ports" | sort -n))
-
-    # Find closed ports
-    local closed=$(comm -23 <(echo "$old_ports" | sort -n) <(echo "$new_ports" | sort -n))
-
-    echo "$new|$closed"
+# Get the ports that are only in the second of two lists
+# (comm needs both in the same, lexical, order)
+get_added_ports() {
+    comm -13 <(echo "$1" | sort) <(echo "$2" | sort) | sort -n
 }
 
 # Send port change alert
@@ -346,10 +351,8 @@ main() {
     local old_ports=$(cat "$PORTS_STATE_FILE")
 
     # Compare port lists
-    local changes=$(compare_ports "$old_ports" "$new_ports")
-
-    local new=$(echo "$changes" | cut -d'|' -f1)
-    local closed=$(echo "$changes" | cut -d'|' -f2)
+    local new=$(get_added_ports "$old_ports" "$new_ports")
+    local closed=$(get_added_ports "$new_ports" "$old_ports")
 
     # Count changes (handle empty strings properly)
     local new_count
@@ -363,20 +366,31 @@ main() {
     else
         log_message "Port changes detected: $new_count new, $closed_count closed"
 
-        # Send alert if rate limit allows
-        if should_send_alert; then
-            send_port_alert "$new" "$closed" "$new_ports"
+        # Preserve the previous baseline during a local cooldown so this change
+        # remains pending and can be emailed by a later timer run.
+        if ! should_send_alert; then
+            log_message "Port changes remain pending until the local alert cooldown expires"
+            return 0
         fi
 
-        # Update state file
-        echo "$new_ports" > "$PORTS_STATE_FILE"
+        # Commit both the local cooldown and port baseline only after the
+        # shared sender has accepted (or intentionally suppressed) the email.
+        if ! send_port_alert "$new" "$closed" "$new_ports" || ! record_alert_sent; then
+            log_message "ERROR: Port changes remain pending because their alert was not committed"
+            return 1
+        fi
+
+        if ! printf '%s\n' "$new_ports" > "$PORTS_STATE_FILE"; then
+            log_message "ERROR: Failed to update stored open ports"
+            return 1
+        fi
     fi
 
     log_message "=== Open Ports Monitor Completed ==="
 }
 
-# Run main function
-main
+# Run main function and preserve delivery/state failures for systemd OnFailure.
+main || exit 1
 
 # Explicit exit
 exit 0

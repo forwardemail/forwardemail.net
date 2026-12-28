@@ -135,16 +135,17 @@ async function getForwardingConfiguration({
       aliasQuery = {
         domain: domain._id
       };
-      // if domain doesn't have wildcard nor regex then add `name` to query
-      // (a majority of domains don't have wildcards nor regular expressions)
+      // if domain doesn't have regex then add `name` to query
+      // (a majority of domains don't have regular expressions)
       if (
         username &&
         typeof domain.has_catchall === 'boolean' &&
-        !domain.has_catchall &&
         typeof domain.has_regex === 'boolean' &&
         !domain.has_regex
       ) {
-        aliasQuery.name = { $in: usernameNames };
+        aliasQuery.name = {
+          $in: domain.has_catchall ? [...usernameNames, '*'] : usernameNames
+        };
       }
     }
   }
@@ -154,12 +155,14 @@ async function getForwardingConfiguration({
 
   // (looked up by name: the alias named as given was used, and the one
   // decoded from punycode only when there was none)
-  const isLookupByName = Boolean(aliasQuery.name);
+  // (not with a catch-all, which has both forms of the name used)
+  const isLookupByName =
+    Boolean(aliasQuery.name) && !aliasQuery.name.$in.includes('*');
 
   // eslint-disable-next-line unicorn/no-array-callback-reference
   let aliases = await Aliases.find(aliasQuery)
     .select(
-      'id user has_imap has_pgp public_key has_smime smime_certificate recipients name is_enabled error_code_if_disabled has_recipient_verification verified_recipients vacation_responder'
+      'id user has_imap has_pgp public_key has_smime smime_certificate recipients name is_enabled error_code_if_disabled has_recipient_verification verified_recipients vacation_responder has_wkd_disabled'
     )
     .lean()
     .exec();
@@ -370,8 +373,9 @@ async function getForwardingConfiguration({
           .catch((err) => logger.error(err));
       }
 
-      // suspend forwarding by returning empty array (which causes 421 retry)
-      return {};
+      // suspend forwarding (`getForwardingAddresses` has the sender retry)
+      // (not a part of the response of the lookup API)
+      return Object.defineProperty({}, 'is_past_due', { value: true });
     }
 
     // if the count was not zero and
@@ -442,7 +446,9 @@ async function getForwardingConfiguration({
         isValid = false;
       else if (
         _.isDate(alias?.vacation_responder?.end_date) &&
-        Date.now() > new Date(alias.vacation_responder.end_date).getTime()
+        // (the end date is the last day it replies)
+        Date.now() >
+          dayjs(alias.vacation_responder.end_date).endOf('day').valueOf()
       )
         isValid = false;
       if (isValid) {

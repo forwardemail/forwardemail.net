@@ -67,7 +67,11 @@ const {
 } = require('#helpers/get-s3-client');
 const isTimeoutError = require('#helpers/is-timeout-error');
 const { isTemporaryDnsError } = require('#helpers/is-retryable-error');
-const { encrypt, decrypt } = require('#helpers/encrypt-decrypt');
+const {
+  encrypt,
+  decrypt,
+  decryptIfEncrypted
+} = require('#helpers/encrypt-decrypt');
 const {
   hasReputableDNS,
   respondsToHTTP
@@ -988,10 +992,35 @@ Domains.pre('validate', function (next) {
 //
 Domains.pre('validate', async function (next) {
   try {
-    // If custom S3 is disabled, skip validation
-    if (!this.has_custom_s3) {
-      return next();
+    //
+    // Encrypt the credentials that were set (also while custom S3 is off, as
+    // they are kept for when it is turned on).
+    //
+    // A client re-sending the credentials it already saved (e.g. an API PUT
+    // with the full settings) is not a change: keep the stored ciphertext so
+    // the domain admins are not emailed that the keys were updated and the
+    // bucket is not re-validated for nothing.
+    //
+    for (const field of ['s3_access_key_id', 's3_secret_access_key']) {
+      if (!isSANB(this[field]) || !this.isModified(field)) continue;
+      const stored = this[`__${field}`];
+      const isSame =
+        !this.isNew &&
+        isSANB(stored) &&
+        decryptIfEncrypted(stored) === this[field];
+      if (isSame && stored !== this[field]) {
+        this[field] = stored;
+        this.unmarkModified(field);
+        continue;
+      }
+
+      this[field] = encrypt(this[field]);
+      // (it was stored in plain text, and is the same key)
+      if (isSame) this[`__${field}`] = this[field];
     }
+
+    // If custom S3 is disabled, skip validation
+    if (!this.has_custom_s3) return next();
 
     // Validate that required fields are present when custom S3 is enabled.
     // NOTE: s3_access_key_id and s3_secret_access_key have `select: false`
@@ -1057,37 +1086,8 @@ Domains.pre('validate', async function (next) {
     }
 
     //
-    // A client re-sending the credentials it already saved (e.g. an API PUT
-    // with the full settings) is not a change: keep the stored ciphertext so
-    // the domain admins are not emailed that the keys were updated and the
-    // bucket is not re-validated for nothing.
-    //
-    for (const field of ['s3_access_key_id', 's3_secret_access_key']) {
-      const stored = this[`__${field}`];
-      if (
-        !this.isNew &&
-        isSANB(stored) &&
-        isSANB(this[field]) &&
-        this.isModified(field) &&
-        this[field] !== stored
-      ) {
-        let plaintext;
-        try {
-          plaintext = decrypt(stored);
-        } catch {
-          plaintext = stored;
-        }
-
-        if (plaintext === this[field]) {
-          this[field] = stored;
-          this.unmarkModified(field);
-        }
-      }
-    }
-
-    //
     // Track whether credentials were modified so we know
-    // whether to run the HeadBucket validation after encryption
+    // whether to run the HeadBucket validation
     //
     const credentialsModified =
       this.isModified('s3_access_key_id') ||
@@ -1095,19 +1095,6 @@ Domains.pre('validate', async function (next) {
       this.isModified('s3_endpoint') ||
       this.isModified('s3_bucket') ||
       this.isModified('s3_region');
-
-    // Encrypt the access key ID if it was modified
-    if (isSANB(this.s3_access_key_id) && this.isModified('s3_access_key_id')) {
-      this.s3_access_key_id = encrypt(this.s3_access_key_id);
-    }
-
-    // Encrypt the secret access key if it was modified
-    if (
-      isSANB(this.s3_secret_access_key) &&
-      this.isModified('s3_secret_access_key')
-    ) {
-      this.s3_secret_access_key = encrypt(this.s3_secret_access_key);
-    }
 
     //
     // If any S3 credentials or config were modified, validate them
@@ -1635,8 +1622,12 @@ Domains.pre('validate', function (next) {
     );
   }
 
-  // Auto-generate text portion if blank
-  if (isSANB(domain.custom_verification.text)) {
+  // Auto-generate text portion if blank (or if it is of a previous HTML)
+  if (
+    isSANB(domain.custom_verification.text) &&
+    (domain.isModified('custom_verification.text') ||
+      !domain.isModified('custom_verification.html'))
+  ) {
     domain.custom_verification.text = striptags(
       domain.custom_verification.text
     );
@@ -2906,9 +2897,8 @@ async function getVerificationResults(domain, resolver, purgeCache = false) {
               )
             );
             txt = false;
-          }
-
-          if (errors.length === 0 && result.errors.length === 0) {
+          } else if (result.errors.length === 0) {
+            // (not `errors`, which the NS and MX checks add to meanwhile)
             txt = true;
           }
         } else if (
@@ -3043,7 +3033,10 @@ async function getVerificationResults(domain, resolver, purgeCache = false) {
               domain.name
             )
           );
-          error.has_multiple_exchanges = hasAllExchanges;
+          // (some of the exchanges are ours, and some are not)
+          error.has_multiple_exchanges = exchanges.some((exchange) =>
+            config.exchanges.includes(exchange)
+          );
           errors.push(error);
         } else if (hasAllExchanges) {
           mx = true;
@@ -3798,11 +3791,62 @@ async function getMaxQuota(
 
 Domains.statics.getMaxQuota = getMaxQuota;
 
+async function sumStorageUsed(domainIds, locale) {
+  // Safeguard
+  if (domainIds.length === 0) {
+    throw Boom.badRequest(
+      i18n.translateError('DOMAIN_DOES_NOT_EXIST_ANYWHERE', locale)
+    );
+  }
+
+  if (typeof conn?.models?.Aliases?.aggregate !== 'function') {
+    throw new TypeError('Aliases model is not ready');
+  }
+
+  const results = await conn.models.Aliases.aggregate([
+    {
+      $match: {
+        domain: {
+          $in: domainIds
+        }
+      }
+    },
+    {
+      $project: {
+        _id: 0,
+        storage_used: 1
+      }
+    },
+    {
+      $group: {
+        _id: null,
+        storage_used: {
+          $sum: '$storage_used'
+        }
+      }
+    }
+  ]);
+
+  // Results [ { _id: '', storage_used: 91360 } ] or []
+  if (
+    results.length > 1 ||
+    (results.length === 1 &&
+      (typeof results[0] !== 'object' ||
+        typeof results[0].storage_used !== 'number'))
+  ) {
+    throw Boom.badRequest(
+      i18n.translateError('DOMAIN_DOES_NOT_EXIST_ANYWHERE', locale)
+    );
+  }
+
+  return results.length === 1 ? results[0].storage_used : 0;
+}
+
 async function getStorageUsed(
   _id,
   _locale,
   aliasesOnly = false,
-  { domain: _domain } = {}
+  { domain: _domain, pooledStorage } = {}
 ) {
   //
   // calculate storage used across entire domain and its admin users domains
@@ -3922,72 +3966,34 @@ async function getStorageUsed(
     );
   }
 
-  // Now get all domains where $elemMatch is the admin user id and group is admin
-  const domainIds = aliasesOnly
-    ? [_id]
-    : await this.distinct('_id', {
+  // NOTE: with an `_id` that is a string this matches no alias (an aggregation
+  //       is not cast), so only the MX server, which has the domain's ObjectId,
+  //       applies the quota of the whole domain; IMAP, the API and DAV apply
+  //       that of the alias alone
+  if (aliasesOnly) return sumStorageUsed([_id], locale);
+
+  const adminIds = adminMembers.map((m) => m.user._id);
+
+  const getPooledStorage = async () =>
+    sumStorageUsed(
+      // Get all domains where $elemMatch is the admin user id and group is admin
+      await this.distinct('_id', {
         members: {
           $elemMatch: {
-            user: { $in: adminMembers.map((m) => m.user._id) },
+            user: { $in: adminIds },
             group: 'admin'
           }
         }
-      });
-
-  // Safeguard
-  if (domainIds.length === 0) {
-    throw Boom.badRequest(
-      i18n.translateError('DOMAIN_DOES_NOT_EXIST_ANYWHERE', locale)
+      }),
+      locale
     );
-  }
 
-  let storageUsed = 0;
-
-  if (domainIds.length > 0) {
-    if (typeof conn?.models?.Aliases?.aggregate !== 'function') {
-      throw new TypeError('Aliases model is not ready');
-    }
-
-    const results = await conn.models.Aliases.aggregate([
-      {
-        $match: {
-          domain: {
-            $in: domainIds
-          }
-        }
-      },
-      {
-        $project: {
-          _id: 0,
-          storage_used: 1
-        }
-      },
-      {
-        $group: {
-          _id: null,
-          storage_used: {
-            $sum: '$storage_used'
-          }
-        }
-      }
-    ]);
-
-    // Results [ { _id: '', storage_used: 91360 } ] or []
-    if (
-      results.length > 1 ||
-      (results.length === 1 &&
-        (typeof results[0] !== 'object' ||
-          typeof results[0].storage_used !== 'number'))
-    ) {
-      throw Boom.badRequest(
-        i18n.translateError('DOMAIN_DOES_NOT_EXIST_ANYWHERE', locale)
-      );
-    }
-
-    if (results.length === 1) storageUsed += results[0].storage_used;
-  }
-
-  return storageUsed;
+  // the domains of a list with the same admins have the same pool, which is
+  // read once for all of them (`pooledStorage` is a Map kept for the list)
+  if (!pooledStorage) return getPooledStorage();
+  const key = adminIds.map(String).sort().join(',');
+  if (!pooledStorage.has(key)) pooledStorage.set(key, getPooledStorage());
+  return pooledStorage.get(key);
 }
 
 Domains.statics.getStorageUsed = getStorageUsed;

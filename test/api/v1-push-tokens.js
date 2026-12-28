@@ -882,3 +882,30 @@ test('POST /v1/push-tokens > accepts credentials from a same-site page or a cros
     t.is(res.status, 201, `${site} ${mode} ${type}`);
   }
 });
+
+test('DELETE /v1/push-tokens > takes alias_id from the query string with an API token', async (t) => {
+  const { user, alias } = await createTestAlias(t);
+  const auth = createApiTokenAuth(user[config.userFields.apiToken]);
+
+  const ids = [];
+  for (const token of ['1'.repeat(64), '2'.repeat(64)]) {
+    const res = await t.context.api
+      .post('/v1/push-tokens')
+      .set('Authorization', auth)
+      .send({ platform: 'apns', token, alias_id: alias._id.toString() });
+    t.is(res.status, 201);
+    ids.push(res.body.id);
+  }
+
+  // (a DELETE without a body)
+  let res = await t.context.api
+    .delete(`/v1/push-tokens/${ids[0]}?alias_id=${alias._id}`)
+    .set('Authorization', auth);
+  t.is(res.status, 204);
+
+  res = await t.context.api
+    .delete(`/v1/push-tokens?alias_id=${alias._id}`)
+    .set('Authorization', auth);
+  t.is(res.status, 200);
+  t.is(res.body.deleted_count, 1);
+});

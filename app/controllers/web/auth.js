@@ -230,7 +230,7 @@ async function login(ctx, next) {
           ctx.locale = ctx.request.locale;
         }
 
-        const greeting = 'Welcome back';
+        const greeting = ctx.request.t('Welcome back');
 
         if (user) {
           await ctx.login(user);
@@ -955,12 +955,13 @@ async function verify(ctx) {
   // after their last attempt to get a verification email
   const resend = ctx.method === 'GET' && boolean(ctx.query.resend);
 
-  if (
-    !ctx.state.user[config.userFields.verificationPin] ||
-    !ctx.state.user[config.userFields.verificationPinExpiresAt] ||
-    ctx.state.user[config.userFields.verificationPinHasExpired] ||
-    resend
-  ) {
+  // (whether the code emailed before still works)
+  const hasCode =
+    ctx.state.user[config.userFields.verificationPin] &&
+    ctx.state.user[config.userFields.verificationPinExpiresAt] &&
+    !ctx.state.user[config.userFields.verificationPinHasExpired];
+
+  if (!hasCode || resend) {
     try {
       ctx.state.user = await sendVerificationEmail(ctx);
     } catch (err) {
@@ -990,6 +991,8 @@ async function verify(ctx) {
       ctx.logger.error(err);
       if (ctx.accepts('html')) {
         ctx.flash('warning', err.message);
+        // (asked for a new code too soon: the one they have is entered here)
+        if (hasCode) return ctx.render('verify');
         ctx.redirect(redirectTo);
       } else {
         ctx.body = { message: err.message };

@@ -46,7 +46,6 @@ function handleBulkReply() {
 }
 
 async function handleSubmitBulkReply() {
-  console.log('testing');
   const checkboxes = $('#table-inquiries input[type="checkbox"]:checked');
   const inquiries = checkboxes
     .map(function () {
@@ -56,7 +55,8 @@ async function handleSubmitBulkReply() {
 
   const ids = inquiries.map((inquiry) => inquiry.id);
 
-  const message = $('#textarea-bulk-reply-message').val();
+  // (a modal opened before the table was last replaced stays on the page)
+  const message = $(this).closest('.modal').find('textarea').val();
 
   try {
     spinner.show();
@@ -80,4 +80,5 @@ async function handleSubmitBulkReply() {
 }
 
 $('#table-inquiries').on('click', '#bulk-reply-button', handleBulkReply);
-$('#submit-bulk-reply').on('click', handleSubmitBulkReply);
+// (the modal is replaced with the table, and moved to the body as it opens)
+$('body').on('click', '#submit-bulk-reply', handleSubmitBulkReply);

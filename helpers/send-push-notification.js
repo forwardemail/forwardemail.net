@@ -455,18 +455,20 @@ function formatSenderString(from) {
  * Decode RFC 2047 encoded-words (e.g. "=?utf-8?Q?Mercury?=") in a header
  * value. The IMAP append path sends WildDuck's parsedHeader, which leaves
  * address names encoded, and a lock screen must never show the raw encoding.
- * Values that are already decoded pass through unchanged.
+ * Values that are already decoded pass through unchanged, except that control
+ * characters (six bytes each in JSON, of the 4096 a push can have) are spaces.
  * @param {string} value - Header value
  * @returns {string} Decoded and trimmed value
  */
 function decodeHeaderValue(value) {
   if (typeof value !== 'string') return '';
-  if (!value.includes('=?')) return value.trim();
-  try {
-    return libmime.decodeWords(value).trim();
-  } catch {
-    return value.trim();
+  if (value.includes('=?')) {
+    try {
+      value = libmime.decodeWords(value);
+    } catch {}
   }
+
+  return value.replace(/\p{Cc}+/gu, ' ').trim();
 }
 
 /**
@@ -628,7 +630,7 @@ function buildPayload(event, data) {
     const snippet =
       typeof data.message.snippet === 'string' &&
       data.message.snippet.length > 0
-        ? data.message.snippet.replace(/\s+/g, ' ').trim()
+        ? data.message.snippet.replace(/[\s\p{Cc}]+/gu, ' ').trim()
         : '';
     body = snippet
       ? `${subject}\n${snippet}`.slice(0, MAX_BODY_LENGTH)
@@ -684,7 +686,10 @@ function buildPayload(event, data) {
       : '';
   const safeSnippet =
     data.message && typeof data.message.snippet === 'string'
-      ? data.message.snippet.replace(/\s+/g, ' ').trim().slice(0, 255)
+      ? data.message.snippet
+          .replace(/[\s\p{Cc}]+/gu, ' ')
+          .trim()
+          .slice(0, 255)
       : '';
   return {
     title,
@@ -768,7 +773,8 @@ async function deliverApns(
   const note = new apn.Notification();
   note.topic = bundleId;
   note.expiry = Math.floor(Date.now() / 1000) + 86400; // 24 hours
-  note.payload = payload.data;
+  const { title, body, data } = fitPlaintextPush(payload);
+  note.payload = data;
 
   if (payload.silent === true) {
     //
@@ -787,10 +793,7 @@ async function deliverApns(
   } else {
     note.pushType = 'alert';
     note.priority = 10;
-    note.alert = {
-      title: String(payload.title).slice(0, 128),
-      body: String(payload.body).slice(0, 256)
-    };
+    note.alert = { title, body };
     note.sound = 'default';
   }
 
@@ -862,19 +865,17 @@ async function deliverFcm(
   // displays nothing — the only way to keep a silent event silent on Android.
   //
   const silent = payload.silent === true;
+  const { title, body, data } = fitPlaintextPush(payload);
   const message = {
     message: {
       token: tokenDoc.token,
       ...(silent
         ? {}
         : {
-            notification: {
-              title: String(payload.title).slice(0, 128),
-              body: String(payload.body).slice(0, 256)
-            }
+            notification: { title, body }
           }),
       data: Object.fromEntries(
-        Object.entries(payload.data)
+        Object.entries(data)
           .filter(([k]) => !isFcmReservedDataKey(String(k)))
           .map(([k, v]) => [String(k).slice(0, 64), String(v).slice(0, 255)])
       ),
@@ -976,9 +977,12 @@ const SHRINKABLE_PUSH_FIELDS = [
   'title'
 ];
 
-function fitEncryptedPushBody(object) {
+function fitEncryptedPushBody(
+  object,
+  maxBytes = MAX_ENCRYPTED_PUSH_BODY_BYTES
+) {
   let json = JSON.stringify(object);
-  while (Buffer.byteLength(json) > MAX_ENCRYPTED_PUSH_BODY_BYTES) {
+  while (Buffer.byteLength(json) > maxBytes) {
     let longest = null;
     for (const field of SHRINKABLE_PUSH_FIELDS) {
       if (
@@ -998,6 +1002,30 @@ function fitEncryptedPushBody(object) {
   }
 
   return json;
+}
+
+// APNs and FCM refuse a message over 4096 bytes too, which would count as a
+// delivery failure in the same way. This leaves room for the device token and
+// the fields that `deliverApns` and `deliverFcm` add.
+const MAX_PLAINTEXT_PUSH_BYTES = 3500;
+
+function fitPlaintextPush(payload) {
+  const { title, body, ...data } = JSON.parse(
+    fitEncryptedPushBody(
+      {
+        ...payload.data,
+        // (a silent event is sent without them)
+        ...(payload.silent === true
+          ? {}
+          : {
+              title: String(payload.title).slice(0, 128),
+              body: String(payload.body).slice(0, 256)
+            })
+      },
+      MAX_PLAINTEXT_PUSH_BYTES
+    )
+  );
+  return { title, body, data };
 }
 
 // A push service answers with a short status body; anything past this is

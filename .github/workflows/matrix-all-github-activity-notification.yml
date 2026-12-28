@@ -141,8 +141,8 @@ jobs:
           CHECK_RUN_URL: ${{ github.event.check_run.html_url }}
           CHECK_SUITE_CONCLUSION: ${{ github.event.check_suite.conclusion }}
           CHECK_SUITE_URL: ${{ github.event.check_suite.html_url }}
-          PACKAGE_NAME: ${{ github.event.package.name }}
-          PACKAGE_URL: ${{ github.event.package.html_url }}
+          PACKAGE_NAME: ${{ github.event.registry_package.name }}
+          PACKAGE_URL: ${{ github.event.registry_package.html_url }}
           STATUS_STATE: ${{ github.event.state }}
           TARGET_URL: ${{ github.event.target_url }}
           REPO_URL: ${{ github.event.repository.html_url }}

@@ -67,6 +67,10 @@ export async function runPreflight(opts: { dir: string; ports: number[] }): Prom
     detail: `${os.platform()} ${arch}${arch === 'arm64' || arch === 'x64' ? '' : ' (the image is built for arm64 and x64 only)'}`
   });
 
+  // (the files must belong to the app's user, see `fixPermissions` in tls.ts)
+  if (process.platform === 'linux' && process.getuid?.() !== 0)
+    checks.push({ name: 'User', status: 'fail', detail: 'not root: run this with sudo' });
+
   const docker = await dockerInfo();
   if (!docker.ok) {
     checks.push({

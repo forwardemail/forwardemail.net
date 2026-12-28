@@ -520,3 +520,72 @@ test('CalendarInvites - tokenExpiresAt is optional for imip source', async (t) =
 
   await CalendarInvites.deleteOne({ _id: invite._id });
 });
+
+// ─── Occurrences of a recurring event ────────────────────────────────────────
+
+test('a message for one occurrence is queued beside the one for the series', async (t) => {
+  const uid = 'occurrences-test@example.com';
+  const receive = async (method, partstat, extra = []) => {
+    const isReply = method === 'REPLY';
+    const { processed } = await checkAndProcessImipMessage(
+      buildParsedEmail(
+        [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Example//EN',
+          `METHOD:${method}`,
+          'BEGIN:VEVENT',
+          `UID:${uid}`,
+          'DTSTAMP:20260203T100000Z',
+          'DTSTART:20260210T140000Z',
+          ...extra,
+          'ORGANIZER:mailto:boss@example.com',
+          `ATTENDEE;PARTSTAT=${partstat}:mailto:worker@example.com`,
+          'END:VEVENT',
+          'END:VCALENDAR'
+        ].join('\r\n')
+      ),
+      {
+        authenticatedFromEmail: isReply
+          ? 'worker@example.com'
+          : 'boss@example.com',
+        toEmail: isReply ? 'boss@example.com' : 'worker@example.com'
+      }
+    );
+    t.true(processed);
+  };
+
+  const getPending = (method) =>
+    CalendarInvites.find({ eventUid: uid, method }).sort({ _id: 1 }).lean();
+
+  // the occurrence first, so that the series does not replace it either
+  await receive('REQUEST', 'NEEDS-ACTION', ['RECURRENCE-ID:20260217T140000Z']);
+  await receive('REQUEST', 'NEEDS-ACTION', ['RRULE:FREQ=WEEKLY']);
+  await receive('REQUEST', 'NEEDS-ACTION', ['RECURRENCE-ID:20260224T140000Z']);
+  const requests = await getPending('REQUEST');
+  t.deepEqual(
+    requests.map((invite) => [
+      invite.recurrenceId,
+      invite.rawIcs.includes('RRULE')
+    ]),
+    [
+      ['2026-02-17T14:00:00Z', false],
+      [undefined, true],
+      ['2026-02-24T14:00:00Z', false]
+    ]
+  );
+
+  await receive('REPLY', 'ACCEPTED');
+  await receive('REPLY', 'DECLINED', ['RECURRENCE-ID:20260217T140000Z']);
+  await receive('REPLY', 'TENTATIVE');
+  const replies = await getPending('REPLY');
+  t.deepEqual(
+    replies.map((invite) => [invite.response, Boolean(invite.rawIcs)]),
+    [
+      ['TENTATIVE', false],
+      ['DECLINED', true]
+    ]
+  );
+
+  await CalendarInvites.deleteMany({ eventUid: uid });
+});

@@ -11,6 +11,7 @@ const config = require('#config');
 const emailHelper = require('#helpers/email');
 const getUserSmtpLimit = require('#helpers/get-user-smtp-limit');
 const logger = require('#helpers/logger');
+const { countSmtpMessages } = require('#helpers/get-smtp-sending-limits');
 const { getSmtpDayKey, getSmtpDayStart } = require('#helpers/get-smtp-day');
 const {
   senderRejectionExpression,
@@ -290,6 +291,14 @@ function countExternalRecipients(to, domain) {
 }
 
 //
+// The day in the keys of today's totals (mail that only goes to the sender's
+// own domains has totals of its own, see `isInternalMessage`)
+//
+function getCountedDay(now, isInternal) {
+  return `${getSmtpDayKey(now)}${isInternal ? ':internal' : ''}`;
+}
+
+//
 // Count this message's recipients toward today's totals for the user and the
 // account (with Redis, so the counts are exact without a query per message),
 // and its recipients outside the domain toward this hour's, and return the
@@ -302,10 +311,11 @@ async function addRecipients({
   recipients,
   external = 0,
   accountId,
+  isInternal = false,
   now
 }) {
   if (!client) return null;
-  const day = getSmtpDayKey(now);
+  const day = getCountedDay(now, isInternal);
   const counts = [
     [
       `${config.smtpLimitNamespace}:velocity_rcpt:${user._id}:${day}`,
@@ -494,11 +504,14 @@ async function reserveMessage({
   accountCount,
   accountLimit,
   velocityLimit,
-  hourlyLimit
+  hourlyLimit,
+  isInternal = false
 }) {
   if (!client) return null;
-  const day = getSmtpDayKey(now);
-  const hour = now.toISOString().slice(0, 13);
+  const day = getCountedDay(now, isInternal);
+  const hour = `${now.toISOString().slice(0, 13)}${
+    isInternal ? ':internal' : ''
+  }`;
   const keys = [
     `${config.smtpLimitNamespace}:reserved:user:${user._id}:${day}`,
     `${config.smtpLimitNamespace}:reserved:domain:${
@@ -579,6 +592,8 @@ async function reserveMessage({
  *   domains, see `getOwnRecipients`)
  * @param {Object} [options.client] - Redis client (reservations, alerts and
  *   check caching)
+ * @param {boolean} [options.isInternal] - Whether the message only goes to the
+ *   sender's own domains (which is counted apart)
  * @param {Date} [options.now] - When the counts were read
  * @returns {Promise<Function>} Call if the message ends up not being queued
  *   (so it and its recipients do not count toward today's totals)
@@ -615,6 +630,7 @@ async function checkSmtpVelocity({
   Users,
   Domains,
   client,
+  isInternal = false,
   // (the same time the counts were read at, so a message checked across
   // midnight UTC does not carry one day's counts into the next day's keys)
   now = new Date()
@@ -777,7 +793,8 @@ async function checkSmtpVelocity({
       accountCount,
       accountLimit,
       velocityLimit,
-      hourlyLimit
+      hourlyLimit,
+      isInternal
     });
   } catch (err) {
     // (without Redis the database counts still apply)
@@ -825,6 +842,7 @@ async function checkSmtpVelocity({
           recipients: count,
           external: countExternalRecipients(to, domain),
           accountId,
+          isInternal,
           now
         });
       } catch (err) {
@@ -889,7 +907,7 @@ async function checkSmtpVelocity({
       //
       const cacheKey = `${config.smtpLimitNamespace}:velocity_ok:${user._id}:${
         domain && domain._id ? domain._id : 'none'
-      }`;
+      }${isInternal ? ':internal' : ''}`;
       let isCached = false;
       if (client) {
         try {
@@ -902,13 +920,13 @@ async function checkSmtpVelocity({
       if (isCached) return release;
 
       const [lastHour, backlog, [outcomes]] = await Promise.all([
-        Emails.countDocuments(
+        countSmtpMessages(
+          Emails,
           {
             user: user._id,
-            is_bounce: { $ne: true },
             created_at: { $gte: new Date(now.getTime() - ONE_HOUR) }
           },
-          { limit: hourlyLimit }
+          isInternal
         ),
         Emails.countDocuments(
           {

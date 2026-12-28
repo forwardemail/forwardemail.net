@@ -380,6 +380,7 @@ async function recordSent(sender, count, createdAt, options = 'sent') {
     to,
     truthSource = 'truthsource.com',
     isBounce = false,
+    isInternal = false,
     error = {
       responseCode: 550,
       response: '550 5.7.1 Message rejected as spam',
@@ -402,6 +403,7 @@ async function recordSent(sender, count, createdAt, options = 'sent') {
       alias: sender.alias._id,
       status,
       is_bounce: isBounce,
+      ...(isInternal ? { is_internal: true } : {}),
       is_locked: false,
       envelope: {
         from: `${sender.alias.name}@${sender.domain.name}`,
@@ -3237,6 +3239,93 @@ test.serial(
   }
 );
 
+//
+// A form, a shop or a scanner that mails its owner earns no reputation, so
+// it does not use up the threshold for mail to others either (such a sender
+// was refused every day, with a busiest day of 2 recipients on their page)
+//
+test.serial(
+  "mail to the sender's own domains does not use up the threshold",
+  async (t) => {
+    const sender = await createSender(t);
+    // (another verified domain of theirs, with an account-wide count)
+    const other = await t.context.domainFactory
+      .withState({
+        members: [{ user: sender.user._id, group: 'admin' }],
+        plan: sender.user.plan,
+        resolver: sender.resolver,
+        has_smtp: true
+      })
+      .create();
+    const own = [`office@${sender.domain.name}`, `scans@${other.name}`];
+
+    // one message of the threshold is left, and mail to themselves keeps it
+    await recordSent(sender, BASE - 1, new Date());
+    for (let i = 0; i < 3; i++) await send(sender, own);
+    t.is(
+      await Emails.countDocuments({
+        user: sender.user._id,
+        is_internal: true
+      }),
+      3
+    );
+    await assertAccepted(t, sender);
+    await assertDeferred(t, sender);
+
+    // (which can still be sent, and the API says the same)
+    await send(sender, own);
+    const res = await t.context.api
+      .get('/v1/emails/limit')
+      .auth(sender.user[config.userFields.apiToken]);
+    t.is(res.body.count, BASE);
+
+    // a message that also goes to someone else counts
+    const err = await t.throwsAsync(
+      send(sender, [...own, 'someone@recipient.example'])
+    );
+    t.is(err.responseCode, 421);
+  }
+);
+
+test.serial(
+  "mail to the sender's own domains has an allowance of its own",
+  async (t) => {
+    const sender = await createSender(t);
+    await recordSent(sender, BASE - 1, new Date(), {
+      isInternal: true,
+      to: (i) => `a${i}@${sender.domain.name}`
+    });
+    const own = [`office@${sender.domain.name}`];
+    await send(sender, own);
+    const err = await t.throwsAsync(send(sender, own));
+    t.is(err.responseCode, 421);
+    // (used up, it does not stop mail to others)
+    await assertAccepted(t, sender);
+  }
+);
+
+test.serial(
+  'an unverified domain of the account is not an own domain',
+  async (t) => {
+    const sender = await createSender(t);
+    // (anyone can add a name, and on the free plan its record says nothing)
+    const _id = new mongoose.Types.ObjectId();
+    await Domains.collection.insertOne({
+      _id,
+      id: _id.toString(),
+      name: 'unverified.example',
+      verification_record: _id.toString(),
+      plan: 'free',
+      has_txt_record: true,
+      has_smtp: false,
+      members: [{ user: sender.user._id, group: 'admin' }]
+    });
+    await recordSent(sender, BASE, new Date());
+    const err = await t.throwsAsync(send(sender, ['a@unverified.example']));
+    t.is(err.responseCode, 421);
+  }
+);
+
 test.serial('system admins cannot send from customer domains', async (t) => {
   const sender = await createSender(t, {}, { plan: 'team' });
   const customer = await t.context.userFactory.create();
@@ -3493,7 +3582,7 @@ async function useSpamRejectingTruthSource(
       fn(err);
     }
   });
-  await pify(server.listen.bind(server))(port);
+  await pify(server.listen.bind(server))(port, IP_ADDRESS);
   t.teardown(() => server.close());
 
   await resolver.options.cache.mset(
@@ -3533,7 +3622,7 @@ async function queueAndProcess(t, sender, port, to, options = {}) {
     message: {
       envelope: {
         from: `${sender.alias.name}@${sender.domain.name}`,
-        to: [to]
+        to: Array.isArray(to) ? to : [to]
       },
       raw: `
 To: ${to}
@@ -3555,7 +3644,537 @@ Test`.trim()
     resolver: sender.resolver,
     client: t.context.client
   });
+  return Emails.findById(email._id).lean().exec();
 }
+
+//
+// a mail server for `domains` on the port of the one above, at another address
+//
+async function useServer(t, { resolver, port, domains, ...options }) {
+  const received = [];
+  const server = new SMTPServer({
+    disabledCommands: ['AUTH'],
+    secure: false,
+    logger: false,
+    onData(stream, session, fn) {
+      stream.resume();
+      stream.on('end', () => {
+        received.push(...session.envelope.rcptTo.map((to) => to.address));
+        fn();
+      });
+    },
+    ...options
+  });
+  await pify(server.listen.bind(server))(port, utils.OTHER_IP_ADDRESS);
+  t.teardown(() => server.close());
+  await resolver.options.cache.mset(
+    new Map(
+      domains.map((name) => [
+        `mx:${name}`,
+        resolver.spoofPacket(
+          name,
+          'MX',
+          [{ exchange: utils.OTHER_IP_ADDRESS, priority: 0 }],
+          true,
+          ms('5m')
+        )
+      ])
+    )
+  );
+  return received;
+}
+
+test.serial(
+  'a message rejected as spam stops, and keeps what was delivered',
+  async (t) => {
+    // (one recipient after another)
+    useConfig(t, 'concurrency', 1);
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await useSpamRejectingTruthSource(t, resolver);
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['accepting.example', 'after.example']
+    });
+    const email = await queueAndProcess(t, sender, port, [
+      'ok@accepting.example',
+      'someone@gmail.com',
+      'later@after.example',
+      'last@after.example'
+    ]);
+
+    // (nothing more is sent, whether or not the alias is suspended)
+    const alias = await Aliases.findById(sender.alias._id).lean().exec();
+    t.not(alias.is_smtp_suspended, true);
+    t.deepEqual(received, ['ok@accepting.example']);
+    t.deepEqual(email.accepted, ['ok@accepting.example']);
+    t.is(email.status, 'partially_sent');
+    // (for good, with what its server answered, and the sender is told once)
+    t.is(email.rejectedErrors.length, 3);
+    t.true(email.rejectedErrors.every((err) => err.responseCode === 550));
+    t.regex(
+      email.rejectedErrors.find((err) => err.recipient === 'someone@gmail.com')
+        .response,
+      /rejected as spam/
+    );
+    // (nothing was suspended, so no recipient is told that it was: the rest
+    //  is told why it was not sent)
+    const domain = await Domains.findById(sender.domain._id).lean().exec();
+    t.not(domain.is_smtp_suspended, true);
+    for (const err of email.rejectedErrors) {
+      t.notRegex(err.message, /suspended/);
+      if (err.recipient !== 'someone@gmail.com')
+        t.regex(err.message, /another recipient refused this message as spam/);
+    }
+
+    t.is(
+      await Emails.countDocuments({
+        domain: sender.domain._id,
+        is_bounce: true
+      }),
+      1
+    );
+  }
+);
+
+test.serial(
+  'an alias suspended while a message is sent keeps what was delivered',
+  async (t) => {
+    useConfig(t, 'smtpSpamSuspensionSpamThreshold', 1);
+    useConfig(t, 'smtpSpamSuspensionMinUniqueRecipients', 1);
+    // (one recipient after another, the provider's first)
+    useConfig(t, 'concurrency', 1);
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await useSpamRejectingTruthSource(t, resolver);
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['before.example', 'after.example']
+    });
+    useConfig(
+      t,
+      'truthSources',
+      new Set([...config.truthSources, 'before.example', 'gmail.com'])
+    );
+    const email = await queueAndProcess(t, sender, port, [
+      'ok@before.example',
+      'someone@gmail.com',
+      'later@after.example'
+    ]);
+
+    const alias = await Aliases.findById(sender.alias._id).lean().exec();
+    t.true(alias.is_smtp_suspended);
+    // (nothing more is sent)
+    t.deepEqual(received, ['ok@before.example']);
+    t.deepEqual(email.accepted, ['ok@before.example']);
+    t.is(email.status, 'partially_sent');
+    t.false(email.is_locked);
+    t.deepEqual(
+      email.rejectedErrors
+        .map((err) => [err.recipient, err.responseCode])
+        .sort(),
+      [
+        ['later@after.example', 550],
+        ['someone@gmail.com', 550]
+      ]
+    );
+  }
+);
+
+// try a deferred message again, once it is due
+async function processAgain(t, sender, port, email) {
+  await Emails.collection.updateOne(
+    { _id: email._id },
+    { $set: { updated_at: dayjs().subtract(1, 'day').toDate() } }
+  );
+  await processEmail({
+    email: await Emails.findById(email._id).lean().exec(),
+    port,
+    resolver: sender.resolver,
+    client: t.context.client
+  });
+  return Emails.findById(email._id).lean().exec();
+}
+
+test.serial(
+  'an alias suspended for a message does not send it when it is tried again',
+  async (t) => {
+    useConfig(t, 'smtpSpamSuspensionSpamThreshold', 1);
+    useConfig(t, 'smtpSpamSuspensionMinUniqueRecipients', 1);
+    // (one recipient after another, the deferring one first)
+    useConfig(t, 'concurrency', 1);
+    const sender = await createSender(t);
+    // (enough aliases that the domain is not suspended with this one)
+    for (let i = 0; i < 4; i++) {
+      await t.context.aliasFactory
+        .withState({
+          user: sender.user._id,
+          domain: sender.domain._id,
+          recipients: [sender.user.email]
+        })
+        .create();
+    }
+
+    const { resolver } = sender;
+    const port = await useSpamRejectingTruthSource(t, resolver);
+    let isDeferring = true;
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['deferring.example'],
+      onRcptTo(address, session, fn) {
+        if (!isDeferring) return fn();
+        const err = new Error('4.3.0 Try again later');
+        err.responseCode = 421;
+        fn(err);
+      }
+    });
+    useConfig(
+      t,
+      'truthSources',
+      new Set([...config.truthSources, 'deferring.example', 'gmail.com'])
+    );
+    // another message of the alias, already deferred
+    const other = await queueAndProcess(
+      t,
+      sender,
+      port,
+      'other@deferring.example'
+    );
+    t.is(other.status, 'deferred');
+    let email = await queueAndProcess(t, sender, port, [
+      'z@deferring.example',
+      'someone@gmail.com'
+    ]);
+    t.is(email.status, 'deferred');
+    const alias = await Aliases.findById(sender.alias._id).lean().exec();
+    t.true(alias.is_smtp_suspended);
+    const domain = await Domains.findById(sender.domain._id).lean().exec();
+    t.not(domain.is_smtp_suspended, true);
+
+    // (an attempt that fails before any recipient is tried)
+    const { return_path: returnPath } = domain;
+    await Domains.collection.updateOne(
+      { _id: domain._id },
+      { $set: { return_path: 'missing' } }
+    );
+    email = await processAgain(t, sender, port, email);
+    t.is(email.status, 'deferred');
+    t.deepEqual(
+      email.rejectedErrors
+        .map((err) => [err.recipient, err.responseCode >= 500])
+        .sort(),
+      [
+        ['someone@gmail.com', true],
+        ['z@deferring.example', false]
+      ]
+    );
+    await Domains.collection.updateOne(
+      { _id: domain._id },
+      { $set: { return_path: returnPath } }
+    );
+
+    isDeferring = false;
+    email = await processAgain(t, sender, port, email);
+    t.deepEqual(received, []);
+    t.is(email.status, 'bounced');
+    t.false(email.is_locked);
+
+    // (the other one was not rejected as spam)
+    await processAgain(t, sender, port, other);
+    t.deepEqual(received, ['other@deferring.example']);
+  }
+);
+
+test.serial(
+  'a domain suspended while a message is sent defers the rest of it',
+  async (t) => {
+    // (one recipient after another)
+    useConfig(t, 'concurrency', 1);
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await getPort();
+    const suspend = (date) =>
+      Domains.updateOne(
+        { _id: sender.domain._id },
+        {
+          $set: {
+            is_smtp_suspended: Boolean(date),
+            smtp_suspended_sent_at: date
+          }
+        }
+      );
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['before.example', 'after.example'],
+      onRcptTo(address, session, fn) {
+        if (address.address !== 'ok@before.example') return fn();
+        suspend(new Date()).then(() => fn(), fn);
+      }
+    });
+    let email = await queueAndProcess(t, sender, port, [
+      'ok@before.example',
+      'later@after.example'
+    ]);
+    t.deepEqual(received, ['ok@before.example']);
+    t.deepEqual(email.accepted, ['ok@before.example']);
+    t.is(email.status, 'deferred');
+    t.false(email.is_locked);
+    t.deepEqual(
+      email.rejectedErrors.map((err) => [err.recipient, err.responseCode]),
+      [['later@after.example', 421]]
+    );
+    // (an admin suspends domains too, so no cause is given that may be wrong)
+    t.regex(email.rejectedErrors[0].message, /suspended from outbound SMTP/);
+    t.notRegex(email.rejectedErrors[0].message, /spam|bounce/);
+
+    // (it is sent once the suspension is lifted)
+    await suspend(null);
+    email = await processAgain(t, sender, port, email);
+    t.deepEqual(received, ['ok@before.example', 'later@after.example']);
+    t.is(email.status, 'sent');
+  }
+);
+
+test.serial(
+  'a domain that loses SMTP access while a message is sent is not called suspended',
+  async (t) => {
+    // (one recipient after another)
+    useConfig(t, 'concurrency', 1);
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await getPort();
+    const setAccess = (has_smtp) =>
+      Domains.updateOne({ _id: sender.domain._id }, { $set: { has_smtp } });
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['before.example', 'after.example'],
+      onRcptTo(address, session, fn) {
+        if (address.address !== 'ok@before.example') return fn();
+        setAccess(false).then(() => fn(), fn);
+      }
+    });
+    let email = await queueAndProcess(t, sender, port, [
+      'ok@before.example',
+      'later@after.example'
+    ]);
+    t.deepEqual(received, ['ok@before.example']);
+    t.deepEqual(email.accepted, ['ok@before.example']);
+    t.is(email.status, 'deferred');
+    t.deepEqual(
+      email.rejectedErrors.map((err) => [err.recipient, err.responseCode]),
+      [['later@after.example', 421]]
+    );
+    // (it says what is the matter: the domain is not suspended)
+    const domain = await Domains.findById(sender.domain._id).lean().exec();
+    t.not(domain.is_smtp_suspended, true);
+    t.notRegex(email.rejectedErrors[0].message, /suspended/);
+    t.regex(email.rejectedErrors[0].message, /outbound smtp/i);
+
+    // (it is sent once the domain has access again)
+    await setAccess(true);
+    email = await processAgain(t, sender, port, email);
+    t.deepEqual(received, ['ok@before.example', 'later@after.example']);
+    t.is(email.status, 'sent');
+  }
+);
+
+test.serial(
+  'a recipient written with capital letters is refused once',
+  async (t) => {
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await getPort();
+    const tried = [];
+    await useServer(t, {
+      resolver,
+      port,
+      domains: ['refusing.example', 'deferring.example'],
+      onRcptTo(address, session, fn) {
+        tried.push(address.address);
+        const isRefused = address.address.endsWith('@refusing.example');
+        const err = new Error(
+          isRefused ? '5.1.1 User unknown' : '4.3.0 Try again later'
+        );
+        err.responseCode = isRefused ? 550 : 421;
+        fn(err);
+      }
+    });
+    const to = ['Bob@refusing.example', 'z@deferring.example'];
+    let email = await queueAndProcess(t, sender, port, to, {
+      // (as the send job records its time limit, for `envelope.to`)
+      rejectedErrors: to.map((recipient) => ({
+        name: 'TimeoutError',
+        message: 'processEmail timed out',
+        responseCode: 421,
+        isCodeBug: true,
+        recipient,
+        date: new Date()
+      }))
+    });
+    const codes = () =>
+      email.rejectedErrors
+        .map((err) => [err.recipient, err.responseCode])
+        .sort();
+    const expected = [
+      ['bob@refusing.example', 550],
+      ['z@deferring.example', 421]
+    ];
+    t.is(email.status, 'deferred');
+    t.deepEqual(codes(), expected);
+
+    email = await processAgain(t, sender, port, email);
+    t.deepEqual(codes(), expected);
+    t.is(tried.filter((a) => /^bob@/i.test(a)).length, 1);
+    t.is(tried.filter((a) => a === 'z@deferring.example').length, 2);
+  }
+);
+
+test.serial(
+  'a blocked recipient does not end the message for a deferred one',
+  async (t) => {
+    const sender = await createSender(t, {}, {});
+    const { resolver } = sender;
+    const port = await getPort();
+    await useServer(t, {
+      resolver,
+      port,
+      domains: ['deferring.example'],
+      onRcptTo(address, session, fn) {
+        const err = new Error('4.3.0 Try again later');
+        err.responseCode = 421;
+        fn(err);
+      }
+    });
+    await Domains.updateOne(
+      { _id: sender.domain._id },
+      { $set: { smtp_emails_blocked: ['x@blocked.example'] } }
+    );
+    const email = await queueAndProcess(t, sender, port, [
+      'x@blocked.example',
+      'z@deferring.example'
+    ]);
+    t.is(email.status, 'deferred');
+    t.false(email.is_locked);
+    t.deepEqual(
+      email.rejectedErrors
+        .map((err) => [err.recipient, err.responseCode])
+        .sort(),
+      [
+        ['x@blocked.example', 550],
+        ['z@deferring.example', 421]
+      ]
+    );
+  }
+);
+
+test.serial(
+  'a delivery is recorded while another recipient is still tried',
+  async (t) => {
+    // (both at once)
+    useConfig(t, 'concurrency', 2);
+    const sender = await createSender(t);
+    const { resolver } = sender;
+    const port = await getPort();
+    let release;
+    const released = new Promise((resolve) => {
+      release = resolve;
+    });
+    t.teardown(() => release());
+    const received = await useServer(t, {
+      resolver,
+      port,
+      domains: ['fast.example', 'slow.example'],
+      onRcptTo(address, session, fn) {
+        if (address.address.endsWith('@slow.example'))
+          released.then(() => fn());
+        else fn();
+      }
+    });
+    const sending = queueAndProcess(t, sender, port, [
+      'a@fast.example',
+      'b@slow.example'
+    ]);
+    const find = () =>
+      Emails.findOne({ domain: sender.domain._id }).lean().exec();
+    let during;
+    await pWaitFor(
+      async () => {
+        during = await find();
+        return during?.accepted?.length > 0;
+      },
+      { interval: 100, timeout: ms('20s') }
+    );
+    t.deepEqual(during.accepted, ['a@fast.example']);
+    t.true(during.is_locked);
+
+    // the attempt ends there (e.g. a restart): the next one sends the rest
+    await Emails.updateOne(
+      { _id: during._id },
+      { $set: { is_locked: false }, $unset: { locked_by: 1, locked_at: 1 } }
+    );
+    release();
+    await processEmail({
+      email: during,
+      port,
+      resolver,
+      client: t.context.client
+    });
+    await sending;
+    t.is(received.filter((to) => to === 'a@fast.example').length, 1);
+    const after = await find();
+    t.is(after.status, 'sent');
+    t.false(after.is_locked);
+  }
+);
+
+test.serial(
+  'a message whose recipients were all tried gets its final status',
+  async (t) => {
+    const sender = await createSender(t);
+    const email = await Emails.queue({
+      message: {
+        from: `${sender.alias.name}@${sender.domain.name}`,
+        to: ['a@one.example', 'b@two.example'],
+        subject: 'test',
+        text: 'test'
+      },
+      alias: sender.alias,
+      domain: sender.domain,
+      user: sender.user
+    });
+    // (as an attempt that ended before it was saved left it)
+    await Emails.collection.updateOne(
+      { _id: email._id },
+      {
+        $set: {
+          accepted: ['b@two.example'],
+          rejectedErrors: [
+            {
+              message: '550 5.1.1 User unknown',
+              response: '550 5.1.1 User unknown',
+              responseCode: 550,
+              recipient: 'a@one.example',
+              date: new Date()
+            }
+          ]
+        }
+      }
+    );
+    await processEmail({
+      email: await Emails.findById(email._id).lean().exec(),
+      resolver: sender.resolver,
+      client: t.context.client
+    });
+    const after = await Emails.findById(email._id).lean().exec();
+    t.is(after.status, 'partially_sent');
+    t.false(after.is_locked);
+  }
+);
 
 test.serial(
   'verdicts about bounces and auto-replies we send do not count',
@@ -3629,6 +4248,27 @@ test.serial(
     await updateSmtpReputation(yesterday());
     user = await getUser(sender.user);
     t.is(user[config.userFields.smtpReputationTier], 3);
+  }
+);
+
+test.serial(
+  'virus verdicts suspend an alias at their threshold and not before',
+  async (t) => {
+    useConfig(t, 'smtpSpamSuspensionVirusThreshold', 2);
+    useConfig(t, 'smtpSpamSuspensionMinUniqueRecipients', 1);
+    const sender = await createSender(t);
+    const port = await useSpamRejectingTruthSource(t, sender.resolver, {
+      message: '5.7.1 Message rejected, virus detected'
+    });
+    const isSuspended = async () => {
+      const alias = await Aliases.findById(sender.alias._id).lean().exec();
+      return Boolean(alias.is_smtp_suspended);
+    };
+
+    await queueAndProcess(t, sender, port, 'one@gmail.com');
+    t.false(await isSuspended());
+    await queueAndProcess(t, sender, port, 'two@gmail.com');
+    t.true(await isSuspended());
   }
 );
 

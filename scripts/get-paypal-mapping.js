@@ -106,7 +106,8 @@ async function findOrCreatePlan(
     );
 
     const existingPlan = plansResponse.plans?.find(
-      (plan) => plan.name === planName
+      // (a deactivated plan takes no new subscriptions)
+      (plan) => plan.name === planName && plan.status === 'ACTIVE'
     );
 
     if (existingPlan) {

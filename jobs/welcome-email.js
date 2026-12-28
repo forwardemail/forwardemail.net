@@ -113,19 +113,25 @@ async function run() {
           );
 
           // send email
-          await email({
-            template: 'welcome',
-            message: {
-              to: user.email
-            },
-            locals: {
-              to: user.email,
-              locale,
-              user,
-              domain,
-              hasEncryptedTxtRecord
-            }
-          });
+          // (one to a user who unsubscribed from all emails counts as sent,
+          // or they would be tried again every run)
+          try {
+            await email({
+              template: 'welcome',
+              message: {
+                to: user.email
+              },
+              locals: {
+                to: user.email,
+                locale,
+                user,
+                domain,
+                hasEncryptedTxtRecord
+              }
+            });
+          } catch (err) {
+            if (!err.noRecipients) throw err;
+          }
 
           // store that we sent this email
           await Users.findByIdAndUpdate(user._id, {

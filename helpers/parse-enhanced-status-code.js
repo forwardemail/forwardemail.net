@@ -22,14 +22,20 @@ const RE2 = require('re2');
 //   "250-2.0.0 Ok"
 //
 
+// What follows a code: not another octet, which makes it the start of an IP
+// address (e.g. "550 5.9.10.11 is blocked"), and RE2 has no lookahead
+const END = String.raw`(?:$|[^\w.]|\.(?:$|\D))`;
+
 // Matches enhanced status code at the start of an SMTP response
 // (after the 3-digit code and a space or hyphen)
 const REGEX_ENHANCED_AFTER_CODE = new RE2(
-  /^\d{3}[\s-]+([245](?:\.\d{1,3}){2})\b/
+  String.raw`^\d{3}[\s-]+([245](?:\.\d{1,3}){2})${END}`
 );
 
 // Matches enhanced status code anywhere in a string (fallback)
-const REGEX_ENHANCED_ANYWHERE = new RE2(/\b([245](?:\.\d{1,3}){2})\b/);
+const REGEX_ENHANCED_ANYWHERE = new RE2(
+  String.raw`(?:^|[^\w.])([245](?:\.\d{1,3}){2})${END}`
+);
 
 /**
  * Try to extract an enhanced status code from a string.

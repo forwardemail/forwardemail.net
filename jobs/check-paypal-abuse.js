@@ -130,7 +130,7 @@ function analyzeEmailPatterns(users) {
 
   // Sequential username patterns (user1, user2, user3, etc.)
   const sequentialPattern = /^(.+?)(\d+)$/;
-  const sequentialGroups = {};
+  const sequentialGroups = Object.create(null);
 
   for (const prefix of emailPrefixes) {
     const match = prefix.match(sequentialPattern);

@@ -9,6 +9,8 @@
 // wrote, once the backup was imported into a mail program.
 //
 
+const { Buffer } = require('node:buffer');
+
 const test = require('ava');
 
 const formatMboxMessage = require('#helpers/format-mbox-message');
@@ -62,4 +64,14 @@ test('the From: header is left as it is', (t) => {
   );
   t.true(mbox.includes('\nFrom: friend@example.com\n'));
   t.false(mbox.includes('>From:'));
+});
+
+test('the bytes of a message are kept, also a 0xA0 at its end', (t) => {
+  // "voilà" in UTF-8, one character per byte: à is C3 A0
+  const content = Buffer.from('Subject: x\r\n\r\nvoilà\r\n').toString('binary');
+  const entry = Buffer.from(
+    formatMboxMessage('a@example.com', new Date(0), content),
+    'binary'
+  ).toString();
+  t.true(entry.endsWith('\nvoilà\n\n'));
 });

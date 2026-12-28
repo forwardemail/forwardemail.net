@@ -73,7 +73,16 @@ function normalizeVAlarm(icsData) {
           sub.getFirstPropertyValue('dtend');
       }
 
-      if (!anchor) continue;
+      //
+      // An all-day or floating anchor is in the time zone of whoever reads
+      // it, so how far an absolute trigger is from it cannot be told here.
+      //
+      if (
+        !anchor ||
+        anchor.isDate ||
+        anchor.zone === ICAL.Timezone.localTimezone
+      )
+        continue;
 
       const anchorMs = anchor.toJSDate().getTime();
 

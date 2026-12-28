@@ -18,7 +18,10 @@ const { ObjectId } = require('mongoose').Types;
 const utils = require('../utils');
 
 const Domains = require('#models/domains');
+const encryptTxt = require('#controllers/web/encrypt');
+const getMaxForwardedAddresses = require('#helpers/get-max-forwarded-addresses');
 const getSettings = require('#helpers/get-settings');
+const port = require('#controllers/api/v1/port');
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
@@ -74,6 +77,28 @@ test('the domain itself has its settings', async (t) => {
       resolverOf({ [domain.name]: [verification(domain)] })
     )
   );
+});
+
+test('a port encrypted with /encrypt is decrypted', async (t) => {
+  const name = `${randomUUID().slice(0, 8)}.example.com`;
+  const ctx = {
+    api: true,
+    request: { body: { input: 'forward-email-port=2526' } }
+  };
+  await encryptTxt(ctx);
+  t.regex(ctx.body, /^forward-email-port=(?!2526)/);
+
+  const resolver = resolverOf({ [name]: [ctx.body] });
+  let settings = await getSettings(name, resolver);
+  t.is(settings.port, '2526');
+  const res = { query: { domain: name }, resolver, logger: { debug() {} } };
+  await port(res);
+  t.deepEqual(res.body, { port: '2526' });
+
+  // (a plain port can look like base64)
+  const plain = resolverOf({ [name]: ['forward-email-port=2526'] });
+  settings = await getSettings(name, plain);
+  t.is(settings.port, '2526');
 });
 
 test('a domain stored without a port keeps its settings', async (t) => {
@@ -169,4 +194,19 @@ test('a root domain that did not opt in, is on the free plan, or publishes anoth
     )
   );
   t.is(err.output.statusCode, 408);
+});
+
+test('a lookup that got no answer is answered with the status to retry', async (t) => {
+  for (const code of ['ETIMEOUT', 'ESERVFAIL', 'ENOTFOUND']) {
+    const resolver = {
+      async resolveTxt(name) {
+        throw Object.assign(new Error(`queryTxt ${code} ${name}`), { code });
+      }
+    };
+    for (const lookup of [getSettings, getMaxForwardedAddresses]) {
+      const err = await t.throwsAsync(lookup('example.com', resolver));
+      t.is(err.output.statusCode, 408);
+      t.is(err.code, code);
+    }
+  }
 });

@@ -18,11 +18,14 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const process = require('node:process');
+const { Buffer } = require('node:buffer');
 
 const Redis = require('ioredis');
 const mongoose = require('mongoose');
 const test = require('ava');
 const { MongoMemoryServer } = require('mongodb-memory-server');
+const { SMTPServer } = require('smtp-server');
+const { simpleParser } = require('mailparser');
 
 const ROOT = path.join(__dirname, '..', '..');
 
@@ -844,3 +847,313 @@ test.serial(
     t.true(docs < 10, `read ${docs} domains`);
   }
 );
+
+test.serial(
+  'cleanup-srs puts the emails to SRS addresses back in the queue',
+  async (t) => {
+    const run = randomBytes(6).toString('hex');
+    const env = databases(run);
+    const conn = await mongoose.createConnection(env.MONGO_URI).asPromise();
+    const emails = conn.db.collection('emails');
+    t.teardown(async () => {
+      await conn.dropDatabase();
+      await conn.close();
+    });
+
+    const email = (to, fields) => {
+      const _id = new mongoose.Types.ObjectId();
+      const at = new Date(Date.now() - 10 * 60 * 1000);
+      return {
+        _id,
+        id: _id.toString(),
+        status: 'deferred',
+        envelope: { from: 'a@example.com', to: [to] },
+        date: at,
+        is_locked: true,
+        locked_at: at,
+        locked_by: '192.0.2.1',
+        created_at: at,
+        updated_at: at,
+        ...fields
+      };
+    };
+
+    const srs = 'srs0=abcd=xy=example.net=b@example.com';
+    await emails.insertMany([
+      email(srs, { subject: 'one' }),
+      email(srs, { subject: 'two', status: 'bounced' }),
+      email(srs, { subject: 'redacted', status: 'bounced', is_redacted: true }),
+      email('b@example.net', { subject: 'other' })
+    ]);
+
+    const result = await runJob('../scripts/cleanup-srs', env);
+    t.is(result.exitCode, 0, 'script failed or did not finish');
+
+    const docs = await emails.find().toArray();
+    t.deepEqual(Object.fromEntries(docs.map((d) => [d.subject, d.status])), {
+      one: 'queued',
+      two: 'queued',
+      redacted: 'bounced',
+      other: 'deferred'
+    });
+    const one = docs.find((d) => d.subject === 'one');
+    t.false(one.is_locked);
+    t.is(one.locked_by, undefined);
+  }
+);
+
+//
+// The mail server the emails of a job are sent through, which refuses the
+// first `refused` of them
+//
+async function startMailServer(t, refused = 0) {
+  const subjects = [];
+  const server = new SMTPServer({
+    authOptional: true,
+    disabledCommands: ['STARTTLS'],
+    logger: false,
+    onAuth: (auth, session, fn) => fn(null, { user: 'test' }),
+    async onData(stream, session, fn) {
+      const { subject } = await simpleParser(stream);
+      if (refused > 0) {
+        refused--;
+        fn(new Error('Try again later'));
+        return;
+      }
+
+      subjects.push(subject);
+      fn();
+    }
+  });
+  await new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.teardown(() => server.close());
+  return {
+    subjects,
+    env: {
+      SEND_EMAIL: 'true',
+      PREVIEW_EMAIL: 'false',
+      SMTP_TRANSPORT_HOST: '127.0.0.1',
+      SMTP_TRANSPORT_PORT: String(server.server.address().port),
+      SMTP_TRANSPORT_SECURE: 'false',
+      SMTP_TRANSPORT_USER: 'test',
+      SMTP_TRANSPORT_PASS: 'test'
+    }
+  };
+}
+
+// (the jobs below work on the files in the temporary directory)
+function createTmpDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'job-tmp-'));
+  t.teardown(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+test.serial('cleanup-sqlite ends when it fails', async (t) => {
+  const run = randomBytes(6).toString('hex');
+  const dir = createTmpDir(t);
+  const { env, subjects } = await startMailServer(t);
+  const result = await runJob(
+    'cleanup-sqlite',
+    // (there is no such directory to read)
+    { ...databases(run), ...env, TMPDIR: path.join(dir, 'missing') },
+    60_000
+  );
+  t.is(result.exitCode, 1);
+  // (it ran, and said so)
+  t.is(subjects.length, 1);
+  t.regex(subjects[0], /SQLite cleanup job FAILED/);
+});
+
+test.serial(
+  'cleanup-sqlite sends a storage warning on its next run if it could not be sent',
+  async (t) => {
+    const run = randomBytes(6).toString('hex');
+    const dir = createTmpDir(t);
+    const { env: mailEnv, subjects } = await startMailServer(t, 1);
+    const env = { ...databases(run), ...mailEnv, TMPDIR: dir };
+    const conn = await mongoose.createConnection(env.MONGO_URI).asPromise();
+    t.teardown(async () => {
+      await conn.dropDatabase();
+      await conn.close();
+    });
+
+    const [userId, domainId, aliasId] = Array.from(
+      { length: 3 },
+      () => new mongoose.Types.ObjectId()
+    );
+    const dates = { created_at: new Date(), updated_at: new Date() };
+    await conn.db.collection('users').insertOne({
+      _id: userId,
+      id: userId.toString(),
+      email: 'owner@example.com',
+      group: 'user',
+      plan: 'enhanced_protection',
+      plan_expires_at: new Date(Date.now() + 86_400_000),
+      has_verified_email: true,
+      is_banned: false,
+      ...dates
+    });
+    await conn.db.collection('domains').insertOne({
+      _id: domainId,
+      id: domainId.toString(),
+      name: 'example.com',
+      plan: 'enhanced_protection',
+      members: [{ user: userId, group: 'admin' }],
+      ...dates
+    });
+    await conn.db.collection('aliases').insertOne({
+      _id: aliasId,
+      id: aliasId.toString(),
+      name: 'full',
+      domain: domainId,
+      user: userId,
+      has_imap: true,
+      is_enabled: true,
+      max_quota: 1000,
+      storage_used: 950,
+      storage_location: 'storage_do_1',
+      recipients: ['someone@example.com'],
+      ...dates
+    });
+    const file = path.join(dir, 'storage_do_1', `${aliasId}.sqlite`);
+    fs.mkdirSync(path.dirname(file));
+    fs.writeFileSync(file, Buffer.alloc(950));
+
+    const isWarning = (subject) => subject.includes('full@example.com');
+    const results = [];
+    for (let i = 0; i < 3; i++) {
+      const { exitCode } = await runJob('cleanup-sqlite', env);
+      const alias = await conn.db
+        .collection('aliases')
+        .findOne({ _id: aliasId });
+      results.push({
+        exitCode,
+        sent: subjects.filter((subject) => isWarning(subject)).length,
+        recorded: Boolean(alias.storage_thresholds_sent_at)
+      });
+    }
+
+    t.true(fs.existsSync(file));
+    t.deepEqual(results, [
+      { exitCode: 0, sent: 0, recorded: false },
+      { exitCode: 0, sent: 1, recorded: true },
+      // (once a week)
+      { exitCode: 0, sent: 1, recorded: true }
+    ]);
+  }
+);
+
+test.serial(
+  'cleanup-tmp sends its alert before it exits when run by cron',
+  async (t) => {
+    const run = randomBytes(6).toString('hex');
+    const dir = createTmpDir(t);
+    const { env, subjects } = await startMailServer(t);
+    // (a sparse file)
+    fs.writeFileSync(path.join(dir, 'large'), '');
+    fs.truncateSync(path.join(dir, 'large'), 6 * 1024 ** 3);
+    const err = await new Promise((resolve) => {
+      execFile(
+        process.execPath,
+        [path.join(ROOT, 'jobs', 'cleanup-tmp.js')],
+        {
+          cwd: ROOT,
+          env: {
+            ...process.env,
+            NODE_ENV: 'test',
+            AXE_SILENT: 'true',
+            ...databases(run),
+            ...env,
+            TMPDIR: dir
+          },
+          timeout: 120_000
+        },
+        resolve
+      );
+    });
+    t.is(err, null);
+    t.is(subjects.length, 1);
+  }
+);
+
+test.serial(
+  'delete-emails deletes only old emails, and chunks no upload is storing',
+  async (t) => {
+    const env = databases(randomBytes(6).toString('hex'));
+    const conn = await mongoose.createConnection(env.MONGO_URI).asPromise();
+    t.teardown(async () => {
+      await conn.dropDatabase();
+      await conn.close();
+    });
+
+    const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000);
+    // (an ObjectId made then)
+    const oid = (hours) =>
+      mongoose.Types.ObjectId.createFromTime(
+        Math.floor(hoursAgo(hours).getTime() / 1000)
+      );
+    const emails = conn.db.collection('emails');
+    const [oldEmail, email] = [oid(24 * 400), oid(1)];
+    await emails.insertMany([
+      { _id: oldEmail, created_at: hoursAgo(24 * 400) },
+      { _id: email, created_at: hoursAgo(1) }
+    ]);
+
+    // a stored message, one being stored, and chunks left of a deleted one
+    const chunks = conn.db.collection('fs.chunks');
+    const file = oid(5);
+    await conn.db
+      .collection('fs.files')
+      .insertOne({ _id: file, uploadDate: hoursAgo(5) });
+    const [stored, uploading, orphan] = [oid(5), oid(0), oid(4)];
+    await chunks.insertMany([
+      { _id: stored, files_id: file, n: 0 },
+      { _id: uploading, files_id: oid(0.1), n: 0 },
+      { _id: orphan, files_id: oid(4.1), n: 0 }
+    ]);
+
+    const result = await runJob('delete-emails', env);
+    t.is(result.exitCode, 0, 'job failed');
+
+    const ids = async (collection) => {
+      const docs = await collection.find({}).project({ _id: 1 }).toArray();
+      return docs.map((doc) => doc._id.toString()).sort();
+    };
+
+    // (deleted without waiting for the write)
+    await waitFor(async () => (await emails.countDocuments({})) === 1, 10_000);
+    t.deepEqual(await ids(emails), [email.toString()]);
+    t.deepEqual(
+      await ids(chunks),
+      [stored.toString(), uploading.toString()].sort()
+    );
+  }
+);
+
+test.serial('delete-logs deletes only logs past their retention', async (t) => {
+  const env = databases(randomBytes(6).toString('hex'));
+  const conn = await mongoose.createConnection(env.LOGS_URI).asPromise();
+  t.teardown(async () => {
+    await conn.dropDatabase();
+    await conn.close();
+  });
+  const logs = conn.db.collection('logs');
+  // (the index the job reads by)
+  await logs.createIndex({ created_at: 1 });
+  const recent = new mongoose.Types.ObjectId();
+  await logs.insertMany([
+    { created_at: new Date(Date.now() - 400 * 86_400_000) },
+    { _id: recent, created_at: new Date() }
+  ]);
+
+  const result = await runJob('delete-logs', env);
+  t.is(result.exitCode, 0, 'job failed');
+  await waitFor(async () => (await logs.countDocuments({})) === 1, 10_000);
+  const kept = await logs.find({}).toArray();
+  t.deepEqual(
+    kept.map((log) => log._id.toString()),
+    [recent.toString()]
+  );
+});

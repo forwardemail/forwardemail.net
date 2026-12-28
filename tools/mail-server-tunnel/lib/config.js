@@ -250,7 +250,12 @@ export function coerce(keyPath, raw) {
 }
 
 export function setPath(object, keyPath, value) {
-  const keys = keyPath.split('.');
+  // (a domain name has dots of its own)
+  const [, domain, setting] =
+    /^domainOverrides\.(.+)\.([^.]+)$/.exec(keyPath) || [];
+  const keys = domain
+    ? ['domainOverrides', domain, setting]
+    : keyPath.split('.');
   let target = object;
   for (const key of keys.slice(0, -1)) {
     // (never through the prototype of an object)
@@ -437,7 +442,12 @@ export function loadConfig(options = {}) {
   ].filter(Boolean);
   const overrides = {};
   for (const [domain, value] of Object.entries(config.domainOverrides || {}))
-    if (isObject(value)) overrides[normalizeDomain(domain)] = value;
+    if (isObject(value)) {
+      // (the same domain can be there twice, written in two ways)
+      const name = normalizeDomain(domain);
+      overrides[name] = { ...overrides[name], ...value };
+    }
+
   config.domainOverrides = overrides;
 
   if (!config.local.name) config.local.name = os.hostname();

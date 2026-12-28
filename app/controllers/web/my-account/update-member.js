@@ -14,8 +14,12 @@ const {
 } = require('./ask-to-downgrade-account');
 const _ = require('#helpers/lodash');
 const emailHelper = require('#helpers/email');
+const normalizeInviteEmail = require('#helpers/normalize-invite-email');
 const getAliasPasswordsNotice = require('#helpers/get-alias-passwords-notice');
-const { Aliases, Domains, Users } = require('#models');
+const { Aliases, Domains, Emails, SieveScripts, Users } = require('#models');
+
+// (as helpers/transfer-domain.js: mail not yet sent goes with the alias)
+const UNSENT = ['pending', 'queued', 'deferred'];
 
 // admin invites for existing members expire after 7 days (as other invites)
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -76,13 +80,13 @@ async function updateMember(ctx, next) {
     const user = await Users.findById(member.user.id).select('email').lean();
     if (!user || !isSANB(user.email))
       throw Boom.notFound(ctx.translateError('INVALID_USER'));
-    const email = user.email.toLowerCase();
+    const email = normalizeInviteEmail(user.email);
     // (an invite still pending is not sent again, so the invite email cannot
     // be sent over and over to the member's address)
     const isPending = (ctx.state.domain.invites || []).some(
       (invite) =>
         invite.group === 'admin' &&
-        invite.email.toLowerCase() === email &&
+        normalizeInviteEmail(invite.email) === email &&
         (!invite.expires_at || new Date(invite.expires_at) > new Date())
     );
     if (isPending) {
@@ -104,7 +108,7 @@ async function updateMember(ctx, next) {
     const inviteToken = crypto.randomBytes(32).toString('base64url');
     ctx.state.domain.invites = [
       ...(ctx.state.domain.invites || []).filter(
-        (invite) => invite.email.toLowerCase() !== email
+        (invite) => normalizeInviteEmail(invite.email) !== email
       ),
       {
         email,
@@ -115,6 +119,8 @@ async function updateMember(ctx, next) {
     ];
     ctx.state.domain.locale = ctx.locale;
     ctx.state.domain.skip_verification = true;
+    // (the member may be the one whose plan the domain needs)
+    ctx.state.domain.skip_payment_check = true;
     ctx.state.domain.__audit_metadata = {
       user: ctx.state.user,
       ip: ctx.ip,
@@ -165,7 +171,8 @@ async function updateMember(ctx, next) {
       ctx.state.domain.invites = ctx.state.domain.invites.filter(
         (invite) =>
           invite.group !== 'admin' ||
-          invite.email.toLowerCase() !== user.email.toLowerCase()
+          normalizeInviteEmail(invite.email) !==
+            normalizeInviteEmail(user.email)
       );
   }
 
@@ -179,9 +186,23 @@ async function updateMember(ctx, next) {
         : member.group
   }));
 
+  ctx.state.domain.locale = ctx.locale;
+  ctx.state.domain.resolver = ctx.resolver;
+
+  // Set audit metadata for domain update tracking
+  ctx.state.domain.__audit_metadata = {
+    user: ctx.state.user,
+    ip: ctx.ip,
+    userAgent: ctx.get('User-Agent')
+  };
+
+  ctx.state.domain = await ctx.state.domain.save();
+
   // if the user being swapped is being downgraded to user
   // and the user has aliases that are either "*" or reserved
   // then we need to re-assign them to the currently logged in user
+  // (once saved, since the save can be refused and the member then stays an
+  //  admin with their aliases)
   if (ctx.request.body.group === 'user') {
     // (those only an admin may have: the catch-all, regular expressions,
     //  and reserved and restricted names, see `isAdminOnlyName`)
@@ -190,6 +211,7 @@ async function updateMember(ctx, next) {
     );
 
     if (updatedAliases.length > 0) {
+      let newOwner = ctx.state.user._id;
       if (isCurrentUserBeingUpdated) {
         const otherAdminMember = ctx.state.domain.members.find(
           (member) =>
@@ -198,28 +220,31 @@ async function updateMember(ctx, next) {
         );
         if (!otherAdminMember)
           throw Boom.notFound(ctx.translateError('UNKNOWN_ERROR'));
-        await Aliases.updateMany(
-          {
-            id: {
-              $in: updatedAliases.map((alias) => alias.id)
-            }
-          },
-          {
-            user: otherAdminMember.user
-          }
-        );
-      } else {
-        await Aliases.updateMany(
-          {
-            id: {
-              $in: updatedAliases.map((alias) => alias.id)
-            }
-          },
-          {
-            user: ctx.state.user._id
-          }
-        );
+        newOwner = otherAdminMember.user;
       }
+
+      await Aliases.updateMany(
+        {
+          id: {
+            $in: updatedAliases.map((alias) => alias.id)
+          }
+        },
+        {
+          user: newOwner
+        }
+      );
+      // (with their Sieve scripts and unsent mail, as change-alias-owner.js)
+      const aliasIds = updatedAliases.map((alias) => alias._id);
+      await Promise.all([
+        SieveScripts.updateMany(
+          { alias: { $in: aliasIds } },
+          { $set: { user: newOwner } }
+        ),
+        Emails.updateMany(
+          { alias: { $in: aliasIds }, status: { $in: UNSENT } },
+          { $set: { user: newOwner } }
+        )
+      ]);
 
       const message = `<p class="font-weight-bold">${ctx.translate(
         isCurrentUserBeingUpdated
@@ -249,18 +274,6 @@ async function updateMember(ctx, next) {
         .catch((err) => ctx.logger.fatal(err));
     }
   }
-
-  ctx.state.domain.locale = ctx.locale;
-  ctx.state.domain.resolver = ctx.resolver;
-
-  // Set audit metadata for domain update tracking
-  ctx.state.domain.__audit_metadata = {
-    user: ctx.state.user,
-    ip: ctx.ip,
-    userAgent: ctx.get('User-Agent')
-  };
-
-  ctx.state.domain = await ctx.state.domain.save();
 
   if (ctx.api) return next();
 

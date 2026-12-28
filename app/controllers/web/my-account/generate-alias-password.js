@@ -36,8 +36,6 @@ async function generateAliasPassword(ctx) {
   );
 
   let originalTokens;
-  let newToken = false;
-  let rekeyStateSaved = false;
   let rekeyId;
   let isRekey = false;
 
@@ -157,6 +155,14 @@ async function generateAliasPassword(ctx) {
       await ctx.client.del(`auth_limit_${config.env}:${ctx.state.user.id}`);
     }
 
+    // (read before the password is changed: an error after that would leave
+    // the owner without the new password)
+    // (on the Ubuntu team domains only the member, see the method)
+    const { to, locale } = await Domains.getToAndMajorityLocaleByDomain(
+      ctx.state.domain,
+      ctx.state.user
+    );
+
     // set locale for translation in `createToken`
     alias.locale = ctx.locale;
     alias.tokens = [];
@@ -193,7 +199,6 @@ async function generateAliasPassword(ctx) {
       ctx.request.body.new_password || undefined,
       _.uniq(_.compact(userInputs))
     );
-    newToken = true;
     alias.emailed_instructions = emailedInstructions || undefined;
 
     // use shared wsp from instance if available (API server),
@@ -235,7 +240,6 @@ async function generateAliasPassword(ctx) {
       alias.rekey_id = rekeyId;
       alias.rekey_processing = false;
       await alias.save();
-      rekeyStateSaved = true;
 
       // Cache hits do not query MongoDB. Acquire the operation-scoped lock
       // before queuing work so every protocol is forced to see is_rekey.
@@ -378,12 +382,6 @@ async function generateAliasPassword(ctx) {
       }
     }
 
-    // (on the Ubuntu team domains only the member, see the method)
-    const { to, locale } = await Domains.getToAndMajorityLocaleByDomain(
-      ctx.state.domain,
-      ctx.state.user
-    );
-
     const username = `${alias.name}@${ctx.state.domain.name}`;
 
     //
@@ -394,35 +392,44 @@ async function generateAliasPassword(ctx) {
     // new password blank (it was generated for them, so they get a way to
     // see it again in case the popup is closed or lost).
     //
+    let hasEmailFailed = false;
     if (emailedInstructions) {
-      const link = await createAliasPasswordLink(ctx.client, {
-        domainId: ctx.state.domain.id,
-        aliasId: alias.id,
-        password: pass,
-        emailedInstructions
-      });
-      await email({
-        template: 'alert',
-        message: {
-          to: emailedInstructions,
-          locale,
-          subject: i18n.translate(
-            'ALIAS_PASSWORD_INSTRUCTIONS_SUBJECT',
+      try {
+        const link = await createAliasPasswordLink(ctx.client, {
+          domainId: ctx.state.domain.id,
+          aliasId: alias.id,
+          password: pass,
+          emailedInstructions
+        });
+        await email({
+          template: 'alert',
+          message: {
+            to: emailedInstructions,
             locale,
-            username
-          )
-        },
-        locals: {
-          locale,
-          message: i18n.translate(
-            'ALIAS_PASSWORD_EMAIL',
+            subject: i18n.translate(
+              'ALIAS_PASSWORD_INSTRUCTIONS_SUBJECT',
+              locale,
+              username
+            )
+          },
+          locals: {
             locale,
-            ctx.state.user.email,
-            username,
-            link
-          )
-        }
-      });
+            message: i18n.translate(
+              'ALIAS_PASSWORD_EMAIL',
+              locale,
+              ctx.state.user.email,
+              username,
+              link
+            )
+          }
+        });
+      } catch (err) {
+        // the password was already changed and is only known here, so it is
+        // shown below as if no address was given
+        ctx.logger.fatal(err);
+        emailedInstructions = undefined;
+        hasEmailFailed = true;
+      }
     } else if (!ctx.api && !isSANB(ctx.request.body.new_password)) {
       // best-effort: the password was already changed and is shown below
       (async () => {
@@ -537,6 +544,10 @@ async function generateAliasPassword(ctx) {
           password: pass,
           isRekey
         });
+    if (hasEmailFailed)
+      swal.html = `<p class="alert alert-danger">${ctx.translate(
+        'EMAIL_FAILED_TO_SEND'
+      )}</p>${swal.html}`;
     ctx.flash('custom', swal);
     if (ctx.accepts('html')) {
       ctx.redirect(redirectTo);
@@ -545,38 +556,25 @@ async function generateAliasPassword(ctx) {
     }
   } catch (err) {
     //
-    // If no rekey state was persisted, remove any created tokens and restore
-    // the original tokens.  Once the state is persisted, do not roll it back
-    // here: a WebSocket transport failure can occur after the job was queued.
-    // In that uncertain case the worker, startup recovery, or stale-rekey job
-    // performs an atomic rollback from rekey_previous_tokens instead.
-    if (newToken && Array.isArray(originalTokens)) {
+    // Roll back this rotation if it was saved (`rekeyId` matches no other, so
+    // the tokens of one started at the same time are never overwritten); if
+    // it was not, nothing changed.
+    //
+    // A transport error can happen after the sqlite server accepted the
+    // request.  Roll back only when the operation is still unclaimed (the
+    // sqlite-worker claims a rekey before touching the mailbox) and no swap
+    // was recorded (the sqlite server records a reset's fresh mailbox before
+    // it replaces the old one); otherwise the owner of the operation, or
+    // recovery, settles the state.  The pre-rotation tokens are restored as
+    // they were, so an alias that had no password before has none afterwards.
+    //
+    if (rekeyId) {
       try {
-        if (rekeyStateSaved && rekeyId) {
-          //
-          // A transport error can happen after the sqlite server accepted
-          // the request.  Roll back only when the operation is still
-          // unclaimed (the sqlite-worker claims a rekey before touching the
-          // mailbox) and no swap was recorded (the sqlite server records a
-          // reset's fresh mailbox before it replaces the old one); otherwise
-          // the owner of the operation, or recovery, settles the state.
-          // The pre-rotation tokens are restored as they were, so an alias
-          // that had no password before has none afterwards.
-          //
-          await rollbackRekey(ctx.client, ctx.state.alias._id, {
-            filter: { rekey_id: rekeyId, rekey_processing: { $ne: true } },
-            rekeyId,
-            tokens: originalTokens
-          });
-        } else {
-          // No asynchronous state was saved, so a regular token-generation
-          // error can restore the in-memory pre-change token set directly.
-          await Aliases.findByIdAndUpdate(ctx.state.alias._id, {
-            $set: {
-              tokens: originalTokens
-            }
-          });
-        }
+        await rollbackRekey(ctx.client, ctx.state.alias._id, {
+          filter: { rekey_id: rekeyId, rekey_processing: { $ne: true } },
+          rekeyId,
+          tokens: originalTokens
+        });
       } catch (rollbackErr) {
         ctx.logger.fatal(rollbackErr);
       }
@@ -584,6 +582,10 @@ async function generateAliasPassword(ctx) {
 
     if (err && err.isBoom) throw err;
     if (isErrorConstructorName(err, 'ValidationError')) throw err;
+
+    // (the alias was saved meanwhile, e.g. by another password change)
+    if (isErrorConstructorName(err, 'VersionError'))
+      throw Boom.conflict(ctx.translateError('ALIAS_REKEY_IN_PROGRESS'));
 
     //
     // A reset that could not replace the mailbox (a connection to it is

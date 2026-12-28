@@ -51,8 +51,8 @@ function createMockHeaders(fromValue, subjectValue = 'Test Subject') {
 }
 
 // Mock session object for non-authenticated sender
-function createMockSession(fromAddress = 'lynnied@mhtc.net') {
-  const domain = fromAddress.split('@')[1] || 'mhtc.net';
+function createMockSession(fromAddress = 'sender@example.com') {
+  const domain = fromAddress.split('@')[1] || 'example.com';
   return {
     originalFromAddress: fromAddress,
     originalFromAddressRootDomain: domain,
@@ -104,72 +104,74 @@ function createAuthenticatedSession() {
 // Test cases for display name impersonation
 //
 
-test('blocks display name impersonation: forwardemail.net<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('forwardemail.net<lynnied@mhtc.net>');
+test('blocks display name impersonation: forwardemail.net<sender@example.com>', (t) => {
+  const headers = createMockHeaders('forwardemail.net<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: forwardemail<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('forwardemail<lynnied@mhtc.net>');
+test('blocks display name impersonation: forwardemail<sender@example.com>', (t) => {
+  const headers = createMockHeaders('forwardemail<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: forward email<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('forward email<lynnied@mhtc.net>');
+test('blocks display name impersonation: forward email<sender@example.com>', (t) => {
+  const headers = createMockHeaders('forward email<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: Forward Email<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('Forward Email<lynnied@mhtc.net>');
+test('blocks display name impersonation: Forward Email<sender@example.com>', (t) => {
+  const headers = createMockHeaders('Forward Email<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: FORWARD EMAIL<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('FORWARD EMAIL<lynnied@mhtc.net>');
+test('blocks display name impersonation: FORWARD EMAIL<sender@example.com>', (t) => {
+  const headers = createMockHeaders('FORWARD EMAIL<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: FORWARDEMAIL<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('FORWARDEMAIL<lynnied@mhtc.net>');
+test('blocks display name impersonation: FORWARDEMAIL<sender@example.com>', (t) => {
+  const headers = createMockHeaders('FORWARDEMAIL<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: ForwardEmail Support<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('ForwardEmail Support<lynnied@mhtc.net>');
+test('blocks display name impersonation: ForwardEmail Support<sender@example.com>', (t) => {
+  const headers = createMockHeaders('ForwardEmail Support<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: "forwardemail.net" <lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('"forwardemail.net" <lynnied@mhtc.net>');
+test('blocks display name impersonation: "forwardemail.net" <sender@example.com>', (t) => {
+  const headers = createMockHeaders('"forwardemail.net" <sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks display name impersonation: "Forward Email Team" <lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('"Forward Email Team" <lynnied@mhtc.net>');
+test('blocks display name impersonation: "Forward Email Team" <sender@example.com>', (t) => {
+  const headers = createMockHeaders(
+    '"Forward Email Team" <sender@example.com>'
+  );
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
@@ -180,36 +182,36 @@ test('blocks display name impersonation: "Forward Email Team" <lynnied@mhtc.net>
 // Test cases for IDN homograph attacks in display name
 //
 
-test('blocks IDN homograph attack: fоrwardemail (Cyrillic о)<lynnied@mhtc.net>', (t) => {
+test('blocks IDN homograph attack: fоrwardemail (Cyrillic о)<sender@example.com>', (t) => {
   // Using Cyrillic 'о' (U+043E) instead of Latin 'o'
-  const headers = createMockHeaders('fоrwardemail<lynnied@mhtc.net>');
+  const headers = createMockHeaders('fоrwardemail<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks IDN homograph attack: fоrwаrdеmаil (multiple Cyrillic chars)<lynnied@mhtc.net>', (t) => {
+test('blocks IDN homograph attack: fоrwаrdеmаil (multiple Cyrillic chars)<sender@example.com>', (t) => {
   // Using multiple Cyrillic characters
-  const headers = createMockHeaders('fоrwаrdеmаil<lynnied@mhtc.net>');
+  const headers = createMockHeaders('fоrwаrdеmаil<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks IDN homograph attack: Fоrward Еmail (Cyrillic with spaces)<lynnied@mhtc.net>', (t) => {
+test('blocks IDN homograph attack: Fоrward Еmail (Cyrillic with spaces)<sender@example.com>', (t) => {
   // Cyrillic 'о' and 'Е' with space
-  const headers = createMockHeaders('Fоrward Еmail<lynnied@mhtc.net>');
+  const headers = createMockHeaders('Fоrward Еmail<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
   t.true(error.message.includes('Blocked display name spoofing'));
 });
 
-test('blocks IDN homograph attack: ƒorwardemail (Latin small f with hook)<lynnied@mhtc.net>', (t) => {
+test('blocks IDN homograph attack: ƒorwardemail (Latin small f with hook)<sender@example.com>', (t) => {
   // Using Latin small f with hook (U+0192)
-  const headers = createMockHeaders('ƒorwardemail<lynnied@mhtc.net>');
+  const headers = createMockHeaders('ƒorwardemail<sender@example.com>');
   const session = createMockSession();
 
   const error = t.throws(() => isArbitrary(session, headers));
@@ -220,32 +222,32 @@ test('blocks IDN homograph attack: ƒorwardemail (Latin small f with hook)<lynni
 // Test cases that should NOT be blocked (legitimate emails)
 //
 
-test('allows legitimate email without display name: lynnied@mhtc.net', (t) => {
-  const headers = createMockHeaders('lynnied@mhtc.net');
+test('allows legitimate email without display name: sender@example.com', (t) => {
+  const headers = createMockHeaders('sender@example.com');
   const session = createMockSession();
 
   // Should not throw
   t.notThrows(() => isArbitrary(session, headers));
 });
 
-test('allows legitimate email without display name: <lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('<lynnied@mhtc.net>');
+test('allows legitimate email without display name: <sender@example.com>', (t) => {
+  const headers = createMockHeaders('<sender@example.com>');
   const session = createMockSession();
 
   // Should not throw
   t.notThrows(() => isArbitrary(session, headers));
 });
 
-test('allows legitimate email with unrelated display name: John Doe<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('John Doe<lynnied@mhtc.net>');
+test('allows legitimate email with unrelated display name: John Doe<sender@example.com>', (t) => {
+  const headers = createMockHeaders('John Doe<sender@example.com>');
   const session = createMockSession();
 
   // Should not throw
   t.notThrows(() => isArbitrary(session, headers));
 });
 
-test('allows legitimate email with company name: ACME Corp<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('ACME Corp<lynnied@mhtc.net>');
+test('allows legitimate email with company name: ACME Corp<sender@example.com>', (t) => {
+  const headers = createMockHeaders('ACME Corp<sender@example.com>');
   const session = createMockSession();
 
   // Should not throw
@@ -273,33 +275,37 @@ test('allows authenticated Forward Email sender with display name', (t) => {
 // Edge cases
 //
 
-test('blocks display name with extra whitespace: "  Forward   Email  " <lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('"  Forward   Email  " <lynnied@mhtc.net>');
-  const session = createMockSession();
-
-  const error = t.throws(() => isArbitrary(session, headers));
-  t.true(error.message.includes('Blocked display name spoofing'));
-});
-
-test('blocks display name with mixed case: fOrWaRdEmAiL<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('fOrWaRdEmAiL<lynnied@mhtc.net>');
-  const session = createMockSession();
-
-  const error = t.throws(() => isArbitrary(session, headers));
-  t.true(error.message.includes('Blocked display name spoofing'));
-});
-
-test('blocks display name containing brand: MyForwardEmailService<lynnied@mhtc.net>', (t) => {
-  const headers = createMockHeaders('MyForwardEmailService<lynnied@mhtc.net>');
-  const session = createMockSession();
-
-  const error = t.throws(() => isArbitrary(session, headers));
-  t.true(error.message.includes('Blocked display name spoofing'));
-});
-
-test('blocks display name containing domain: support@forwardemail.net<lynnied@mhtc.net>', (t) => {
+test('blocks display name with extra whitespace: "  Forward   Email  " <sender@example.com>', (t) => {
   const headers = createMockHeaders(
-    '"support@forwardemail.net" <lynnied@mhtc.net>'
+    '"  Forward   Email  " <sender@example.com>'
+  );
+  const session = createMockSession();
+
+  const error = t.throws(() => isArbitrary(session, headers));
+  t.true(error.message.includes('Blocked display name spoofing'));
+});
+
+test('blocks display name with mixed case: fOrWaRdEmAiL<sender@example.com>', (t) => {
+  const headers = createMockHeaders('fOrWaRdEmAiL<sender@example.com>');
+  const session = createMockSession();
+
+  const error = t.throws(() => isArbitrary(session, headers));
+  t.true(error.message.includes('Blocked display name spoofing'));
+});
+
+test('blocks display name containing brand: MyForwardEmailService<sender@example.com>', (t) => {
+  const headers = createMockHeaders(
+    'MyForwardEmailService<sender@example.com>'
+  );
+  const session = createMockSession();
+
+  const error = t.throws(() => isArbitrary(session, headers));
+  t.true(error.message.includes('Blocked display name spoofing'));
+});
+
+test('blocks display name containing domain: support@forwardemail.net<sender@example.com>', (t) => {
+  const headers = createMockHeaders(
+    '"support@forwardemail.net" <sender@example.com>'
   );
   const session = createMockSession();
 

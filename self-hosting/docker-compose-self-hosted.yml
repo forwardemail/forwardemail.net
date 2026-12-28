@@ -195,7 +195,9 @@ services:
         condition: service_healthy
 
   mongodb:
-    image: mongo:latest
+    # (pinned to a major version: MongoDB does not start on data that is more
+    # than one major version behind, see UPGRADE-MONGO-MONGOOSE.md)
+    image: mongo:9
     container_name: mongodb
     network_mode: host
     restart: unless-stopped

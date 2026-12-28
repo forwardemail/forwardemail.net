@@ -168,7 +168,7 @@ async function createRawServer(t, onQuit) {
 }
 
 // the recipient domain's MX host is the local test server
-async function spoofMx(t) {
+async function spoofMx(t, exchanges = [IP_ADDRESS]) {
   const domain = `quit-${randomUUID()}.example.com`;
   const { resolver } = t.context;
   await resolver.options.cache.mset(
@@ -178,7 +178,7 @@ async function spoofMx(t) {
         resolver.spoofPacket(
           domain,
           'MX',
-          [{ exchange: IP_ADDRESS, priority: 5 }],
+          exchanges.map((exchange, i) => ({ exchange, priority: 5 + i })),
           true,
           ms('5m')
         )
@@ -341,5 +341,40 @@ test.serial(
     const err = await t.throwsAsync(send(t, domain, port));
     t.is(err.responseCode, 421);
     t.true(err.isSessionLimit);
+  }
+);
+
+test.serial(
+  'a delivery by the next MX host records the TLS options it was made with',
+  async (t) => {
+    let sessions = 0;
+    const server = new SMTPServer({
+      disabledCommands: ['AUTH', 'STARTTLS'],
+      logger: false,
+      secure: false,
+      onMailFrom(address, session, fn) {
+        sessions++;
+        if (sessions > 1) return fn();
+        const err = new Error('Service shutting down');
+        err.responseCode = 421;
+        fn(err);
+      },
+      onData(stream, session, fn) {
+        stream.resume();
+        stream.on('end', () => fn());
+      }
+    });
+    t.context.server = server;
+    const port = await getPort();
+    await pify(server.listen.bind(server))(port);
+    const domain = await spoofMx(t, [IP_ADDRESS, utils.OTHER_IP_ADDRESS]);
+
+    const info = await send(t, domain, port);
+    t.deepEqual(info.accepted, [`user@${domain}`]);
+    t.is(sessions, 2);
+    t.is(info.session.mx.host, utils.OTHER_IP_ADDRESS);
+    t.false(info.session.requireTLS);
+    t.false(info.session.ignoreTLS);
+    t.true(info.session.opportunisticTLS);
   }
 );

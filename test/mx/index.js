@@ -5582,6 +5582,58 @@ Hello, this is a test message.`.trim()
     Number(await t.context.client.get(autoReplyKey)),
     config.smtpAutoReplyDailyLimit
   );
+
+  // one that could not be queued is sent for the next message
+  await t.context.client.del(autoReplyKey);
+  const { queue } = Emails;
+  let attempts = 0;
+  Emails.queue = async function (options, ...args) {
+    if (String(options?.user?.id) !== user.id)
+      return queue.call(this, options, ...args);
+    attempts++;
+    if (attempts === 1) throw new Error('Queue failed');
+    return {};
+  };
+
+  t.teardown(() => {
+    Emails.queue = queue;
+  });
+  for (const expected of [1, 2]) {
+    const { socket } = await asyncMxConnect({
+      target: IP_ADDRESS,
+      port: smtp.server.address().port,
+      dnsOptions: {
+        resolve: util.callbackify(resolver.resolve.bind(resolver))
+      }
+    });
+    await nodemailer
+      .createTransport({
+        logger,
+        host: mx.host,
+        port: mx.port,
+        connection: socket,
+        ignoreTLS: true,
+        secure: false,
+        tls
+      })
+      .sendMail({
+        envelope: {
+          from: 'sender@sender.example.com',
+          to: [`vaccap@${domain.name}`]
+        },
+        raw: `
+To: vaccap@${domain.name}
+From: Sender User <sender@sender.example.com>
+Subject: Hello again ${expected}
+Message-ID: <vacation-retry-${expected}@sender.example.com>
+Content-Type: text/plain; charset=us-ascii
+Content-Transfer-Encoding: 7bit
+
+Hello, this is test message ${expected}.`.trim()
+      });
+    await pWaitFor(() => attempts === expected, { timeout: ms('15s') });
+    await delay(500);
+  }
 });
 
 test('RFC 5230 - vacation responder addresses To header and envelope to original From header sender', async (t) => {
@@ -7138,6 +7190,13 @@ Hello.`.trim()
 });
 
 test('sieve vacation only replies to authentic senders who addressed the alias', async (t) => {
+  // (mail that gets no reply does not use up the hourly limit)
+  const { maxVacationsPerHour } = config.sieve;
+  config.sieve.maxVacationsPerHour = 1;
+  t.teardown(() => {
+    config.sieve.maxVacationsPerHour = maxVacationsPerHour;
+  });
+
   const sqlitePort = await getPort();
   const sqlite = new SQLite({
     client: t.context.client,

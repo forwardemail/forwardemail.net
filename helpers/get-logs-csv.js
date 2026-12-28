@@ -142,11 +142,25 @@ async function getLogsCsv(
     // The noCursorTimeout flag ensures the cursor stays open for large datasets
     //
     //
-    // Track fingerprints to deduplicate IMAP vs SMTP/webhook delivery logs.
-    // When both IMAP storage and forwarding are configured, two "delivered"
-    // logs are created per email. Keep only the first encountered per fingerprint.
+    // Track deliveries to deduplicate IMAP vs SMTP/webhook delivery logs.
+    // When both IMAP storage and forwarding are configured for an alias, two
+    // "delivered" logs are created per email. Keep only the first encountered
+    // per fingerprint and alias (one message to two aliases keeps both of its
+    // logs, as in `list-logs`). The value is whether the log kept is the IMAP
+    // one and was not matched with a forward yet.
     //
-    const csvDeliveredFingerprints = new Set();
+    const csvDeliveries = new Map();
+
+    // eslint-disable-next-line unicorn/no-array-callback-reference
+    const cursor = Logs.find(query)
+      .select(UNUSED_FIELDS)
+      .sort({ created_at: 1 })
+      .allowDiskUse(true)
+      .lean();
+    // (a query by domain or alias has indexes of its own; with this one it
+    // would read the logs of every customer)
+    if (Object.keys(query).every((key) => key === 'created_at'))
+      cursor.hint(CREATED_AT_INDEX_HINT);
 
     //
     // Read as plain objects (lean) without the large fields the CSV does not
@@ -154,12 +168,7 @@ async function getLogsCsv(
     // bounce report) was built into a full Mongoose document, which took most
     // of a CPU core for up to an hour each run.
     //
-    // eslint-disable-next-line unicorn/no-array-callback-reference
-    for await (const log of Logs.find(query)
-      .select(UNUSED_FIELDS)
-      .hint(CREATED_AT_INDEX_HINT)
-      .sort({ created_at: 1 })
-      .lean()
+    for await (const log of cursor
       .cursor({ batchSize: 1000 })
       .addCursorFlag('noCursorTimeout', true)) {
       if (!log?.meta?.session?.id) continue;
@@ -180,13 +189,27 @@ async function getLogsCsv(
       )
         continue;
 
-      // deduplicate IMAP vs SMTP/webhook delivery logs by fingerprint
-      if (log.message === 'delivered') {
-        const fp = log?.meta?.session?.fingerprint;
-        if (fp) {
-          if (csvDeliveredFingerprints.has(fp)) continue;
-          csvDeliveredFingerprints.add(fp);
-        }
+      // deduplicate IMAP vs SMTP/webhook delivery logs of each alias
+      if (log.message === 'delivered' && log.meta.session.fingerprint) {
+        const info = log.meta.info || {};
+        const isImap =
+          typeof info.response === 'string' &&
+          info.response.startsWith('Appended to INBOX');
+        const keys = (
+          isImap ? [info.accepted].flat() : [info.forwardedFor].flat()
+        )
+          .filter((alias) => typeof alias === 'string')
+          .map(
+            (alias) => `${log.meta.session.fingerprint}|${alias.toLowerCase()}`
+          );
+        const isDuplicate =
+          keys.length > 0 &&
+          keys.every((key) =>
+            isImap ? csvDeliveries.has(key) : csvDeliveries.get(key) === true
+          );
+        for (const key of keys)
+          csvDeliveries.set(key, isImap && !csvDeliveries.has(key));
+        if (isDuplicate) continue;
       }
 
       //

@@ -188,6 +188,24 @@ async function onboard(ctx, next) {
     );
     if (match) ctx.state.domain = match;
     else {
+      // (an account that has not verified its email address can add one domain
+      // on the free plan, see `my-account/create-domain.js`)
+      if (
+        !ctx.state.user[config.userFields.hasVerifiedEmail] &&
+        ctx.state.user.plan === 'free' &&
+        ctx.state.domains.some(
+          (domain) =>
+            !domain.is_global &&
+            domain.plan === (config.isSelfHosted ? 'team' : 'free')
+        )
+      ) {
+        ctx.flash('warning', ctx.translate('EMAIL_VERIFICATION_REQUIRED'));
+        const redirectTo = ctx.state.l(config.verifyRoute);
+        if (ctx.accepts('html')) ctx.redirect(redirectTo);
+        else ctx.body = { redirectTo };
+        return;
+      }
+
       ctx.state.domain = await Domains.create({
         members: [{ user: ctx.state.user._id, group: 'admin' }],
         name: ctx.request.body.domain,
@@ -223,7 +241,11 @@ async function onboard(ctx, next) {
         err.errors.email.kind === 'unique'
       ) {
         ctx.logger.warn(err);
-        const redirectTo = ctx.state.l('/my-account/domains/new');
+        const redirectTo = ctx.state.l(
+          `/my-account/domains/new?domain=${encodeURIComponent(
+            ctx.request.body.domain.trim()
+          )}`
+        );
         const message = ctx.translate('LOGIN_REQUIRED_FOR_ACTION');
         ctx.flash('error', message);
         if (ctx.accepts('html')) {

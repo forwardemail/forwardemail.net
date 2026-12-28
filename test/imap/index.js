@@ -47,11 +47,14 @@ const _ = require('#helpers/lodash');
 
 const Aliases = require('#models/aliases');
 const Attachments = require('#models/attachments');
+const Domains = require('#models/domains');
 const Emails = require('#models/emails');
 const TemporaryMessages = require('#models/temporary-messages');
 const Mailboxes = require('#models/mailboxes');
 const SieveScripts = require('#models/sieve-scripts');
 const onAppend = require('#helpers/imap/on-append');
+const onCopy = require('#helpers/imap/on-copy');
+const onMove = require('#helpers/imap/on-move');
 const Messages = require('#models/messages');
 const config = require('#config');
 const env = require('#config/env');
@@ -218,8 +221,8 @@ test.beforeEach(async (t) => {
 
   await imapFlow.connect();
 
-  const key = `concurrent_imap_${config.env}:${t.context.alias.id}`;
-  const count = await t.context.client.incrby(key, 0);
+  const key = `connections_imap_${config.env}:${t.context.alias.id}`;
+  const count = await t.context.client.zcard(key);
   t.is(count, 1);
 
   t.context.imapFlow = imapFlow;
@@ -235,21 +238,18 @@ test.beforeEach(async (t) => {
 });
 
 test.afterEach(async (t) => {
-  const key = `concurrent_imap_${config.env}:${t.context.alias.id}`;
+  const key = `connections_imap_${config.env}:${t.context.alias.id}`;
   const pttlBefore = await t.context.client.pttl(key);
   t.true(pttlBefore > 0);
   await t.context.imapFlow.logout();
   await t.context.imap.close();
   await pWaitFor(
     async () => {
-      const count = await t.context.client.incrby(key, 0);
+      const count = await t.context.client.zcard(key);
       return count === 0;
     },
     { timeout: ms('3s') }
   );
-  const pttlAfter = await t.context.client.pttl(key);
-  t.true(pttlAfter > 0);
-  t.true(pttlAfter < pttlBefore);
 });
 
 test.afterEach.always(async (t) => {
@@ -313,6 +313,98 @@ test('prevents domain-wide passwords', async (t) => {
   // pre-auth responses must not reveal whether the alias exists
   t.regex(err.response, /Invalid username or password/);
   t.notRegex(err.response, /Alias does not exist/);
+});
+
+test('a sign-in answered from the cache counts as a connection of the alias', async (t) => {
+  const { alias, client, domain, pass, port, secure } = t.context;
+  const key = `connections_imap_${config.env}:${alias.id}`;
+  const connect = async () => {
+    const imapFlow = new ImapFlow({
+      host: IP_ADDRESS,
+      port,
+      secure,
+      logger,
+      tls,
+      auth: { user: `${alias.name}@${domain.name}`, pass }
+    });
+    await imapFlow.connect();
+    return imapFlow;
+  };
+
+  // (one is connected already, see above)
+  const second = await connect();
+  t.is(await client.zcard(key), 2);
+  await second.logout();
+  await pWaitFor(async () => (await client.zcard(key)) < 2, {
+    timeout: ms('10s')
+  });
+  t.is(await client.zcard(key), 1);
+
+  // and is refused over the limit
+  const others = Array.from({ length: 60 }, (_, i) => `other-${i}`);
+  await client.zadd(key, ...others.flatMap((id) => [Date.now(), id]));
+  await t.throwsAsync(connect());
+  await client.zrem(key, ...others);
+});
+
+test('connections that were never released stop counting while others are active', async (t) => {
+  t.timeout(ms('3m'));
+  const { alias, domain, imap, imapFlow, pass, port } = t.context;
+  const { server } = imap;
+  await imapFlow.append('INBOX', 'Subject: test\r\n\r\ntest');
+  await imapFlow.mailboxOpen('INBOX');
+
+  function login() {
+    return new Promise((resolve, reject) => {
+      const socket = net.connect(port, IP_ADDRESS);
+      let data = '';
+      let sent = false;
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk) => {
+        data += chunk;
+        if (!sent && data.includes('\r\n')) {
+          sent = true;
+          socket.write(`a LOGIN "${alias.name}@${domain.name}" "${pass}"\r\n`);
+        }
+
+        const line = data.split('\r\n').find((l) => l.startsWith('a '));
+        if (line) resolve({ socket, line });
+      });
+      socket.on('error', reject);
+    });
+  }
+
+  // (as when their worker is killed)
+  const { releaseConnection } = server.notifier;
+  server.notifier.releaseConnection = (data, fn) => fn(null, true);
+  let refused;
+  for (let i = 0; i < 61 && !refused; i++) {
+    const { socket, line } = await login();
+    if (!line.startsWith('a OK')) refused = line;
+    socket.destroy();
+  }
+
+  await pWaitFor(() => server.connections.size === 1, { timeout: ms('10s') });
+  server.notifier.releaseConnection = releaseConnection;
+  t.regex(refused, /Too many concurrent connections/);
+
+  const { socketTimeout } = config;
+  config.socketTimeout = ms('5s');
+  try {
+    const until = Date.now() + ms('6s');
+    while (Date.now() < until) {
+      await imapFlow.fetchOne('*', { uid: true });
+      await setTimeout(250);
+    }
+
+    const { socket, line } = await login();
+    socket.destroy();
+    t.regex(line, /^a OK/);
+  } finally {
+    config.socketTimeout = socketTimeout;
+  }
+
+  await imapFlow.fetchOne('*', { uid: true });
 });
 
 test('prevents domain-wide passwords cached by a prior SMTP login', async (t) => {
@@ -1299,7 +1391,7 @@ ZXhhbXBsZQo=
     // Shorten the connection limiter deliberately.  A subsequent FETCH must
     // renew it rather than leaving an active IMAP connection uncounted after
     // the original authentication-time TTL expires.
-    const concurrentKey = `concurrent_imap_${config.env}:${t.context.alias.id}`;
+    const concurrentKey = `connections_imap_${config.env}:${t.context.alias.id}`;
     await t.context.client.pexpire(concurrentKey, ms('1s'));
     const pttlBeforeFetch = await t.context.client.pttl(concurrentKey);
     t.true(pttlBeforeFetch > 0 && pttlBeforeFetch <= ms('1s'));
@@ -2455,7 +2547,7 @@ test('a sync asked for while another runs answers at once', async (t) => {
   const { get } = client;
   let slowed = false;
   client.get = async function (...args) {
-    if (!slowed && args[0] === `alias_quota_v2:${alias.id}`) {
+    if (!slowed && args[0] === `alias_quota_v3:${alias.id}`) {
       slowed = true;
       await setTimeout(ms('10s'));
     }
@@ -2569,7 +2661,7 @@ test('a sync keeps its lock while one append takes long', async (t) => {
   const { get } = client;
   let slowed = false;
   client.get = async function (...args) {
-    if (!slowed && args[0] === `alias_quota_v2:${alias.id}`) {
+    if (!slowed && args[0] === `alias_quota_v3:${alias.id}`) {
       slowed = true;
       await setTimeout(ms('30s'));
     }
@@ -2793,7 +2885,7 @@ test('a sync that lost its lock stops before the next message', async (t) => {
   const { get } = client;
   let taken = false;
   client.get = async function (...args) {
-    if (!taken && args[0] === `alias_quota_v2:${alias.id}`) {
+    if (!taken && args[0] === `alias_quota_v3:${alias.id}`) {
       taken = true;
       await client.set(key, 'another-process', 'PX', ms('5m'));
     }
@@ -2936,7 +3028,7 @@ test('a sync that fails still syncs what was asked for while it ran', async (t) 
   await client.set(`storage_debounce:${alias.id}`, '1', 'PX', ms('2m'));
   await Aliases.findByIdAndUpdate(alias._id, { $set: { storage_used: 0 } });
   await client.set(
-    `alias_quota_v2:${alias.id}`,
+    `alias_quota_v3:${alias.id}`,
     JSON.stringify({ maxQuotaPerAlias: bytes('100KB') }),
     'PX',
     ms('2m')
@@ -3497,7 +3589,7 @@ test('sieve copies of a message stay within the quota', async (t) => {
   const size = 10_200;
   await Aliases.updateOne({ _id: alias._id }, { $set: { storage_used: 0 } });
   await client.set(
-    `alias_quota_v2:${alias.id}`,
+    `alias_quota_v3:${alias.id}`,
     JSON.stringify({ maxQuotaPerAlias: size * 3, domainMaxQuota: 1e12 }),
     'PX',
     ms('1h')
@@ -6681,6 +6773,47 @@ test('single-message COPY via .get() path preserves content and flags', async (t
   t.truthy(original, 'Original message should still exist after COPY');
 });
 
+test('COPY copies more messages than a statement takes values', async (t) => {
+  t.timeout(ms('5m'));
+  const { imapFlow, sqlite, alias } = t.context;
+  await imapFlow.mailboxCreate('large');
+  await imapFlow.mailboxCreate('copies');
+  await imapFlow.append('large', spamMessage(t), ['\\Flagged']);
+
+  // (copies of its row, 32,800 messages in all)
+  const db = sqlite.databaseMap.get(alias.id);
+  const list = db
+    .pragma('table_info(Messages)')
+    .map((column) => column.name)
+    .filter((name) => name !== '_id' && name !== 'uid')
+    .map((name) => `"${name}"`)
+    .join(', ');
+  const total = 32800;
+  db.prepare(
+    `with recursive n(i) as (select 1 union all select i + 1 from n where i < $last) insert into Messages ("_id", "uid", ${list}) select printf('%024x', i), "uid" + i, ${list} from Messages, n;`
+  ).run({ last: total - 1 });
+
+  await imapFlow.mailboxOpen('large');
+  const copy = await imapFlow.messageCopy('1:*', 'copies', { uid: true });
+  t.is(copy.uidMap.size, total);
+
+  const counts = db
+    .prepare(
+      'select Mailboxes.path, count(*) as messages, count(distinct uid) as uids, sum(copied) as copied, sum(flagged) as flagged, Mailboxes.uidNext from Messages, Mailboxes where Mailboxes._id = Messages.mailbox group by Mailboxes.path order by Mailboxes.path;'
+    )
+    .all();
+  const [copies, large] = counts;
+  t.is(copies.path, 'copies');
+  t.is(copies.messages, total);
+  t.is(copies.uids, total);
+  t.is(copies.flagged, total);
+  t.is(copies.copied, 0);
+  t.is(copies.uidNext, total + 1);
+  t.is(large.path, 'large');
+  t.is(large.messages, total);
+  t.is(large.copied, total);
+});
+
 test('single-message MOVE via .get() path preserves content and flags', async (t) => {
   const { imapFlow } = t.context;
   const subject = `move-get-test-${randomUUID()}`;
@@ -7273,6 +7406,42 @@ test('mail delivered to "Junk" is stored in the Spam folder', async (t) => {
   t.falsy(junk);
 });
 
+//
+// The UID of a message is taken before it is stored: stored seconds later, it
+// would be below one that clients have seen by then
+//
+test('an append that meets a lock is not stored later under an old UID', async (t) => {
+  const { sqlite, alias } = t.context;
+  const session = { ...t.context.session };
+  const db = await getDatabase(sqlite, alias, session);
+  const { prepare } = db;
+  let locked = 0;
+  db.prepare = function (sql) {
+    if (locked === 0 && /^insert into "?messages"?\s/i.test(sql)) {
+      locked++;
+      throw new SqliteError('database is locked', 'SQLITE_BUSY');
+    }
+
+    return prepare.call(this, sql);
+  };
+
+  t.teardown(() => {
+    db.prepare = prepare;
+  });
+  const append = () =>
+    onAppendPromise.call(sqlite, 'INBOX', [], new Date(), spamMessage(t), {
+      ...session,
+      db
+    });
+
+  const [err] = await append().catch((err) => err);
+  t.is(err?.code, 'SQLITE_BUSY');
+  t.is(locked, 1);
+  const [, response] = await append();
+  const uids = db.prepare('select uid from Messages').pluck().all();
+  t.deepEqual(uids, [response.uid]);
+});
+
 test('an IMAP client cannot append to a "Junk" folder that does not exist', async (t) => {
   await t.context.imapFlow.list();
   const err = await t.throwsAsync(
@@ -7515,6 +7684,95 @@ test('onFetch counts what it sent before it ended in an error', async (t) => {
   t.pass();
 });
 
+// (four messages: from pat or sam, about quince or plum)
+async function appendFruit(t) {
+  const { imapFlow } = t.context;
+  await imapFlow.mailboxCreate('fruit');
+  for (const [from, subject] of [
+    ['pat', 'quince'],
+    ['pat', 'plum'],
+    ['sam', 'quince'],
+    ['sam', 'plum']
+  ])
+    await imapFlow.append(
+      'fruit',
+      Buffer.from(
+        [
+          `Date: ${new Date().toISOString()}`,
+          'MIME-Version: 1.0',
+          `From: ${from}@example.com`,
+          'To: someone@example.com',
+          `Subject: ${subject}`,
+          'Content-Type: text/plain; charset=UTF-8',
+          '',
+          'test'
+        ].join('\r\n')
+      ),
+      subject === 'plum' ? ['\\Seen'] : []
+    );
+  await imapFlow.mailboxOpen('fruit');
+}
+
+test('onSearch negates a group of keys as one', async (t) => {
+  await appendFruit(t);
+  const { imap, session } = t.context;
+  const mailbox = await Mailboxes.findOne(imap, session, { path: 'fruit' });
+  const search = async (query) => {
+    const { uidList } = await pify(imap.server.onSearch)(
+      mailbox._id,
+      { query, terms: [], isUid: true },
+      { ...session, selected: { uidList: [1, 2, 3, 4] } }
+    );
+    return uidList.sort((a, b) => a - b);
+  };
+
+  const pat = { key: 'header', header: 'from', value: 'pat' };
+  const quince = { key: 'header', header: 'subject', value: 'quince' };
+  const seen = { key: 'flag', value: '\\Seen', exists: true };
+  const not = (value) => ({ key: 'not', value });
+  const or = (...value) => ({ key: 'or', value });
+
+  t.deepEqual(await search([not([pat, quince])]), [2, 3, 4]);
+  t.deepEqual(await search([not([pat, seen])]), [1, 3, 4]);
+  t.deepEqual(await search([not(not([pat, quince]))]), [1]);
+  t.deepEqual(await search([not([pat])]), [3, 4]);
+  t.deepEqual(await search([not(or(pat, quince))]), [4]);
+  // (neither about quince from pat, nor one that is seen)
+  t.deepEqual(await search([not(or([pat, quince], seen))]), [3]);
+  t.deepEqual(await search([not([pat, quince]), quince]), [3]);
+});
+
+test('SEARCH keeps keys in parentheses together', async (t) => {
+  await appendFruit(t);
+  const atoms = (list) =>
+    list.map((value) =>
+      Array.isArray(value) ? atoms(value) : { type: 'ATOM', value }
+    );
+  const search = async (...keys) => {
+    const uids = [];
+    const res = await t.context.imapFlow.exec('UID SEARCH', atoms(keys), {
+      untagged: {
+        async SEARCH(untagged) {
+          for (const { value } of untagged.attributes || [])
+            uids.push(Number(value));
+        }
+      }
+    });
+    res.next();
+    return uids.sort((a, b) => a - b);
+  };
+
+  const both = ['FROM', 'pat', 'SUBJECT', 'quince'];
+  t.deepEqual(await search('NOT', both), [2, 3, 4]);
+  t.deepEqual(await search('OR', both, 'SUBJECT', 'plum'), [1, 2, 4]);
+  t.deepEqual(await search('OR', 'SUBJECT', 'plum', both), [1, 2, 4]);
+  t.deepEqual(await search('NOT', ['OR', both, 'SEEN']), [3]);
+  // (at the top level they are keys like any other)
+  t.deepEqual(await search(both), [1]);
+  t.deepEqual(await search(both, 'SEEN'), []);
+  await t.throwsAsync(search('FROM', ['pat']));
+});
+
 test('onSearch refuses more keys that each read the whole mailbox, however few terms in all', async (t) => {
   const { imapFlow } = t.context;
   await imapFlow.mailboxOpen('INBOX');
@@ -7634,4 +7892,260 @@ test('onSearch of a large mailbox lets other requests run meanwhile, with the sa
     { uid: true }
   );
   t.is(seen.length, 3 * 256);
+});
+
+//
+// Requests of one mailbox run at the same time (webmail moves several
+// messages at once), and each has read the mailbox before any of them
+// changed it
+//
+test('messages moved or copied at the same time each get a UID of their own', async (t) => {
+  const { sqlite, session, alias, imapFlow } = t.context;
+  for (let i = 0; i < 5; i++)
+    await imapFlow.append('INBOX', Buffer.from(`Subject: ${i}\r\n\r\nhi`));
+
+  const db = await getDatabase(sqlite, alias, { ...session });
+  const inbox = db
+    .prepare(`select _id from Mailboxes where path = 'INBOX'`)
+    .pluck()
+    .get();
+  const run = async (fn, prefix) => {
+    let resume;
+    let waiting = 0;
+    const resumed = new Promise((resolve) => {
+      resume = resolve;
+    });
+    const instance = Object.create(sqlite, {
+      refreshSession: {
+        async value() {
+          if (++waiting === 5) resume();
+          await resumed;
+        }
+      }
+    });
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map((uid) =>
+        pify(fn).call(
+          instance,
+          ...prefix,
+          inbox,
+          { destination: 'Trash', messages: [uid] },
+          { ...session, db }
+        )
+      )
+    );
+    t.deepEqual(results, [true, true, true, true, true]);
+  };
+
+  await run(onCopy, [{}]);
+  await run(onMove, []);
+  const { _id, uidNext } = db
+    .prepare(`select _id, uidNext from Mailboxes where path = 'Trash'`)
+    .get();
+  t.is(uidNext, 11);
+  t.deepEqual(
+    db
+      .prepare('select uid from Messages where mailbox = ? order by uid')
+      .pluck()
+      .all(_id),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  );
+});
+
+test('a folder with as many keywords as it can hold still takes flags', async (t) => {
+  const { imapFlow } = t.context;
+  await imapFlow.append('INBOX', Buffer.from('Subject: x\r\n\r\nhi'));
+  await imapFlow.mailboxOpen('INBOX');
+  const keywords = Array.from({ length: 95 }, (_, i) => `keyword${i}`);
+  t.true(await imapFlow.messageFlagsAdd('1', keywords));
+  t.false(await imapFlow.messageFlagsAdd('1', ['keyword95']));
+  t.true(await imapFlow.messageFlagsAdd('1', ['\\Seen']));
+  t.true(await imapFlow.messageFlagsAdd('1', ['\\Deleted', 'keyword1']));
+  const { flags } = await imapFlow.fetchOne('1', { flags: true });
+  t.true(flags.has('\\Seen'));
+  t.true(flags.has('\\Deleted'));
+  t.false(flags.has('keyword95'));
+});
+
+test('onSearch > BODY and TEXT outside of ASCII, and NOT of a UID that is gone', async (t) => {
+  const { imapFlow, imap } = t.context;
+  for (const body of ['un café', 'un the', 'привет'])
+    await imapFlow.append(
+      'INBOX',
+      Buffer.from(
+        `Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${body}`
+      ),
+      body === 'un the' ? ['\\Seen'] : []
+    );
+  await imapFlow.mailboxOpen('INBOX');
+  const search = async (query) => {
+    const uids = await imapFlow.search(query, { uid: true });
+    return uids.sort((a, b) => a - b);
+  };
+
+  t.deepEqual(await search({ body: 'café' }), [1]);
+  t.deepEqual(await search({ text: 'привет' }), [3]);
+  t.deepEqual(await search({ not: { body: 'café' } }), [2, 3]);
+
+  // (as ISO-8859-1, one byte for the "é")
+  for (const key of ['BODY', 'TEXT']) {
+    const uids = [];
+    const searched = await imapFlow.exec(
+      'UID SEARCH',
+      [
+        { type: 'ATOM', value: 'CHARSET' },
+        { type: 'ATOM', value: 'ISO-8859-1' },
+        { type: 'ATOM', value: key },
+        { type: 'LITERAL', value: Buffer.from('café', 'latin1') }
+      ],
+      {
+        untagged: {
+          async SEARCH(untagged) {
+            for (const { value } of untagged.attributes || [])
+              uids.push(Number(value));
+          }
+        }
+      }
+    );
+    searched.next();
+    t.deepEqual(uids, [1], `${key}`);
+  }
+
+  t.deepEqual(await search({ uid: '999' }), []);
+  t.deepEqual(await search({ not: { uid: '999' } }), [1, 2, 3]);
+  t.deepEqual(await search({ or: [{ uid: '999' }, { seen: false }] }), [1, 3]);
+  t.deepEqual(await search({ uid: '999', seen: false }), []);
+
+  //
+  // the SQLite server is not sent the UID of every message of the folder
+  // for the commands that do not read it
+  //
+  const { request } = imap.wsp;
+  const lists = {};
+  imap.wsp.request = function (data, ...args) {
+    lists[data.action] = data.session?.selected?.uidList;
+    return request.call(this, data, ...args);
+  };
+
+  t.teardown(() => {
+    imap.wsp.request = request;
+  });
+  t.deepEqual(await search({ uid: '1:*' }), [1, 2, 3]);
+  t.truthy(await imapFlow.messageMove('1', 'Trash', { uid: true }));
+  t.true(await imapFlow.messageDelete('2', { uid: true }));
+  t.deepEqual(lists.search, { length: 3 });
+  t.true('move' in lists);
+  t.is(lists.move, undefined);
+  t.true('expunge' in lists);
+  t.is(lists.expunge, undefined);
+  t.is(imapFlow.mailbox.exists, 1);
+});
+
+//
+// A message is purged from Trash by the time it has been there, not by its
+// age
+//
+test('an old message moved to Trash stays there for its retention', async (t) => {
+  const { sqlite, session, alias, client, imapFlow } = t.context;
+  for (const subject of ['moved', 'copied', 'expired', 'full'])
+    await imapFlow.append(
+      'INBOX',
+      Buffer.from(`Subject: ${subject}\r\n\r\nhi`)
+    );
+  const db = await getDatabase(sqlite, alias, { ...session });
+  db.prepare('update Messages set created_at = ?').run(
+    dayjs().subtract(1, 'year').toDate().toISOString()
+  );
+  await imapFlow.mailboxOpen('INBOX');
+  await imapFlow.messageCopy('2', 'Trash', { uid: true });
+  await imapFlow.messageMove('1,3:4', 'Trash', { uid: true });
+
+  const trash = db
+    .prepare(`select _id from Mailboxes where path = 'Trash'`)
+    .pluck()
+    .get();
+  const getSubjects = () =>
+    db
+      .prepare('select subject from Messages where mailbox = ? order by uid')
+      .pluck()
+      .all(trash);
+  // as if moved there `days` ago (`rdate` is 30 days after that)
+  const movedAgo = (subject, days) =>
+    db
+      .prepare(
+        'update Messages set rdate = ? where mailbox = ? and subject = ?'
+      )
+      .run(
+        dayjs()
+          .add(30 - days, 'days')
+          .toDate()
+          .toISOString(),
+        trash,
+        subject
+      );
+  const purge = async () => {
+    await client.del(`trash_check:${alias.id}`);
+    await getDatabase(sqlite, alias, { ...session });
+  };
+
+  movedAgo('expired', 31);
+  movedAgo('full', 20);
+  await purge();
+  await pWaitFor(() => !getSubjects().includes('expired'), {
+    timeout: ms('30s')
+  });
+  t.deepEqual(getSubjects(), ['copied', 'moved', 'full']);
+
+  // a mailbox that is 50% full keeps them for 15 days
+  const maxQuota = await Domains.getMaxQuota(alias.domain, alias.id);
+  await Aliases.findByIdAndUpdate(alias._id, {
+    $set: { storage_used: Math.round(maxQuota / 2) }
+  });
+  await purge();
+  await pWaitFor(() => !getSubjects().includes('full'), {
+    timeout: ms('30s')
+  });
+  t.deepEqual(getSubjects(), ['copied', 'moved']);
+});
+
+test('a sieve vacation reply that could not be queued is sent for the next message', async (t) => {
+  const { queue } = Emails;
+  const sent = [];
+  Emails.queue = async ({ info }) => {
+    sent.push(info.envelope.to);
+    if (sent.length === 1) throw new Error('Queue failed');
+    return {};
+  };
+
+  t.teardown(() => {
+    Emails.queue = queue;
+  });
+  const { alias, domain, user, wsp } = t.context;
+  const address = `${alias.name}@${domain.name}`;
+  await SieveScripts.create({
+    alias: alias._id,
+    user: user._id,
+    domain: domain._id,
+    name: randomUUID(),
+    content: 'require "vacation";\nvacation "I am away.";',
+    is_active: true
+  });
+  for (const expected of [1, 2, 2]) {
+    await wsp.request(
+      {
+        action: 'tmp',
+        aliases: [{ address, id: alias.id }],
+        remoteAddress: IP_ADDRESS,
+        sender: 'sender@example.com',
+        canAutoReply: true,
+        autoReplyTo: 'sender@example.com',
+        date: new Date().toISOString(),
+        raw: Buffer.from(
+          `Message-ID: <${randomUUID()}@example.com>\r\nFrom: sender@example.com\r\nTo: ${address}\r\nSubject: x\r\n\r\nhi`
+        )
+      },
+      0
+    );
+    t.is(sent.length, expected);
+  }
 });

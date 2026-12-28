@@ -19,7 +19,7 @@ block body
                 a.alert-link.text-decoration-underline(
                   href=l("/my-account/billing/upgrade?plan=enhanced_protection&denylist=true")
                 )= t("Upgrade for $3")
-          else if user.group !== 'admin' && !user[config.hasDenylistRequests] && user[config.userFields.planSetAt] >= dayjs().startOf('day').subtract(30, 'days').toDate().getTime()
+          else if user.group !== 'admin' && !user[config.userFields.hasDenylistRequests] && user[config.userFields.planSetAt] >= dayjs().startOf('day').subtract(30, 'days').toDate().getTime()
             .alert.alert-warning.text-center.mb-3
               != t("Submitting your request will void our refund policy.")
           else if user.group !== 'admin'

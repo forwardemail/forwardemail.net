@@ -7,6 +7,7 @@ const test = require('ava');
 const { JSDOM } = require('jsdom');
 
 const utils = require('../utils');
+const { getServersOrClientsList } = require('#config/utilities');
 
 test.before(utils.setupMongoose);
 test.before(utils.setupWebServer);
@@ -84,4 +85,35 @@ test('pages without terminal clients do not link to it', async (t) => {
     const window = await getPage(t, path);
     t.is(terminalEmailLink(window), null, `a link on ${path}`);
   }
+});
+
+test('the table of email servers has each protocol under its own heading', async (t) => {
+  const window = await getPage(t, '/en/blog/open-source/terminal-email-server');
+  const table = [...window.document.querySelectorAll('table')].find((el) =>
+    [...el.querySelectorAll('th')].some((th) => th.textContent === 'SMTP')
+  );
+  const headings = [...table.querySelectorAll('thead th')].map((th) =>
+    th.textContent.trim()
+  );
+  let count = 0;
+  for (const row of table.querySelectorAll('tbody tr')) {
+    const cells = row.querySelectorAll('td, th');
+    const server = getServersOrClientsList('Terminal').find((s) =>
+      cells[0].textContent.includes(s.name)
+    );
+    if (!server) continue;
+    for (const [heading, key] of [
+      ['IMAP', 'imap'],
+      ['SMTP', 'smtp'],
+      ['MX', 'mx']
+    ])
+      t.is(
+        cells[headings.indexOf(heading)].textContent.trim() === '✅',
+        Boolean(server[key]),
+        `${server.name} ${heading}`
+      );
+    if (Boolean(server.smtp) !== Boolean(server.mx)) count++;
+  }
+
+  t.true(count > 0);
 });

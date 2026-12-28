@@ -51,13 +51,19 @@ block body
                 label(for="input-group")= t("Group")
               if passport && passport.otp && result[config.passport.fields.otpEnabled]
                 .form-check
+                  //- (an unchecked box is not sent, so this turns it off)
+                  input(
+                    type="hidden",
+                    name=config.passport.fields.otpEnabled,
+                    value="false"
+                  )
                   input#otp-enabled(
                     type="checkbox",
                     name=config.passport.fields.otpEnabled,
                     value="true",
                     checked
                   )
-                  label(for="input-otp-enabled")= t("OTP Enabled")
+                  label(for="otp-enabled")= t("OTP Enabled")
             .card-footer.text-right
               button.btn.btn-secondary(type="reset")= t("Reset")
               button.btn.btn-primary(type="submit")= t("Save")

@@ -218,3 +218,28 @@ test.serial(
     }
   }
 );
+
+test.serial('an IPv6 address can be listed and removed', async (t) => {
+  const { web, _web } = t.context;
+  const { client } = _web.app.context;
+  const send = (method, list, value) =>
+    web[method](`/en/admin/${list}`)
+      .set('Accept', 'application/json')
+      .send({ value });
+
+  for (const list of ['denylist', 'allowlist']) {
+    const key = `${list}:2001:db8::1`;
+    const added = await send('post', list, '2001:db8::1');
+    t.is(added.status, 200, `${list}`);
+    t.is(await client.get(key), 'true', `${list}`);
+    const removed = await send('delete', list, '2001:db8::1');
+    t.is(removed.status, 200, `${list}`);
+    t.is(await client.get(key), null, `${list}`);
+
+    // (and a pair of values still, but nothing else with a colon)
+    const pair = await send('post', list, 'example.com:user@example.com');
+    t.is(pair.status, 200, `${list}`);
+    const invalid = await send('post', list, '2001:db8');
+    t.is(invalid.status, 400, `${list}`);
+  }
+});

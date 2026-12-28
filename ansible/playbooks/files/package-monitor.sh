@@ -106,28 +106,24 @@ initialize_state() {
     return 0
 }
 
-# Compare package lists
+# Compare package lists, into $installed, $removed and $upgraded
 compare_packages() {
     local old_state="$1"
     local new_state="$2"
 
-    # Find installed packages
-    local installed=$(comm -13 <(echo "$old_state" | sort) <(echo "$new_state" | sort))
-
-    # Find removed packages
-    local removed=$(comm -23 <(echo "$old_state" | sort) <(echo "$new_state" | sort))
+    # Find installed and removed packages, by name (an upgraded one is neither)
+    local added='NR == FNR { seen[$1]; next } $2 != "" && !($1 in seen)'
+    installed=$(awk "$added" <(echo "$old_state") <(echo "$new_state" | sort))
+    removed=$(awk "$added" <(echo "$new_state") <(echo "$old_state" | sort))
 
     # Find upgraded packages (version changed), in one pass over both lists
     # (not a grep of both lists per package, thousands of processes an hour)
-    local upgraded
     upgraded=$(awk '
         NR == FNR { if ($2 != "") old[$1] = $2; next }
         $2 != "" && ($1 in old) && old[$1] != $2 && !seen[$1]++ {
             printf "%s: %s → %s\\n", $1, old[$1], $2
         }
     ' <(echo "$old_state") <(echo "$new_state" | sort))
-
-    echo "$installed|$removed|$upgraded"
 }
 
 # Get recent package manager logs
@@ -252,11 +248,8 @@ main() {
     local old_state=$(cat "$PACKAGE_STATE_FILE")
 
     # Compare package lists
-    local changes=$(compare_packages "$old_state" "$new_state")
-
-    local installed=$(echo "$changes" | cut -d'|' -f1)
-    local removed=$(echo "$changes" | cut -d'|' -f2)
-    local upgraded=$(echo "$changes" | cut -d'|' -f3)
+    local installed removed upgraded
+    compare_packages "$old_state" "$new_state"
 
     # Count changes (handle empty strings properly)
     local installed_count

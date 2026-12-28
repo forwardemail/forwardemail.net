@@ -47,7 +47,7 @@ const ms = require('ms');
 const utils = require('../utils');
 const config = require('#config');
 const syncUbuntuUser = require('#helpers/sync-ubuntu-user');
-const { Domains } = require('#models');
+const { Aliases, Domains } = require('#models');
 
 const { fields } = config.passport;
 
@@ -223,4 +223,36 @@ test('a member is emailed alone when they are removed', async (t) => {
   t.deepEqual(recipients(data), [member.email]);
   t.false(JSON.stringify(data).includes(admin.email));
   t.false(data.locals.message.includes('"map"'));
+});
+
+//
+// An admin of a team domain stays on it whatever Launchpad says about them
+// (without one, none of the domain's mailboxes would work)
+//
+test('an invalid admin keeps their team domain and aliases', async (t) => {
+  // (the sync finds the domain by name, and other tests have one of the same)
+  await Domains.deleteMany({});
+  const { admin, domain, alias } = await setup(t);
+  await Aliases.collection.updateOne(
+    { _id: alias._id },
+    { $set: { user: admin._id } }
+  );
+  admin[fields.ubuntuUsername] = 'teamadmin';
+  admin[fields.ubuntuProfileID] = 'profile-teamadmin';
+
+  const map = new Map([['ubuntu.com', new Set(['teamadmin'])]]);
+  map[Symbol.for('createdAt')] = new Date();
+  const isAdmin = () =>
+    Domains.exists({
+      _id: domain.id,
+      members: { $elemMatch: { user: admin._id, group: 'admin' } }
+    });
+
+  launchpad = { is_valid: true, is_ubuntu_coc_signer: false };
+  await t.throwsAsync(syncUbuntuUser(admin, map), {
+    message: 'Property "is_ubuntu_coc_signer" was false'
+  });
+  t.truthy(await isAdmin());
+  t.truthy(await Aliases.exists({ _id: alias._id }));
+  t.false(sent.some((data) => data.message.subject.includes('invalidity')));
 });

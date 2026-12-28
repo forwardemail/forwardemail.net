@@ -737,3 +737,83 @@ test.serial(
     t.true(proxy.counts.writes < 1000, `${proxy.counts.writes}`);
   }
 );
+
+test.serial(
+  'update-umbrella looks up only the records that decide if a domain is allowlisted',
+  async (t) => {
+    const run = randomBytes(6).toString('hex');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'job-umbrella-'));
+    const lookupsPath = path.join(dir, 'lookups');
+    const preloadPath = path.join(dir, 'preload.js');
+    // DNS answers without a network: an A record for one name, MX records
+    // for another and nothing for the rest
+    fs.writeFileSync(
+      preloadPath,
+      `
+const fs = require('node:fs');
+const Module = require('node:module');
+const load = Module._load;
+class Resolver {
+  async lookup(name, type) {
+    fs.appendFileSync(process.env.LOOKUPS_PATH, type + ' ' + name + '\\n');
+    if (type === 'A' && name.startsWith('a-')) return ['192.0.2.1'];
+    if (type === 'MX' && name.startsWith('mx-'))
+      return [{ exchange: 'mx.example.com', priority: 0 }];
+    if (name.startsWith('timeout-') || (type === 'A' && name.startsWith('half-')))
+      throw Object.assign(new Error('query' + type + ' ETIMEOUT ' + name), {
+        code: 'ETIMEOUT'
+      });
+    throw Object.assign(new Error('query' + type + ' ENOTFOUND ' + name), {
+      code: 'ENOTFOUND'
+    });
+  }
+  resolve(name, type = 'A') { return this.lookup(name, type); }
+  resolveMx(name) { return this.lookup(name, 'MX'); }
+  resolveTxt(name) { return this.lookup(name, 'TXT'); }
+}
+Module._load = function (request, parent, ...args) {
+  if (
+    request === 'tangerine' &&
+    parent && parent.filename.endsWith('update-umbrella.js')
+  )
+    return Resolver;
+  return load.call(this, request, parent, ...args);
+};
+`
+    );
+    const names = ['a', 'half', 'mx', 'none', 'timeout'].map(
+      (name) => `${name}-${run}.com`
+    );
+    t.teardown(async () => {
+      await removeKeys(`*${run}*`);
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    for (const name of names)
+      await redis.set(`allowlist:${name}`, 'true', 'PX', ms('1h'));
+
+    const result = await runJob('update-umbrella', {
+      ...databases(run),
+      NODE_OPTIONS: `--require ${preloadPath}`,
+      LOOKUPS_PATH: lookupsPath,
+      // (no list of popular domains is downloaded)
+      DAYS: '0'
+    });
+    t.is(result.exitCode, 0);
+
+    // the domain with neither record is removed, and those whose lookups got
+    // no answer are kept
+    t.deepEqual(
+      await Promise.all(names.map((name) => redis.exists(`allowlist:${name}`))),
+      [1, 1, 1, 0, 1]
+    );
+    const lookups = fs
+      .readFileSync(lookupsPath, 'utf8')
+      .trim()
+      .split('\n')
+      .filter((line) => line.includes(run));
+    t.deepEqual(lookups.sort(), [
+      ...names.map((name) => `A ${name}`),
+      ...names.slice(1).map((name) => `MX ${name}`)
+    ]);
+  }
+);

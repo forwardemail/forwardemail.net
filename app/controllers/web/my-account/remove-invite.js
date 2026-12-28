@@ -6,6 +6,7 @@
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
 const isEmail = require('#helpers/is-email');
+const normalizeInviteEmail = require('#helpers/normalize-invite-email');
 
 const { Domains } = require('#models');
 
@@ -28,13 +29,14 @@ async function removeInvite(ctx, next) {
   //       A targeted `$pull` removes the matching invite without
   //       triggering full-document subdocument validation.
   //
-  const normalizedEmail = email.toLowerCase();
+  // (and as typed, for an invite stored before its domain was normalized)
+  const emails = [normalizeInviteEmail(email), email.trim().toLowerCase()];
 
   const result = await Domains.updateOne(
     { _id: ctx.state.domain._id },
     {
       $pull: {
-        invites: { email: normalizedEmail }
+        invites: { email: { $in: emails } }
       }
     }
   );

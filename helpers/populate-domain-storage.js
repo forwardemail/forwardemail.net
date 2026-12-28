@@ -7,7 +7,8 @@ const Domains = require('#models/domains');
 const config = require('#config');
 const logger = require('#helpers/logger');
 
-async function populateDomainStorage(d, locale) {
+// (`pooledStorage` is a Map shared by the domains of a list, see `getStorageUsed`)
+async function populateDomainStorage(d, locale, pooledStorage) {
   if (!d._id) throw new TypeError('_id missing');
   if (d.is_global || d.plan === 'free') return d;
   try {
@@ -30,7 +31,7 @@ async function populateDomainStorage(d, locale) {
       maxQuotaPerAlias,
       pooledMaxQuota
     ] = await Promise.all([
-      Domains.getStorageUsed(d._id, locale, false, { domain }),
+      Domains.getStorageUsed(d._id, locale, false, { domain, pooledStorage }),
       Domains.getStorageUsed(d._id, locale, true, { domain }),
       Domains.getMaxQuota(d._id, undefined, undefined, { domain }),
       Domains.getMaxQuota(d._id, undefined, locale, { pooled: true, domain })

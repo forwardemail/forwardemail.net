@@ -1,3 +1,5 @@
+include ../../_pagination
+
 .card-body
   if logs && logs.length > 0
     .table-responsive
@@ -82,4 +84,4 @@
       i.fa.fa-info-circle.mr-2
       = t("No job logs found")
 
-  include ../../_pagination
+  +paginate("#table-jobs")

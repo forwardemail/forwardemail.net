@@ -40,6 +40,7 @@ const { reserveAliasMessage } = checkSmtpVelocity;
 const {
   enforceSmtpSendingLimits
 } = require('#helpers/get-smtp-sending-limits');
+const { isInternalMessage } = require('#helpers/smtp-reputation-recipients');
 const { getSmtpDayStart } = require('#helpers/get-smtp-day');
 
 async function onDataSMTP(session, date, headers, body) {
@@ -406,6 +407,7 @@ async function onDataSMTP(session, date, headers, body) {
 
   // (undoes counting this message's recipients if it ends up not queued)
   let releaseRecipients = releaseAlias;
+  let isInternal = false;
 
   //
   // Daily thresholds (see helpers/get-smtp-sending-limits.js):
@@ -418,6 +420,12 @@ async function onDataSMTP(session, date, headers, body) {
   try {
     // (one time for the counts and the reservations, see `checkSmtpVelocity`)
     const now = new Date();
+    isInternal = await isInternalMessage({
+      to: session?.envelope?.rcptTo,
+      user,
+      domain,
+      Domains
+    });
     const limits = await enforceSmtpSendingLimits({
       user,
       domain,
@@ -425,6 +433,7 @@ async function onDataSMTP(session, date, headers, body) {
       Domains,
       Emails,
       client: this.client,
+      isInternal,
       now
     });
 
@@ -449,6 +458,7 @@ async function onDataSMTP(session, date, headers, body) {
         Users,
         Domains,
         client: this.client,
+        isInternal,
         now
       });
       releaseRecipients = () => {
@@ -511,6 +521,7 @@ async function onDataSMTP(session, date, headers, body) {
       catchall: typeof session?.user?.alias_id !== 'string',
       isPending: true,
       rateLimitChecked: true,
+      isInternal,
       rcptTo: session.envelope.rcptTo,
       dsn,
       requireTLS: session.envelope.requireTLS,

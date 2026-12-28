@@ -108,6 +108,15 @@ function getOtherIds(db, mailbox, ids) {
     .filter((id) => !matched.has(id));
 }
 
+//
+// The command is parsed as 'binary', one character per byte: the text is
+// UTF-8, or else ISO-8859-1 (as CHARSET is not read), which it already is
+//
+function decodeTerm(value) {
+  const decoded = Buffer.from(value, 'binary').toString();
+  return decoded.includes('\uFFFD') ? value : decoded;
+}
+
 async function onSearch(mailboxId, options, session, fn) {
   this.logger.debug('SEARCH', { mailboxId, options, session, fn });
 
@@ -120,7 +129,12 @@ async function onSearch(mailboxId, options, session, fn) {
           id: session.id,
           user: session.user,
           remoteAddress: session.remoteAddress,
-          selected: session.selected
+          // (only the length of the list is read, and it can hold every
+          // uid of a large mailbox)
+          selected: session.selected && {
+            ...session.selected,
+            uidList: { length: session.selected.uidList?.length || 0 }
+          }
         },
         mailboxId,
         options
@@ -169,7 +183,6 @@ async function onSearch(mailboxId, options, session, fn) {
     const uidList = new Set();
 
     let highestModseq = 0;
-    let returned;
 
     const set = new Set();
     let mustIncludeIds = false;
@@ -215,13 +228,8 @@ async function onSearch(mailboxId, options, session, fn) {
 
     // eslint-disable-next-line no-inner-declarations
     async function walkQuery(parent, ne, node) {
-      if (returned) {
-        return;
-      }
-
       for (const term of node) {
         // <https://github.com/nodemailer/wildduck/issues/531#issuecomment-1756877321>
-        if (returned) break;
         switch (term.key) {
           case 'all': {
             if (ne) {
@@ -235,7 +243,16 @@ async function onSearch(mailboxId, options, session, fn) {
           }
 
           case 'not': {
-            await walkQuery(parent, !ne, [term.value || []].flat());
+            const group = [term.value || []].flat();
+            // NOT (A B) is (NOT A) OR (NOT B)
+            if (!ne && group.length > 1)
+              await walkQuery(parent, false, [
+                {
+                  key: 'or',
+                  value: group.map((value) => ({ key: 'not', value }))
+                }
+              ]);
+            else await walkQuery(parent, !ne, group);
             break;
           }
 
@@ -243,7 +260,7 @@ async function onSearch(mailboxId, options, session, fn) {
             // NOT (A OR B) is (NOT A) AND (NOT B)
             if (ne) {
               for (const entry of term.value || []) {
-                await walkQuery(parent, true, [entry || []].flat());
+                await walkQuery(parent, false, [{ key: 'not', value: entry }]);
               }
 
               break;
@@ -290,6 +307,7 @@ async function onSearch(mailboxId, options, session, fn) {
             // (TEXT matches the header or body, RFC 3501 section 6.4.4)
             const isText = term.key === 'text';
             const bodyNe = isText ? false : ne;
+            const value = decodeTerm(term.value);
 
             //
             // use FTS5 for full text search in onSearch function
@@ -310,7 +328,7 @@ async function onSearch(mailboxId, options, session, fn) {
                 `text ${bodyNe ? 'NOT LIKE' : 'LIKE'} $p1 ESCAPE '\\'`,
                 {
                   mailbox: mailbox._id.toString(),
-                  p1: `%${escapeSqliteLike(term.value)}%`
+                  p1: `%${escapeSqliteLike(value)}%`
                 }
               );
 
@@ -319,7 +337,7 @@ async function onSearch(mailboxId, options, session, fn) {
               // Sanitize FTS5 query to prevent injection of operators
               // (*, ", OR, AND, NOT, NEAR, column:).  Wrap the term in
               // double-quotes so FTS5 treats it as a literal phrase.
-              const sanitized = term.value
+              const sanitized = value
                 .replace(/"/g, '""') // escape embedded double-quotes
                 .replace(/\*/g, ''); // strip wildcard operator
               if (bodyNe) {
@@ -366,9 +384,7 @@ async function onSearch(mailboxId, options, session, fn) {
             // From), as a HEADER search does: lowercased, with LIKE
             //
             if (isText) {
-              const pattern = `%${escapeSqliteLike(
-                Buffer.from(term.value, 'binary').toString().toLowerCase()
-              )}%`;
+              const pattern = `%${escapeSqliteLike(value.toLowerCase())}%`;
               const matched = new Set([
                 ...ids,
                 ...(await scanIds(
@@ -416,13 +432,15 @@ async function onSearch(mailboxId, options, session, fn) {
           case 'uid': {
             if (Array.isArray(term.value)) {
               if (term.value.length === 0) {
-                // trying to find a message that does not exist
-                returned = true;
-                fn(null, {
-                  uidList: [],
-                  highestModseq: 0
-                });
-                continue;
+                // a message that does not exist: nothing matches it, and
+                // everything matches NOT
+                if (!ne) {
+                  parent.push({
+                    _id: -1
+                  });
+                }
+
+                break;
               }
 
               // <https://github.com/nodemailer/wildduck/pull/570>
@@ -563,7 +581,7 @@ async function onSearch(mailboxId, options, session, fn) {
               // mailbox fail.
               //
               const pattern = `%${escapeSqliteLike(
-                Buffer.from(term.value, 'binary').toString().toLowerCase()
+                decodeTerm(term.value).toLowerCase()
               )}%`;
 
               // (the messages that have the header, with the value if one
@@ -861,8 +879,6 @@ async function onSearch(mailboxId, options, session, fn) {
     }
 
     await walkQuery($and, false, options.query);
-
-    if (returned) return;
 
     //
     // When subqueries (TEXT/BODY/HEADER/keyword) have narrowed results

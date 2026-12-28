@@ -1153,3 +1153,31 @@ test('POST attachment-update should preserve filename with spaces', async (t) =>
 
   await deleteObject({ url: objectUrl, headers: t.context.authHeaders });
 });
+
+test('an attachment whose name is not in Latin letters can be downloaded', async (t) => {
+  const objectUrl = await createTestEvent(t);
+  const encoded = encodeURIComponent('レポート "1".pdf');
+
+  const added = await undici.fetch(`${objectUrl}?action=attachment-add`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/x-example',
+      'Content-Disposition': `attachment; filename*=UTF-8''${encoded}`,
+      ...t.context.authHeaders
+    },
+    body: Buffer.from('the content')
+  });
+  t.is(added.status, 201);
+
+  const res = await undici.fetch(
+    `${objectUrl}?managed-id=${added.headers.get('cal-managed-id')}`,
+    { headers: t.context.authHeaders }
+  );
+  t.is(res.status, 200);
+  t.is(res.headers.get('content-type'), 'application/x-example');
+  t.regex(
+    res.headers.get('content-disposition'),
+    /^attachment; .*filename\*=UTF-8''%E3%83%AC/
+  );
+  t.is(await res.text(), 'the content');
+});

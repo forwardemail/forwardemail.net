@@ -13,11 +13,11 @@ async function search(ctx) {
     throw Boom.badRequest(ctx.translate('NO_RESULTS_FOUND'));
 
   //
-  // search string should be A-Z, 0-9, _ only
+  // search string should be letters and numbers (of any script) only
   // otherwise rendering of `app/views/_search-results.pug`
   //
   if (isSANB(ctx.query.q))
-    ctx.query.q = ctx.query.q.replace(/[\W_]+/g, ' ').trim();
+    ctx.query.q = ctx.query.q.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 
   let results = isSANB(ctx.query.q)
     ? await SearchResults.find(

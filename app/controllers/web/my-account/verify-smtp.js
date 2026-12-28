@@ -84,7 +84,7 @@ async function verifySMTP(ctx) {
       // save the domain
       await domain.save();
 
-      const err = new Error(
+      const err = Boom.badRequest(
         errors.length === 1
           ? errors[0]
           : ctx.translate('MULTIPLE_VERIFICATION_ERRORS')
@@ -93,6 +93,9 @@ async function verifySMTP(ctx) {
       if (errors.length > 1) err.errors = errors;
       throw err;
     }
+
+    // reset missing smtp so we alert users if records are missing in future again
+    if (isVerified) domain.missing_smtp_sent_at = undefined;
 
     //
     // Handle the case where domain had SMTP but records are no longer verified
@@ -134,7 +137,6 @@ async function verifySMTP(ctx) {
       // support (and the domain's admins, the first time) that it is
       // pending manual approval (see `notifySMTPPending`)
       //
-      domain.missing_smtp_sent_at = undefined;
       if (!ctx.api)
         ctx.flash(
           'success',
@@ -186,7 +188,7 @@ async function verifySMTP(ctx) {
 
     if (!isVerified) {
       if (errors.length > 0) {
-        const err = new Error(
+        const err = Boom.badRequest(
           errors.length === 1
             ? errors[0]
             : ctx.translate('MULTIPLE_VERIFICATION_ERRORS')

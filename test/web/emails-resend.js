@@ -793,6 +793,19 @@ test('the list is filtered by status, response code and date and sorted by its c
   t.false(list.text.includes('Clear filters'));
 });
 
+test('a very long search of the list is refused', async (t) => {
+  await setup(t);
+  for (const [length, status] of [
+    [500, 200],
+    [501, 400]
+  ]) {
+    const res = await t.context.web.get(
+      `/en/my-account/emails?q=${'a'.repeat(length)}`
+    );
+    t.is(res.status, status);
+  }
+});
+
 test('the dates of the list are days in the time zone of the user', async (t) => {
   const { email } = await setup(t);
   await Users.updateOne(

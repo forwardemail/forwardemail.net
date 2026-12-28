@@ -426,7 +426,7 @@ test('creates alias with global catch-all', async (t) => {
     t.is(res.headers['x-item-count'], '1');
     t.is(
       res.headers.link,
-      `<${t.context.apiURL}/v1/domains/${domain.name}/aliases?page=1)>; rel="last", <${t.context.apiURL}/v1/domains/${domain.name}/aliases?page=1)>; rel="first"`
+      `<${t.context.apiURL}/v1/domains/${domain.name}/aliases?page=1>; rel="last", <${t.context.apiURL}/v1/domains/${domain.name}/aliases?page=1>; rel="first"`
     );
   }
 });
@@ -2017,28 +2017,28 @@ test('smtp outbound spam block detection', async (t) => {
     });
 
     //
-    // ensure email rejected
+    // ensure email bounced (the receiving server refused it)
     //
     const rejectedEmail = await Emails.findOne({ id: response.body.id })
       .lean()
       .exec();
     delete rejectedEmail.message;
     t.is(rejectedEmail.id, response.body.id);
-    t.is(rejectedEmail.status, 'rejected');
+    t.is(rejectedEmail.status, 'bounced');
     t.deepEqual(rejectedEmail.accepted, []);
     t.true(rejectedEmail.rejectedErrors.length === 1);
     t.is(rejectedEmail.rejectedErrors[0].responseCode, 550);
     t.is(rejectedEmail.rejectedErrors[0].recipient, to);
 
-    // check original preserved error
-    t.is(rejectedEmail.rejectedErrors[0].error.code, 'EENVELOPE');
+    // the server's own answer is kept
+    t.is(rejectedEmail.rejectedErrors[0].code, 'EENVELOPE');
     t.is(
-      rejectedEmail.rejectedErrors[0].error.response,
+      rejectedEmail.rejectedErrors[0].response,
       '550 Message detected as spam'
     );
-    t.is(rejectedEmail.rejectedErrors[0].error.responseCode, 550);
-    t.is(rejectedEmail.rejectedErrors[0].error.bounceInfo.category, 'spam');
-    t.is(rejectedEmail.rejectedErrors[0].error.command, 'RCPT TO');
+    t.is(rejectedEmail.rejectedErrors[0].responseCode, 550);
+    t.is(rejectedEmail.rejectedErrors[0].bounceInfo.category, 'spam');
+    t.is(rejectedEmail.rejectedErrors[0].command, 'RCPT TO');
 
     return {
       response,
@@ -2079,7 +2079,7 @@ test('smtp outbound spam block detection', async (t) => {
     let email = await Emails.findById(thirdAttempt.email._id).lean().exec();
     delete email.message;
     t.is(email.id, thirdAttempt.response.body.id);
-    t.is(email.status, 'rejected');
+    t.is(email.status, 'bounced');
     await Emails.findByIdAndUpdate(email._id, {
       $set: { is_locked: false, status: 'queued' },
       $unset: { locked_at: 1, locked_by: 1 }
@@ -2106,7 +2106,7 @@ test('smtp outbound spam block detection', async (t) => {
       .exec();
     delete email.message;
     t.is(email.id, thirdAttempt.response.body.id);
-    t.is(email.status, 'rejected');
+    t.is(email.status, 'bounced');
     t.deepEqual(email.accepted, []);
     t.true(email.rejectedErrors.length === 1);
     t.is(email.rejectedErrors[0].responseCode, 550);
@@ -2281,7 +2281,7 @@ test('create domain without catchall', async (t) => {
     t.is(res.headers['x-item-count'], '0');
     t.is(
       res.headers.link,
-      `<${t.context.apiURL}/v1/domains/testdomain1.com/aliases?page=1)>; rel="last", <${t.context.apiURL}/v1/domains/testdomain1.com/aliases?page=1)>; rel="first"`
+      `<${t.context.apiURL}/v1/domains/testdomain1.com/aliases?page=1>; rel="last", <${t.context.apiURL}/v1/domains/testdomain1.com/aliases?page=1>; rel="first"`
     );
   }
 
@@ -2309,7 +2309,7 @@ test('create domain without catchall', async (t) => {
     t.is(res.headers['x-item-count'], '1');
     t.is(
       res.headers.link,
-      `<${t.context.apiURL}/v1/domains?page=1)>; rel="last", <${t.context.apiURL}/v1/domains?page=1)>; rel="first"`
+      `<${t.context.apiURL}/v1/domains?page=1>; rel="last", <${t.context.apiURL}/v1/domains?page=1>; rel="first"`
     );
   }
 
@@ -2507,7 +2507,7 @@ test('lists emails', async (t) => {
     t.is(res.headers['x-item-count'], '1');
     t.is(
       res.headers.link,
-      `<${t.context.apiURL}/v1/emails?page=1)>; rel="last", <${t.context.apiURL}/v1/emails?page=1)>; rel="first"`
+      `<${t.context.apiURL}/v1/emails?page=1>; rel="last", <${t.context.apiURL}/v1/emails?page=1>; rel="first"`
     );
 
     t.is(res.body[0].id, id);
@@ -3157,12 +3157,16 @@ test('smtp email blocklist', async (t) => {
     t.true(email.rejectedErrors.length === 2);
     t.is(email.rejectedErrors[0].responseCode, 550);
     t.is(email.rejectedErrors[1].responseCode, 550);
-    t.is(
-      email.rejectedErrors[0].message,
-      'All recipients are blocked from sending mail to.'
+    // (the one refused for good before keeps its error)
+    const messages = Object.fromEntries(
+      email.rejectedErrors.map((err) => [err.recipient, err.message])
     );
     t.is(
-      email.rejectedErrors[1].message,
+      messages[res.body.envelope.to[0]],
+      'Recipient is blocked from sending mail to.'
+    );
+    t.is(
+      messages[email.envelope.to.find((to) => to !== res.body.envelope.to[0])],
       'All recipients are blocked from sending mail to.'
     );
   }

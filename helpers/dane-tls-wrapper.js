@@ -175,7 +175,8 @@ function createDaneError(message, hostname) {
  * anchor certificate. So, per RFC 7671 and RFC 7672:
  *
  * - the matching certificate is above the leaf (index >= 1),
- * - every certificate from the leaf up to it is signed by the next one,
+ * - every certificate from the leaf up to it is signed by the next one, and
+ *   those between them are CA certificates,
  * - the leaf is within its validity period and names the MX host, and
  * - for PKIX-TA, the chain also validates against the system trust store.
  *
@@ -214,6 +215,8 @@ function verifyTrustAnchorChain(socket, chain, tlsaRecords, hostname) {
       let signed = true;
       for (let i = 0; i < k; i++) {
         if (
+          // (the trust anchor itself is designated by the TLSA record)
+          (i + 1 < k && !chain[i + 1].ca) ||
           !chain[i].checkIssued(chain[i + 1]) ||
           !chain[i].verify(chain[i + 1].publicKey)
         ) {

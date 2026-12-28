@@ -60,7 +60,7 @@ export class TunnelClient extends EventEmitter {
     this.attempts = 0;
     this.servedDomains = [];
     this.rejectedDomains = [];
-    // "host:port" => { ok, message }
+    // "host:port" => { ok, message, code }
     this.localStates = new Map();
     this.inFlight = 0;
     this.queue = [];
@@ -588,7 +588,11 @@ export class TunnelClient extends EventEmitter {
       this.logger.error(
         `Mail server at ${target} not reachable: ${result.error.message}`
       );
-      this._setLocal(target, { ok: false, message: result.error.message });
+      this._setLocal(target, {
+        ok: false,
+        message: result.error.message,
+        code: result.error.code
+      });
       return result;
     }
 
@@ -683,6 +687,15 @@ export class TunnelClient extends EventEmitter {
         this.logger.warn(
           `Mail server at ${target} not reachable: ${result.message}`
         );
+      // (a greeting says nothing about a refused login or STARTTLS: the next
+      // delivery that gets through does)
+      const { code } = this.localStates.get(target) || {};
+      if (
+        result.ok &&
+        (code === 'LOCAL_AUTH' ||
+          (code === 'LOCAL_TLS' && local.tls !== 'implicit'))
+      )
+        continue;
       this._setLocal(target, {
         ok: result.ok,
         message: result.ok ? '' : result.message

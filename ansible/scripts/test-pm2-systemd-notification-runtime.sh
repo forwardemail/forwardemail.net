@@ -72,6 +72,15 @@ case "${1:-}" in
   list)
     printf '%s\n' 'mock PM2 process table'
     ;;
+  # What the health check starts again with: the call is noted, and the
+  # processes are afterwards what the test says they then are (as they were,
+  # when it says nothing: the process could not be started)
+  restart | resurrect)
+    printf '%s\n' "$*" >> "${PM2_CALLS_FILE:?}"
+    if [[ -n "${PM2_AFTER_FILE:-}" ]]; then
+      cp "$PM2_AFTER_FILE" "$PM2_JLIST_FILE"
+    fi
+    ;;
   *)
     exit 64
     ;;
@@ -89,8 +98,12 @@ run_health() {
   else
     printf '%s\n' "$dump" > "$MOCK_ROOT/dump.pm2"
   fi
+  : > "$MOCK_ROOT/calls"
   set +e
   PM2_JLIST_FILE="$MOCK_ROOT/$name.json" \
+    PM2_CALLS_FILE="$MOCK_ROOT/calls" \
+    PM2_AFTER_FILE="${PM2_AFTER_FILE:-}" \
+    PM2_RECOVERY_WAIT=0 \
     PATH="$MOCK_BIN:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     "$HEALTH_SCRIPT" > "$output" 2>&1
   local rc=$?
@@ -139,6 +152,90 @@ run_health \
   'All PM2 processes healthy' \
   '[{"name":"api","pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
   '[{"name":"api"}]'
+
+# pm2 does not start a process again once it gave up on it or it was stopped,
+# nor one that is gone from its list: the health check does, and the alert,
+# which still goes out, says how that went.
+expect_calls() {
+  if [[ "$(cat "$MOCK_ROOT/calls")" != "$1" ]]; then
+    printf 'FAIL: expected the pm2 calls %q, got %q\n' \
+      "$1" "$(cat "$MOCK_ROOT/calls")" >&2
+    exit 1
+  fi
+}
+# (the checks above started nothing that was healthy, and each tried once)
+run_health \
+  healthy-starts-nothing 0 \
+  'All PM2 processes healthy' \
+  '[{"name":"api","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"api"}]'
+expect_calls ''
+
+# an errored process is started again, and is online
+printf '%s\n' \
+  '[{"name":"bree","pm_id":1,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
+  > "$MOCK_ROOT/after.json"
+PM2_AFTER_FILE="$MOCK_ROOT/after.json" run_health \
+  errored-started-again 1 \
+  'bree (id 1) is online again' \
+  '[{"name":"bree","pm_id":1,"pm2_env":{"status":"errored","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"bree"}]'
+expect_calls 'restart 1'
+grep -Fq 'ERRORED PROCESSES: bree' "$MOCK_ROOT/errored-started-again.log"
+# (so the next run of the check is healthy again)
+PM2_AFTER_FILE='' run_health \
+  errored-started-again-next 0 \
+  'All PM2 processes healthy' \
+  "$(cat "$MOCK_ROOT/after.json")" \
+  '[{"name":"bree"}]'
+expect_calls ''
+
+# one that cannot start says so, and where to look
+run_health \
+  errored-stays 1 \
+  'bree (id 1) COULD NOT BE STARTED AGAIN: it is errored (see: pm2 logs bree --lines 100)' \
+  '[{"name":"bree","pm_id":1,"pm2_env":{"status":"errored","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"bree"}]'
+expect_calls 'restart 1'
+
+# a stopped one too, and only the instances that are down: the healthy
+# instances of the same app are not restarted with them
+printf '%s\n' \
+  '[{"name":"api","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}},{"name":"api","pm_id":3,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}},{"name":"smtp","pm_id":4,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
+  > "$MOCK_ROOT/after.json"
+PM2_AFTER_FILE="$MOCK_ROOT/after.json" run_health \
+  one-instance-down 1 \
+  'api (id 3) is online again' \
+  '[{"name":"api","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}},{"name":"api","pm_id":3,"pm2_env":{"status":"errored","pm_uptime":1,"pmx_module":false}},{"name":"smtp","pm_id":4,"pm2_env":{"status":"stopped","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"api"},{"name":"api"},{"name":"smtp"}]'
+expect_calls $'restart 3\nrestart 4'
+grep -Fq 'smtp (id 4) is online again' "$MOCK_ROOT/one-instance-down.log"
+
+# a saved process that is not listed (none are, after pm2 was killed) is
+# started from the saved list
+printf '%s\n' \
+  '[{"name":"bree","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
+  > "$MOCK_ROOT/after.json"
+PM2_AFTER_FILE="$MOCK_ROOT/after.json" run_health \
+  none-listed-started-again 1 \
+  'bree is online again (from the saved list)' \
+  '[]' \
+  '[{"name":"bree"}]'
+expect_calls 'resurrect'
+grep -Fq 'NO PM2 PROCESSES DETECTED' "$MOCK_ROOT/none-listed-started-again.log"
+run_health \
+  missing-stays 1 \
+  'smtp COULD NOT BE STARTED AGAIN: it is not listed' \
+  '[{"name":"api","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}}]' \
+  '[{"name":"api"},{"name":"smtp"}]'
+expect_calls 'resurrect'
+# (a module of pm2, which is listed and not saved, is not a process to start)
+run_health \
+  module-is-not-missing 0 \
+  'All PM2 processes healthy' \
+  '[{"name":"api","pm_id":0,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":false}},{"name":"pm2-logrotate","pm_id":1,"pm2_env":{"status":"online","pm_uptime":1,"pmx_module":true}}]' \
+  '[{"name":"api"}]'
+expect_calls ''
 
 # pm2 lists every process as online under a CPU or memory limit (a limit of 75%
 # of one core stopped a 24-core server so): the health check fails with an
@@ -249,4 +346,4 @@ if systemd-analyze condition "ConditionPathExists=!$condition_marker" >/dev/null
 fi
 
 printf '%s\n' \
-  'PASS: PM2 missing, empty, errored, stopped, drifted, resource-limited and mail-probe-failed states fail into centralized notification; healthy and maintenance states do not alert'
+  'PASS: PM2 missing, empty, errored, stopped, drifted, resource-limited and mail-probe-failed states fail into centralized notification; errored, stopped and missing processes are started again; healthy and maintenance states do not alert'

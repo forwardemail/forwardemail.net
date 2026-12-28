@@ -419,3 +419,13 @@ test('encryptMessageSMIME - encrypts a message with LF line ends once', async (t
   const twice = await encryptMessageSMIME(cert, once);
   t.is(twice.toString(), once.toString());
 });
+
+test('encryptMessageSMIME keeps UTF-8 header fields as they are', async (t) => {
+  const pem = await generateTestCertificate();
+  const encrypted = await encryptMessageSMIME(
+    pem,
+    Buffer.from('From: Søren <a@example.com>\r\nSubject: Fælles møde\r\n\r\nHi')
+  );
+  t.true(encrypted.includes(Buffer.from('Subject: Fælles møde\r\n')));
+  t.true(encrypted.includes(Buffer.from('From: Søren <a@example.com>\r\n')));
+});

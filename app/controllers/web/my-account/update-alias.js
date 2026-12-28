@@ -28,6 +28,19 @@ async function updateAlias(ctx, next) {
     (await getPendingClone(ctx.client, ctx.state.alias.id))
   )
     throw Boom.conflict(ctx.translateError('ALIAS_CLONE_PENDING'));
+
+  // (the form sends the stored key and certificate back with CRLF line
+  // endings, which is not a change of either)
+  for (const key of ['public_key', 'smime_certificate']) {
+    if (
+      ctx.state.body[key] &&
+      ctx.state.alias[key] &&
+      ctx.state.body[key].replace(/\r\n/g, '\n').trim() ===
+        ctx.state.alias[key].replace(/\r\n/g, '\n')
+    )
+      delete ctx.state.body[key];
+  }
+
   ctx.state.alias = _.extend(ctx.state.alias, ctx.state.body);
   try {
     ctx.state.alias.locale = ctx.locale;

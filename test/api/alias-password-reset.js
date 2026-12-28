@@ -24,6 +24,17 @@
 //    reset of the rotation in progress
 //
 
+// Replace the email helper BEFORE anything loads it (it is captured by
+// reference), so that an email to some addresses cannot be sent.
+const emailPath = require.resolve('#helpers/email');
+const refusedRecipients = new Set();
+const sendEmail = require(emailPath);
+require.cache[emailPath].exports = async (data) => {
+  if (refusedRecipients.has(data.message.to))
+    throw new Error('connect ECONNREFUSED');
+  return sendEmail(data);
+};
+
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -36,6 +47,7 @@ const dayjs = require('dayjs-with-plugins');
 const mongoose = require('mongoose');
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');
+const sinon = require('sinon');
 const test = require('ava');
 
 const utils = require('../utils');
@@ -592,6 +604,68 @@ test('a password change with the current password starts a rekey with a usable r
 
   // nothing happened to the mailbox (the worker does the work)
   t.is(fs.statSync(storagePath, { bigint: true }).ino, before_.ino);
+});
+
+test('the new password is returned when its instructions cannot be emailed', async (t) => {
+  const ctx = await createUserDomainAlias(t);
+  const first = await generatePassword(t, ctx, {});
+  t.is(first.status, 200);
+
+  const to = 'colleague@example.com';
+  refusedRecipients.add(to);
+
+  const res = await generatePassword(t, ctx, {
+    password: first.body.password,
+    emailed_instructions: to
+  });
+  t.is(res.status, 200);
+  t.is(typeof res.body.password, 'string');
+
+  // (the password change goes on, to the password returned)
+  const alias = await getRotationState(ctx.aliasId);
+  t.true(alias.is_rekey);
+  t.true(await isValidPassword(alias.tokens, res.body.password, alias));
+});
+
+test('a password change started at the same time as another does not undo it', async (t) => {
+  const ctx = await createUserDomainAlias(t);
+  const { aliasId } = ctx;
+  const first = await generatePassword(t, ctx, {});
+  t.is(first.status, 200);
+  const change = () =>
+    generatePassword(t, ctx, { password: first.body.password });
+
+  // the first request waits after it read the alias, until the second is done
+  let release;
+  const { createToken } = Aliases.prototype;
+  const stub = sinon
+    .stub(Aliases.prototype, 'createToken')
+    .callsFake(async function (...args) {
+      if (this.id === aliasId && !release)
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+      return createToken.apply(this, args);
+    });
+  t.teardown(() => stub.restore());
+
+  const slow = change().then((res) => res);
+  await pWaitFor(() => Boolean(release), { timeout: ms('30s') });
+  const fast = await change();
+  t.is(fast.status, 200);
+  const before = await getRotationState(aliasId);
+  release();
+
+  const refused = await slow;
+  t.is(refused.status, 409);
+  t.is(refused.body.message, phrases.ALIAS_REKEY_IN_PROGRESS);
+
+  // the rotation of the second request is as it was, with its password
+  const alias = await getRotationState(aliasId);
+  t.true(alias.is_rekey);
+  t.is(alias.rekey_id, before.rekey_id);
+  t.is(alias.tokens.length, 1);
+  t.true(await isValidPassword(alias.tokens, fast.body.password, alias));
 });
 
 //

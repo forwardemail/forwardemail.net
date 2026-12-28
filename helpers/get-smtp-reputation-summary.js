@@ -4,13 +4,19 @@
  */
 
 const Domains = require('#models/domains');
+const Emails = require('#models/emails');
 const Users = require('#models/users');
 const config = require('#config');
 const getPaidSince = require('#helpers/get-paid-since');
 const getUserSmtpLimit = require('#helpers/get-user-smtp-limit');
+const { getSmtpDayStart } = require('#helpers/get-smtp-day');
 const {
   getHighestDomainSmtpLimitAsync
 } = require('#helpers/get-domain-smtp-limit');
+const {
+  countSmtpMessages,
+  getAccountDomainIds
+} = require('#helpers/get-smtp-sending-limits');
 
 const { getPaidDays } = getPaidSince;
 const {
@@ -58,13 +64,27 @@ async function getSmtpReputationSummary(user) {
   const lendHoldUntil = user[config.userFields.smtpReputationLendHoldUntil];
   const isRestricted = isSmtpRestricted(user);
 
-  const [paidSince, teamDomains] = await Promise.all([
-    getPaidSince(user),
-    Domains.find({ plan: 'team', 'members.user': user._id })
-      .select('id plan members')
-      .lean()
-      .exec()
-  ]);
+  // (what counts toward the threshold today: the user's own messages, and all
+  // mail of the account's domains, whoever sent it)
+  const today = { $gte: getSmtpDayStart() };
+  const [paidSince, teamDomains, sentToday, sentToOwnDomains, sentByAccount] =
+    await Promise.all([
+      getPaidSince(user),
+      Domains.find({ plan: 'team', 'members.user': user._id })
+        .select('id plan members')
+        .lean()
+        .exec(),
+      countSmtpMessages(Emails, { user: user._id, created_at: today }),
+      countSmtpMessages(Emails, { user: user._id, created_at: today }, true),
+      getAccountDomainIds({ accountId: user._id, Domains, Users }).then((ids) =>
+        ids.length > 0
+          ? countSmtpMessages(Emails, {
+              domain: { $in: ids },
+              created_at: today
+            })
+          : 0
+      )
+    ]);
 
   //
   // on team plan domains the highest admin threshold applies to every member
@@ -95,6 +115,9 @@ async function getSmtpReputationSummary(user) {
     tierCount: tiers.length - baseTier,
     threshold,
     teamThreshold,
+    sentToday,
+    sentToOwnDomains,
+    sentByAccount,
     cleanDays,
     paidDays,
     peak,

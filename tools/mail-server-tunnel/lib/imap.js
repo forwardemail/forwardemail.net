@@ -204,8 +204,10 @@ const COMMANDS = {
     return withMailbox(client, requireString(args, 'path'), true, async () => {
       const { meta, content } = await client.download(range, part, {
         uid: true,
-        maxBytes: options.maxBytes
+        // (the download is cut off there: one more tells that it was)
+        maxBytes: options.maxBytes + 1
       });
+      if (!content) throw new ImapError('NOT_FOUND', 'Message was not found');
       const chunks = [];
       let size = 0;
       for await (const chunk of content) {

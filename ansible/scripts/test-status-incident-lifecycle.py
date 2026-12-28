@@ -29,6 +29,7 @@ class ApiState:
         self.next_number = 1000
         self.issues: dict[int, dict] = {}
         self.calls: list[dict] = []
+        self.deleted_status = 404
         self.labels: dict[str, dict] = {
             'status': {'name': 'status', 'color': 'ededed', 'description': None},
             'mongo-forwardemail-net': {
@@ -148,7 +149,11 @@ class Handler(BaseHTTPRequestHandler):
         match = re.fullmatch(r'/repos/forwardemail/status\.forwardemail\.net/issues/(\d+)', parsed.path)
         if match:
             issue = STATE.issues.get(int(match.group(1)))
-            self._send(200, STATE.public_issue(issue)) if issue else self._send(404, {'message': 'Not Found'})
+            if issue:
+                self._send(200, STATE.public_issue(issue))
+            else:
+                message = 'Not Found' if STATE.deleted_status == 404 else 'This issue was deleted'
+                self._send(STATE.deleted_status, {'message': message})
             return
         self._send(404, {'message': 'not found'})
 
@@ -464,6 +469,28 @@ fi"""
         assert hang_incident['state'] == 'closed'
         health_check_state.unlink()
         (service_state_dir / 'mongod.service').unlink()
+
+        # A maintainer may delete the issue (GitHub answers 404, or 410). While
+        # the unit is down it is replaced; once healthy there is nothing left
+        # to resolve, so the next outage opens a new one.
+        state_file = state_dir / 'systemd-incident-mongo.forwardemail.net.json'
+        for deleted_status in (404, 410):
+            STATE.deleted_status = deleted_status
+            service_state.write_text('inactive\n')
+            before = set(STATE.issues)
+            for _ in range(3):
+                run([str(rendered_reporter), 'reconcile'], process_env)
+            (deleted_number,) = set(STATE.issues) - before
+            del STATE.issues[deleted_number]
+            run([str(rendered_reporter), 'reconcile'], process_env)
+            (deleted_number,) = set(STATE.issues) - before
+            assert STATE.issues[deleted_number]['state'] == 'open'
+            del STATE.issues[deleted_number]
+            service_state.write_text('active\n')
+            for _ in range(3):
+                run([str(rendered_reporter), 'reconcile'], process_env)
+            assert json.loads(state_file.read_text())['issue_number'] == 0
+        STATE.deleted_status = 404
 
         # Unmapped units are ignored without API writes.
         calls_before = len(STATE.calls)

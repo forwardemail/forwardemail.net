@@ -161,3 +161,28 @@ test('a file that cannot be keyed leaves no handle behind', async (t) => {
   const db = await getTemporaryDatabase.call(server, session);
   t.true(db.open);
 });
+
+test('mail is not written to a temporary mailbox that was deleted', async (t) => {
+  const { server, session, tmpPath } = t.context;
+  const first = await getTemporaryDatabase.call(server, session);
+
+  // (as jobs/cleanup-sqlite.js does once IMAP is turned off)
+  for (const suffix of ['', '-wal', '-shm'])
+    fs.rmSync(`${tmpPath}${suffix}`, { force: true });
+
+  const second = await getTemporaryDatabase.call(server, session);
+  t.not(second, first);
+  t.is(await getTemporaryDatabase.call(server, session), second);
+  // (a sync may still be reading from it)
+  t.true(first.open);
+  second.exec('CREATE TABLE mail (id)');
+  second.exec('INSERT INTO mail VALUES (1)');
+
+  // closing the old one leaves the files of the new one alone
+  first.close();
+  t.true(fs.existsSync(`${tmpPath}-wal`));
+  server.temporaryDatabaseMap.evict(session.user.alias_id);
+  const other = await getTemporaryDatabase.call(server, session);
+  t.is(other.prepare('SELECT count(*) FROM mail').pluck().get(), 1);
+  second.close();
+});

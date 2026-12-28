@@ -5,6 +5,7 @@
 
 const punycode = require('node:punycode');
 
+const Boom = require('@hapi/boom');
 const dayjs = require('dayjs-with-plugins');
 const isSANB = require('is-string-and-not-blank');
 const mongoose = require('mongoose');
@@ -170,6 +171,8 @@ async function retrieveAliases(ctx, next) {
   }
 
   if (isSANB(ctx.params.member_id)) {
+    if (!mongoose.isObjectIdOrHexString(ctx.params.member_id))
+      throw Boom.notFound(ctx.translateError('INVALID_USER'));
     query.$and.push({
       user: new mongoose.Types.ObjectId(ctx.params.member_id)
     });

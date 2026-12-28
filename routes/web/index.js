@@ -775,6 +775,12 @@ localeRouter
     rateLimit(20, 'regenerate alias password'),
     web.regenerateAliasPassword
   )
+  .post(
+    // the button of the page that a link for emailed instructions opens
+    '/ap/:token',
+    rateLimit(20, 'regenerate alias password'),
+    web.regenerateAliasPassword
+  )
   .get(
     // previous link format (it carried the encrypted password in the URL);
     // no longer accepted, always answers "link expired or invalid"

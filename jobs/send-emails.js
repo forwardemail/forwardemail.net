@@ -158,8 +158,18 @@ logger.info(
   { hide_meta: true }
 );
 
+// what is being sent, also past its time limit (see `processEmailTask`)
+const sending = new Set();
+
 // Store boolean if the job is cancelled
 let isCancelled = false;
+let cancelledAt;
+
+//
+// How long sends that are under way may take to finish once the job is
+// cancelled (smtp-bree.js waits 25s for the job to end)
+//
+const CANCEL_TIMEOUT_MS = 20 * 1000;
 
 //
 // STALL DETECTION: Track when the queue last made progress (a task completed).
@@ -188,12 +198,10 @@ if (parentPort)
     //
     if (message === 'cancel') {
       isCancelled = true;
+      cancelledAt = Date.now();
       // Clear the queue
+      // (what is being sent is waited for, see `startRecursion`)
       queue.clear();
-      // Destroy Piscina if it exists
-      if (piscina) {
-        piscina.destroy().catch((err) => logger.error(err));
-      }
     }
   });
 
@@ -206,25 +214,28 @@ graceful.listen();
 // email locked. The SMTP socket timeout is 60s and DNS timeout is 10s
 // (4 retries), so 2 minutes (120s) is sufficient for the vast majority
 // of emails. Emails that genuinely need longer (huge attachments to slow
-// servers) will be retried on the next cycle after unlock.
+// servers, or several slow servers) keep sending past it: `pTimeout` does
+// not stop them, it only frees the slot.
 //
 const PROCESS_EMAIL_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
 
 //
-// Safety-net: if processEmail times out or throws after the lock was
-// acquired, atomically unlock the email and record the timeout error
-// in rejectedErrors so there's a clear audit trail. Also sends an
-// admin alert email for visibility.
+// Safety-net: if processEmail times out after the lock was acquired, record
+// the timeout error in rejectedErrors so there's a clear audit trail. Also
+// sends an admin alert email for visibility if that fails.
 //
+// The email stays locked, since it may still be sending, and another attempt
+// next to it would deliver it twice: processEmail unlocks it when it ends, and
+// jobs/unlock-emails does if it never ends.
 //
-// IMPORTANT: safetyNetUnlock MUST resolve quickly (within 30s) to ensure
+// IMPORTANT: recordTimeout MUST resolve quickly (within 30s) to ensure
 // the PQueue slot is freed. If the MongoDB operation itself hangs (e.g.,
 // connection pool exhausted), we use pTimeout to guarantee this function
 // returns, preventing cascading PQueue starvation.
 //
 const SAFETY_NET_TIMEOUT_MS = 30 * 1000; // 30 seconds
 
-async function safetyNetUnlock(emailId, reason, recipients = []) {
+async function recordTimeout(emailId, reason, recipients = []) {
   const now = new Date();
   // Push one timeout error per recipient (required by pre-validate hook)
   // If recipients is empty, use a single entry with a placeholder to avoid
@@ -255,15 +266,13 @@ async function safetyNetUnlock(emailId, reason, recipients = []) {
 
   for (let attempt = 1; attempt <= MAX_UNLOCK_RETRIES; attempt++) {
     try {
-      // Atomically unlock AND push the timeout error to rejectedErrors
-      // so the email has a record of why it was interrupted.
+      // Push the timeout error to rejectedErrors
+      // so the email has a record of why it takes so long.
       // Wrapped in its own timeout to prevent this from hanging the PQueue slot.
       await pTimeout(
         Emails.findByIdAndUpdate(
           emailId,
           {
-            $set: { is_locked: false },
-            $unset: { locked_by: 1, locked_at: 1 },
             $push: {
               rejectedErrors: { $each: timeoutErrors }
             }
@@ -273,7 +282,7 @@ async function safetyNetUnlock(emailId, reason, recipients = []) {
         SAFETY_NET_TIMEOUT_MS
       );
       console.error(
-        '[WARN:send-emails] safety-net unlocked hung email',
+        '[WARN:send-emails] safety-net recorded hung email',
         JSON.stringify({
           emailId,
           reason,
@@ -284,7 +293,7 @@ async function safetyNetUnlock(emailId, reason, recipients = []) {
       return; // Success — exit the retry loop
     } catch (unlockErr) {
       console.error(
-        '[ERROR:send-emails] safety-net unlock failed',
+        '[ERROR:send-emails] safety-net record failed',
         JSON.stringify({
           emailId,
           reason,
@@ -304,7 +313,7 @@ async function safetyNetUnlock(emailId, reason, recipients = []) {
 
   // All retries exhausted — PQueue slot will still be freed, unlock-emails job is the last resort
   console.error(
-    '[ERROR:send-emails] safety-net unlock exhausted all retries (PQueue slot will still be freed)',
+    '[ERROR:send-emails] safety-net record exhausted all retries (PQueue slot will still be freed)',
     JSON.stringify({ emailId, reason, maxRetries: MAX_UNLOCK_RETRIES })
   );
 
@@ -341,6 +350,14 @@ async function safetyNetUnlock(emailId, reason, recipients = []) {
 // @returns {Promise} - Resolves when processing is complete
 //
 async function processEmailTask(email) {
+  // (`pTimeout` stops waiting for a send, and it goes on)
+  const track = (promise) => {
+    const done = () => sending.delete(promise);
+    sending.add(promise);
+    promise.then(done, done);
+    return promise;
+  };
+
   if (piscinaEnabled && piscina) {
     //
     // Check if Piscina queue has capacity before submitting
@@ -354,7 +371,7 @@ async function processEmailTask(email) {
       // Fall back to direct processing when queue is full
       try {
         await pTimeout(
-          processEmail({ email, resolver, client }),
+          track(processEmail({ email, resolver, client })),
           PROCESS_EMAIL_TIMEOUT_MS
         );
       } catch (err) {
@@ -366,7 +383,7 @@ async function processEmailTask(email) {
               timeoutMs: PROCESS_EMAIL_TIMEOUT_MS
             })
           );
-          await safetyNetUnlock(
+          await recordTimeout(
             email._id,
             'timeout_piscina_fallback',
             email?.envelope?.to
@@ -406,7 +423,7 @@ async function processEmailTask(email) {
     // Use Piscina thread pool for parallel processing
     try {
       const result = await pTimeout(
-        piscina.run({ email }),
+        track(piscina.run({ email })),
         PROCESS_EMAIL_TIMEOUT_MS
       );
       if (!result.success) {
@@ -426,11 +443,7 @@ async function processEmailTask(email) {
             timeoutMs: PROCESS_EMAIL_TIMEOUT_MS
           })
         );
-        await safetyNetUnlock(
-          email._id,
-          'timeout_piscina',
-          email?.envelope?.to
-        );
+        await recordTimeout(email._id, 'timeout_piscina', email?.envelope?.to);
       } else if (err.message && err.message.includes('queue is at limit')) {
         logger.warn('Piscina queue at limit, processing directly', {
           email: email._id
@@ -438,7 +451,7 @@ async function processEmailTask(email) {
         // Fall back to direct processing
         try {
           await pTimeout(
-            processEmail({ email, resolver, client }),
+            track(processEmail({ email, resolver, client })),
             PROCESS_EMAIL_TIMEOUT_MS
           );
         } catch (processErr) {
@@ -450,7 +463,7 @@ async function processEmailTask(email) {
                 timeoutMs: PROCESS_EMAIL_TIMEOUT_MS
               })
             );
-            await safetyNetUnlock(
+            await recordTimeout(
               email._id,
               'timeout_queue_limit_fallback',
               email?.envelope?.to
@@ -515,7 +528,7 @@ async function processEmailTask(email) {
     // Fall back to direct processing (single-threaded)
     try {
       await pTimeout(
-        processEmail({ email, resolver, client }),
+        track(processEmail({ email, resolver, client })),
         PROCESS_EMAIL_TIMEOUT_MS
       );
     } catch (err) {
@@ -527,7 +540,7 @@ async function processEmailTask(email) {
             timeoutMs: PROCESS_EMAIL_TIMEOUT_MS
           })
         );
-        await safetyNetUnlock(email._id, 'timeout_direct', email?.envelope?.to);
+        await recordTimeout(email._id, 'timeout_direct', email?.envelope?.to);
       } else {
         // Non-timeout error: processEmail threw without saving/unlocking the email.
         // This can happen when bsonOverflowFallbackSave fails inside processEmail's
@@ -1076,7 +1089,16 @@ async function sendEmails() {
   (async function startRecursion() {
     if (isCancelled) {
       //
-      // Graceful shutdown: unlock all emails locked by this server's IP
+      // Graceful shutdown: let the emails being sent finish, so that they are
+      // not sent again to recipients that already have them.
+      //
+      await Promise.race([
+        queue.onIdle().then(() => Promise.allSettled(sending)),
+        setTimeout(Math.max(0, CANCEL_TIMEOUT_MS - (Date.now() - cancelledAt)))
+      ]);
+
+      //
+      // Then unlock all emails locked by this server's IP
       // so they can be immediately picked up by another server or the
       // restarted process, instead of waiting for the unlock-emails job.
       //

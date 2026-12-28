@@ -28,6 +28,8 @@ forwardemail-selfhost provision --email you@example.com [--mailbox name]
 forwardemail-selfhost status | up | down | logs -f | upgrade [--version v2.19.21]
 ```
 
+On Linux run it with `sudo`: `init` gives the install's files to the app's user. `provision` can be run again: a mailbox that exists keeps its password.
+
 An install lives in `~/forwardemail` by default; change it with `--dir` or `FORWARDEMAIL_DIR`. Keep a copy of its `.env`: mailboxes and stored credentials cannot be read without the secrets in it.
 
 

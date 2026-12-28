@@ -115,7 +115,7 @@ const obj = {
     // wkd
     false,
     // hardenize (on root domain)
-    '<a target="_blank" rel="noopener noreferrer" href="https://www.hardenize.com/report/yahoo.com/1705359927>">Fail</a>',
+    '<a target="_blank" rel="noopener noreferrer" href="https://www.hardenize.com/report/yahoo.com/1705359927">Fail</a>',
     // internetnl_site (on root domain)
     '<a target="_blank" rel="noopener noreferrer" href="https://batch.internet.nl/site/yahoo.com/22081055/">51/100</a>',
     // internetnl_mail (on root domain)
@@ -2154,7 +2154,7 @@ const obj = {
     // wkd
     false,
     // hardenize (on root domain)
-    '<a target="_blank" rel="noopener noreferrer" href="https://www.hardenize.com/report/yahoo.com/1705359927>">Fail</a>',
+    '<a target="_blank" rel="noopener noreferrer" href="https://www.hardenize.com/report/yahoo.com/1705359927">Fail</a>',
     // internetnl_site (on root domain)
     '<a target="_blank" rel="noopener noreferrer" href="https://batch.internet.nl/site/yahoo.com/22081055/">51/100</a>',
     // internetnl_mail (on root domain)

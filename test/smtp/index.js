@@ -17,6 +17,7 @@ const ip = require('ip');
 const ms = require('ms');
 const mxConnect = require('@forwardemail/mx-connect');
 const nodemailer = require('nodemailer');
+const openpgp = require('openpgp');
 const pWaitFor = require('p-wait-for');
 const pify = require('pify');
 const test = require('ava');
@@ -32,9 +33,11 @@ const config = require('#config');
 const createPassword = require('#helpers/create-password');
 const createTangerine = require('#helpers/create-tangerine');
 const env = require('#config/env');
+const { encoder } = require('#helpers/encoder-decoder');
 const isValidPassword = require('#helpers/is-valid-password');
 const logger = require('#helpers/logger');
 const processEmail = require('#helpers/process-email');
+const sendEmail = require('#helpers/send-email');
 const { Aliases, Emails, Logs } = require('#models');
 const { acquireRekeyLock, releaseRekeyLock } = require('#helpers/rekey-lock');
 const { DAILY_LIMIT } = require('#helpers/bandwidth-limiter');
@@ -1167,6 +1170,18 @@ test('automatic openpgp support', async (t) => {
   );
 
   await resolver.options.cache.mset(map);
+
+  // (the recipient's key, as a WKD lookup found it before, from the cache)
+  const { publicKey } = await openpgp.generateKey({
+    type: 'ecc',
+    curve: 'curve25519',
+    userIDs: [{ email: 'support@forwardemail.net' }],
+    format: 'object'
+  });
+  await client.set(
+    'wkd:support@forwardemail.net',
+    encoder.pack(publicKey.write())
+  );
 
   const email = await Emails.queue({
     message: {
@@ -5764,4 +5779,78 @@ Test`.trim()
   t.is(await Emails.countDocuments({ alias: alias._id }), 1);
 
   await smtp.close();
+});
+
+test('REQUIRETLS is required of the next MX host too', async (t) => {
+  const { client } = t.context;
+  const resolver = createTangerine(client, logger);
+  if (!getPort) await pWaitFor(() => Boolean(getPort), { timeout: ms('30s') });
+  const port = await getPort();
+  const target = `requiretls-${crypto.randomUUID()}.example.com`;
+  const sessions = [];
+  // (neither of them supports it)
+  for (const host of [IP_ADDRESS, '127.0.0.1']) {
+    const server = new SMTPServer({
+      disabledCommands: ['AUTH'],
+      logger: false,
+      hideREQUIRETLS: true,
+      onConnect(session, fn) {
+        sessions.push(host);
+        fn();
+      },
+      onData(stream, session, fn) {
+        stream.resume();
+        stream.on('end', () => fn());
+      }
+    });
+    await pify(server.listen.bind(server))(port, host);
+    t.teardown(() => server.close());
+  }
+
+  await resolver.options.cache.mset(
+    new Map([
+      [
+        `mx:${target}`,
+        resolver.spoofPacket(
+          target,
+          'MX',
+          [
+            { exchange: IP_ADDRESS, priority: 0 },
+            { exchange: '127.0.0.1', priority: 10 }
+          ],
+          true,
+          ms('5m')
+        )
+      ]
+    ])
+  );
+
+  const to = `user@${target}`;
+  const send = (requireTLS) =>
+    sendEmail({
+      session: {
+        envelope: {
+          mailFrom: { address: 'test@example.net' },
+          rcptTo: [{ address: to }],
+          requireTLS
+        },
+        arrivalDateFormatted: new Date().toISOString().split('T')[0]
+      },
+      target,
+      port,
+      envelope: { from: 'test@example.net', to },
+      raw: Buffer.from(
+        `To: ${to}\r\nFrom: test@example.net\r\nSubject: test\r\n\r\ntest\r\n`
+      ),
+      resolver,
+      client,
+      hasWkdDisabled: true
+    });
+
+  const err = await t.throwsAsync(send(true));
+  t.regex(err.message, /REQUIRETLS/);
+  t.deepEqual([...new Set(sessions)], [IP_ADDRESS, '127.0.0.1']);
+  // (delivered without it)
+  const info = await send(false);
+  t.deepEqual(info.accepted, [to]);
 });

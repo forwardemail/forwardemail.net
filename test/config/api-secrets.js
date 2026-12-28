@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const process = require('node:process');
@@ -10,12 +11,30 @@ const process = require('node:process');
 const test = require('ava');
 
 const root = path.join(__dirname, '..', '..');
+const DEFAULTS = `\n${fs.readFileSync(
+  path.join(root, '.env.defaults'),
+  'utf8'
+)}`;
+
+// (production needs every value of `.env.schema`, which are only there with a
+// filled in `.env`: any will do here)
+const placeholders = Object.fromEntries(
+  fs
+    .readFileSync(path.join(root, '.env.schema'), 'utf8')
+    .split('\n')
+    .map((line) => /^([A-Z][A-Z\d_]*)=/.exec(line)?.[1])
+    .filter(
+      (name) => name && !process.env[name] && !DEFAULTS.includes(`\n${name}=`)
+    )
+    .map((name) => [name, 'placeholder'])
+);
 
 function loadEnv(apiSecrets, nodeEnv = 'production') {
   return spawnSync(process.execPath, ['-e', "require('./config/env')"], {
     cwd: root,
     encoding: 'utf8',
     env: {
+      ...placeholders,
       ...process.env,
       API_SECRETS: apiSecrets,
       NODE_ENV: nodeEnv

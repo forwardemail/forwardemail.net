@@ -7,12 +7,17 @@ const { randomUUID } = require('node:crypto');
 
 const dayjs = require('dayjs-with-plugins');
 const ms = require('ms');
+const bytes = require('@forwardemail/bytes');
+const mongoose = require('mongoose');
+const sinon = require('sinon');
 const test = require('ava');
 
 const utils = require('../utils');
 
 const config = require('#config');
 const phrases = require('#config/phrases');
+const { Aliases, Domains, Emails, SieveScripts, Users } = require('#models');
+const { decrypt } = require('#helpers/encrypt-decrypt');
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
@@ -521,3 +526,355 @@ test('an admin sees every member and invite in the response to an update', async
   t.is(res.body.members.length, 1);
   t.deepEqual(res.body.invites, []);
 });
+
+test('an admin who removes themselves gets a success response', async (t) => {
+  const { api } = t.context;
+  const admin = await createUser(t);
+  const other = await createUser(t);
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [
+        { user: admin._id, group: 'admin' },
+        { user: other._id, group: 'admin' }
+      ],
+      plan: admin.plan,
+      resolver: t.context.resolver,
+      has_smtp: true,
+      ignore_mx_check: true
+    })
+    .create();
+
+  let res = await api
+    .delete(`/v1/domains/${domain.name}/members/${admin.id}`)
+    .auth(admin[config.userFields.apiToken]);
+  t.is(res.status, 200);
+  t.deepEqual(res.body, { message: phrases.REQUEST_OK });
+
+  // they are no longer a member, and the other admin is
+  res = await api
+    .get(`/v1/domains/${domain.name}`)
+    .auth(admin[config.userFields.apiToken]);
+  t.is(res.status, 404);
+  res = await api
+    .get(`/v1/domains/${domain.name}`)
+    .auth(other[config.userFields.apiToken]);
+  t.is(res.status, 200);
+  t.deepEqual(
+    res.body.members.map((m) => m.user.id),
+    [other.id]
+  );
+});
+
+test('an invite and a member with an address on an international domain are removed with it', async (t) => {
+  const { api } = t.context;
+  const admin = await createUser(t);
+  const member = await createUser(t);
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [
+        { user: admin._id, group: 'admin' },
+        { user: member._id, group: 'user' }
+      ],
+      plan: admin.plan,
+      resolver: t.context.resolver,
+      ignore_mx_check: true
+    })
+    .create();
+  const email = 'jane@b\u00FCcher.example';
+  const getInvites = async () => {
+    const { invites } = await Domains.findById(domain._id).lean().exec();
+    return invites.map((invite) => invite.email);
+  };
+
+  const invite = (method) =>
+    api[method](`/v1/domains/${domain.name}/invites`)
+      .auth(admin[config.userFields.apiToken])
+      .send({ email, group: 'user' });
+
+  let res = await invite('post');
+  t.is(res.status, 200);
+  t.deepEqual(await getInvites(), ['jane@xn--bcher-kva.example']);
+  res = await invite('delete');
+  t.is(res.status, 200);
+  t.deepEqual(await getInvites(), []);
+
+  // (the pending invite of a member is withdrawn as they are removed)
+  await Users.collection.updateOne({ _id: member._id }, { $set: { email } });
+  await Domains.updateOne(
+    { _id: domain._id },
+    {
+      $set: {
+        invites: [
+          {
+            email: 'jane@xn--bcher-kva.example',
+            group: 'admin',
+            token: randomUUID(),
+            expires_at: dayjs().add(1, 'day').toDate()
+          }
+        ]
+      }
+    }
+  );
+  res = await api
+    .delete(`/v1/domains/${domain.name}/members/${member.id}`)
+    .auth(admin[config.userFields.apiToken]);
+  t.is(res.status, 200);
+  t.deepEqual(await getInvites(), []);
+});
+
+// a team domain of an admin (on the plan `plan`) and another member
+async function createTeam(t, { group = 'user', plan = 'team', state } = {}) {
+  const admin = await createUser(t);
+  const member = await createUser(t);
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [
+        { user: admin._id, group: 'admin' },
+        { user: member._id, group }
+      ],
+      plan: 'team',
+      resolver: t.context.resolver,
+      ignore_mx_check: true,
+      ...state
+    })
+    .create();
+  // (the plan of the member, who was not asked to pay for the domain)
+  await Users.updateOne({ _id: member._id }, { $set: { plan } });
+  return { admin, member, domain };
+}
+
+function createAlias(t, user, domain, state = {}) {
+  return t.context.aliasFactory
+    .withState({
+      user: user._id,
+      domain: domain._id,
+      recipients: [user.email],
+      ...state
+    })
+    .create();
+}
+
+test('an admin whose removal is refused keeps their aliases', async (t) => {
+  const { api } = t.context;
+
+  // the only admin of the domain
+  {
+    const { admin, domain } = await createTeam(t);
+    const alias = await createAlias(t, admin, domain);
+    const res = await api
+      .delete(`/v1/domains/${domain.name}/members/${admin.id}`)
+      .auth(admin[config.userFields.apiToken]);
+    t.is(res.status, 400);
+    t.is(res.body.message, phrases.AT_LEAST_ONE_ADMIN_REQUIRED);
+    t.truthy(await Aliases.exists({ _id: alias._id }));
+  }
+
+  // the only member on the plan of the domain
+  {
+    const { admin, domain } = await createTeam(t, {
+      group: 'admin',
+      plan: 'free'
+    });
+    const alias = await createAlias(t, admin, domain);
+    const res = await api
+      .delete(`/v1/domains/${domain.name}/members/${admin.id}`)
+      .auth(admin[config.userFields.apiToken]);
+    t.is(res.status, 402);
+    t.truthy(await Aliases.exists({ _id: alias._id }));
+    const fresh = await Domains.findById(domain._id).lean().exec();
+    t.is(fresh.members.length, 2);
+  }
+
+  // (while one who leaves does not)
+  {
+    const { admin, domain } = await createTeam(t, { group: 'admin' });
+    const alias = await createAlias(t, admin, domain);
+    await api
+      .delete(`/v1/domains/${domain.name}/members/${admin.id}`)
+      .auth(admin[config.userFields.apiToken]);
+    t.falsy(await Aliases.exists({ _id: alias._id }));
+    const fresh = await Domains.findById(domain._id).lean().exec();
+    t.is(fresh.members.length, 1);
+  }
+});
+
+test('an admin whose demotion is refused keeps their catch-all', async (t) => {
+  const { api } = t.context;
+  const { admin, member, domain } = await createTeam(t, { group: 'admin' });
+  const alias = await createAlias(t, member, domain, { name: '*' });
+  // (only the quota of the member allows this one)
+  await Users.updateOne(
+    { _id: member._id },
+    { $set: { [config.userFields.maxQuotaPerAlias]: bytes('50GB') } }
+  );
+  await Domains.updateOne(
+    { _id: domain._id },
+    { $set: { max_quota_per_alias: bytes('40GB') } }
+  );
+  const res = await api
+    .put(`/v1/domains/${domain.name}/members/${member.id}`)
+    .auth(admin[config.userFields.apiToken])
+    .send({ group: 'user' });
+  t.is(res.status, 400);
+  const fresh = await Aliases.findById(alias._id).lean().exec();
+  t.is(String(fresh.user), member.id);
+});
+
+test('a member that is not an id is not found', async (t) => {
+  const { admin, domain } = await createTeam(t);
+  const res = await t.context.api
+    .delete(`/v1/domains/${domain.name}/members/user@example.com`)
+    .auth(admin[config.userFields.apiToken]);
+  t.is(res.status, 404);
+  t.is(res.body.message, phrases.INVALID_USER);
+});
+
+test('S3 keys sent with custom S3 off are encrypted', async (t) => {
+  const { admin, domain } = await createTeam(t);
+  const res = await t.context.api
+    .put(`/v1/domains/${domain.name}`)
+    .auth(admin[config.userFields.apiToken])
+    .send({
+      has_custom_s3: false,
+      s3_access_key_id: 'test-access-key',
+      s3_secret_access_key: 'test-secret-key'
+    });
+  t.is(res.status, 200);
+  const fresh = await Domains.findById(domain._id)
+    .select('+s3_access_key_id +s3_secret_access_key')
+    .lean()
+    .exec();
+  t.not(fresh.s3_access_key_id, 'test-access-key');
+  t.is(decrypt(fresh.s3_access_key_id), 'test-access-key');
+  t.not(fresh.s3_secret_access_key, 'test-secret-key');
+  t.is(decrypt(fresh.s3_secret_access_key), 'test-secret-key');
+});
+
+for (const isPlain of [false, true]) {
+  test(`S3 keys sent again are not a change (${
+    isPlain ? 'stored in plain text' : 'encrypted'
+  })`, async (t) => {
+    const { admin, domain } = await createTeam(t);
+    const keys = {
+      s3_access_key_id: 'test-access-key',
+      s3_secret_access_key: 'test-secret-key'
+    };
+    const save = async () => {
+      const res = await t.context.api
+        .put(`/v1/domains/${domain.name}`)
+        .auth(admin[config.userFields.apiToken])
+        .send({ has_custom_s3: false, ...keys });
+      t.is(res.status, 200);
+    };
+
+    const read = () => Domains.collection.findOne({ _id: domain._id });
+
+    await save();
+    await Domains.collection.updateOne(
+      { _id: domain._id },
+      { $unset: { domain_updates: 1 }, ...(isPlain ? { $set: keys } : {}) }
+    );
+
+    const before = await read();
+    await save();
+    const after = await read();
+    for (const [field, value] of Object.entries(keys)) {
+      t.is(decrypt(after[field]), value);
+      if (!isPlain) t.is(after[field], before[field]);
+      t.false(
+        (after.domain_updates || []).some(
+          (update) => update.fieldName === field
+        )
+      );
+    }
+  });
+}
+
+test.serial(
+  'the domains of a list with the same admins have their pooled storage read once',
+  async (t) => {
+    const admin = await createUser(t);
+    const domains = [];
+    for (let i = 0; i < 3; i++) {
+      const domain = await t.context.domainFactory
+        .withState({
+          members: [{ user: admin._id, group: 'admin' }],
+          plan: 'team',
+          resolver: t.context.resolver,
+          ignore_mx_check: true
+        })
+        .create();
+      const alias = await createAlias(t, admin, domain);
+      await Aliases.updateOne(
+        { _id: alias._id },
+        { $set: { storage_used: 100 * (i + 1) } }
+      );
+      domains.push(domain);
+    }
+
+    const ids = new Set(domains.map((d) => d.id));
+    const spy = sinon.spy(Aliases, 'aggregate');
+    t.teardown(() => spy.restore());
+    const res = await t.context.api
+      .get('/v1/domains')
+      .auth(admin[config.userFields.apiToken]);
+    t.is(res.status, 200);
+    t.is(res.body.length, 3);
+    for (const domain of res.body) t.is(domain.storage_used, 600);
+    t.deepEqual(
+      res.body.map((d) => d.storage_used_by_aliases).sort((a, b) => a - b),
+      [100, 200, 300]
+    );
+    const pooled = spy
+      .getCalls()
+      .map((call) => call.args[0][0].$match?.domain?.$in)
+      .filter((list) => list?.length === 3 && ids.has(String(list[0])));
+    t.is(pooled.length, 1);
+  }
+);
+
+for (const method of ['delete', 'put']) {
+  test(`unsent mail and Sieve scripts go with the aliases of a member (${method})`, async (t) => {
+    const { api } = t.context;
+    const { admin, member, domain } = await createTeam(t, { group: 'admin' });
+    const alias = await createAlias(t, member, domain, { name: '*' });
+    const _ids = {};
+    for (const status of ['queued', 'sent']) {
+      _ids[status] = new mongoose.Types.ObjectId();
+      await Emails.collection.insertOne({
+        _id: _ids[status],
+        id: _ids[status].toString(),
+        alias: alias._id,
+        domain: domain._id,
+        user: member._id,
+        status
+      });
+    }
+
+    const script = new mongoose.Types.ObjectId();
+    await SieveScripts.collection.insertOne({
+      _id: script,
+      id: script.toString(),
+      alias: alias._id,
+      user: member._id,
+      name: 'test'
+    });
+
+    const res = await api[method](
+      `/v1/domains/${domain.name}/members/${member.id}`
+    )
+      .auth(admin[config.userFields.apiToken])
+      .send(method === 'put' ? { group: 'user' } : undefined);
+    t.is(res.status, 200);
+
+    const owner = async (model, _id) => {
+      const doc = await model.collection.findOne({ _id });
+      return String(doc.user);
+    };
+
+    t.is(await owner(Aliases, alias._id), admin.id);
+    t.is(await owner(Emails, _ids.queued), admin.id);
+    t.is(await owner(Emails, _ids.sent), member.id);
+    t.is(await owner(SieveScripts, script), admin.id);
+  });
+}

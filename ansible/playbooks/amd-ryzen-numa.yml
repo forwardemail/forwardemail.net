@@ -26,9 +26,9 @@
       when: is_amd_ryzen
 
     # Check if NUMA balancing is available
-    - name: Check if vm.numa_balancing exists
+    - name: Check if kernel.numa_balancing exists
       stat:
-        path: /proc/sys/vm/numa_balancing
+        path: /proc/sys/kernel/numa_balancing
       register: numa_balancing_exists
       when: is_amd_ryzen
 
@@ -42,9 +42,9 @@
         sysctl_file: /etc/sysctl.d/99-amd-ryzen-numa.conf
       when: is_amd_ryzen
 
-    - name: Configure vm.numa_balancing (if available)
+    - name: Configure kernel.numa_balancing (if available)
       sysctl:
-        name: vm.numa_balancing
+        name: kernel.numa_balancing
         value: '0'
         state: present
         reload: yes
@@ -103,7 +103,7 @@
           ║                                                                        ║
           ║  {% if is_amd_ryzen %}Optimizations Applied:                                                  ║
           ║  ✅ vm.zone_reclaim_mode=0 (prevent memory reclaim issues)            ║
-          ║  {% if numa_balancing_exists.stat.exists | default(false) %}✅ vm.numa_balancing=0 (disable auto NUMA balancing)                 ║{% else %}⚠️  vm.numa_balancing not available (single-socket/VM)                   ║{% endif %}
+          ║  {% if numa_balancing_exists.stat.exists | default(false) %}✅ kernel.numa_balancing=0 (disable auto NUMA balancing)             ║{% else %}⚠️  kernel.numa_balancing not available (single-socket/VM)               ║{% endif %}
           ║  {% if disable_thp | default(false) %}✅ Transparent Huge Pages disabled ({{ service_name }})                  ║{% endif %}
           ║                                                                        ║
           ║  Benefits:                                                            ║

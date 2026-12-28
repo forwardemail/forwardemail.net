@@ -16,7 +16,8 @@ const source = fs.readFileSync(
 );
 
 function createRenderer(
-  url = 'https://forwardemail.net/my-account/domains/example.com/dmarc-reports?filter=all&page=2'
+  url = 'https://forwardemail.net/my-account/domains/example.com/dmarc-reports?filter=all&page=2',
+  request = () => new Promise(() => {})
 ) {
   const dom = new JSDOM(
     '<!doctype html><html><body><div id="reports-table"></div><div id="reports-pagination"></div></body></html>',
@@ -85,7 +86,7 @@ function createRenderer(
                 return this;
               },
               send() {
-                return new Promise(() => {});
+                return request();
               },
               set() {
                 return this;
@@ -104,7 +105,7 @@ function createRenderer(
   };
 
   vm.runInNewContext(
-    `${source}\nglobalThis.__test = { renderPagination, renderReportsTable };`,
+    `${source}\nglobalThis.__test = { loadCharts, renderPagination, renderReportsTable };`,
     sandbox,
     { filename: 'assets/js/dmarc-reports.js' }
   );
@@ -192,4 +193,47 @@ test('DMARC pagination validates page numbers and constructs query strings safel
       .getAttribute('href'),
     '?page=1'
   );
+});
+
+test('the reports are shown again once a refresh works after one that failed', async (t) => {
+  const body = {
+    hash: 'a',
+    metrics: [],
+    charts: [],
+    reports: [
+      {
+        accepted: 42,
+        dkim_aligned_pct: 100,
+        domain_name: 'example.com',
+        org_name: 'Example',
+        pass_rate: 100,
+        quarantined: 0,
+        received_at: '2026-08-12T02:00:00.000Z',
+        rejected: 0,
+        spf_aligned_pct: 100,
+        total_messages: 42
+      }
+    ],
+    pages: [],
+    pageCount: 1,
+    itemCount: 1
+  };
+  let isFailing = false;
+  const { document, renderer } = createRenderer(undefined, async () => {
+    if (isFailing) throw new Error('Request failed');
+    return { body };
+  });
+  const table = document.querySelector('#reports-table');
+
+  await renderer.loadCharts();
+  t.true(table.textContent.includes('example.com'));
+
+  isFailing = true;
+  await renderer.loadCharts();
+  t.true(table.textContent.includes('Failed to load'));
+
+  isFailing = false;
+  await renderer.loadCharts();
+  t.true(table.textContent.includes('example.com'));
+  t.false(table.textContent.includes('Failed to load'));
 });

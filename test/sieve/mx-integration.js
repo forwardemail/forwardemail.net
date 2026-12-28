@@ -1411,13 +1411,13 @@ describe('Sieve Integration - MIME Encoded Header Decoding', () => {
       const integration = new SieveIntegration({});
       const raw = Buffer.from(
         'From: warmup@lemlist.com\r\n' +
-          'To: user@flyerwerk.de\r\n' +
+          'To: user@example.com\r\n' +
           'Subject: =?UTF-8?B?bGVtd2FybXVwIHRlc3Q=?=\r\n' +
           'Date: Mon, 26 Jan 2026 12:00:00 -0500\r\n' +
           '\r\n' +
           'Warmup email body\r\n'
       );
-      const envelope = { from: 'warmup@lemlist.com', to: 'user@flyerwerk.de' };
+      const envelope = { from: 'warmup@lemlist.com', to: 'user@example.com' };
 
       const message = await integration.parseMessageForSieve(raw, envelope);
       const ast = parse(script);

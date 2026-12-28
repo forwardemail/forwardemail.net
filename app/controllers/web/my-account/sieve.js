@@ -7,6 +7,7 @@ const { Buffer } = require('node:buffer');
 const punycode = require('node:punycode');
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
+const { boolean } = require('boolean');
 const mongoose = require('mongoose');
 const { SieveScripts } = require('#models');
 const config = require('#config');
@@ -315,7 +316,10 @@ async function updateSieveScript(ctx) {
   }
 
   // Handle activation
-  if (
+  // (the form leaves out an unticked checkbox, which means off)
+  if (!ctx.api) {
+    updates.is_active = boolean(is_active);
+  } else if (
     typeof is_active === 'boolean' ||
     is_active === 'true' ||
     is_active === 'false'
@@ -402,20 +406,11 @@ async function activateSieveScript(ctx) {
   checkImapEnabled(ctx);
   checkCatchAllAlias(ctx);
 
-  // Deactivate all other scripts for this alias
-  await SieveScripts.updateMany(
-    { alias: ctx.state.alias._id, is_active: true },
-    { $set: { is_active: false } }
+  // (deactivates all other scripts for this alias)
+  const script = await SieveScripts.activateScript(
+    ctx.state.alias._id,
+    ctx.state.sieveScript.name
   );
-
-  // Activate the selected script
-  const script = await SieveScripts.findByIdAndUpdate(
-    ctx.state.sieveScript._id,
-    { $set: { is_active: true } },
-    { new: true }
-  )
-    .lean()
-    .exec();
 
   if (ctx.api) {
     ctx.body = {

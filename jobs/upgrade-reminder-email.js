@@ -101,16 +101,22 @@ async function mapper(upgradeReminder) {
 
   try {
     logger.info('sending email', { upgradeReminder });
-    await email({
-      template: 'upgrade-reminder',
-      message: { to: cleanQueue },
-      locals: {
-        domain: upgradeReminder.domain,
-        isGood,
-        isDisposable,
-        isRestricted
-      }
-    });
+    // (one to a user who unsubscribed from all emails counts as sent,
+    // or they would be tried again every run)
+    try {
+      await email({
+        template: 'upgrade-reminder',
+        message: { to: cleanQueue },
+        locals: {
+          domain: upgradeReminder.domain,
+          isGood,
+          isDisposable,
+          isRestricted
+        }
+      });
+    } catch (err) {
+      if (!err.noRecipients) throw err;
+    }
 
     // store that we sent this email
     await UpgradeReminders.findByIdAndUpdate(upgradeReminder._id, {

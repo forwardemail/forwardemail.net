@@ -44,3 +44,23 @@ test('locale catalogs preserve key parity and contain no runtime identifiers', (
     }
   }
 });
+
+test('a phrase that is not in the catalog is returned and not kept', (t) => {
+  const { api } = require('#helpers/i18n');
+  for (const locale of ['en', 'es']) {
+    const catalog = i18n.staticCatalog[locale];
+    const count = Object.keys(catalog).length;
+    t.true(count > 0);
+    for (const phrase of ['`<value>` is not valid', 'constructor'])
+      t.is(api.t({ phrase, locale }), phrase);
+    t.is(api.t({ phrase: 'Hello %s', locale }, 'world'), 'Hello world');
+    t.is(Object.keys(catalog).length, count);
+  }
+
+  // (a phrase that is in it is still translated, and no phrase is empty)
+  const [phrase, translated] = Object.entries(i18n.staticCatalog.es).find(
+    ([key, value]) => key !== value && !/[%{]/.test(key + value)
+  );
+  t.is(api.t({ phrase, locale: 'es' }), translated);
+  t.is(api.t(undefined), undefined);
+});

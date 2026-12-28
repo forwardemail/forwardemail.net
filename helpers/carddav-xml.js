@@ -186,6 +186,16 @@ function extractHrefs(xmlBody) {
   return hrefs;
 }
 
+// A search is run on every contact, so it has a limited number of filters and
+// length of text (with a longer text even RE2 can take many seconds, once its
+// states no longer fit in its memory)
+const MAX_FILTERS = 100;
+const MAX_FILTER_TEXT = 250;
+
+function isTooLong(text) {
+  return typeof text === 'string' && text.length > MAX_FILTER_TEXT;
+}
+
 /**
  * Validate filter structure before processing (NEW FUNCTION)
  * @param {Object} xmlBody - Parsed XML body
@@ -207,6 +217,9 @@ function validateFilter(xmlBody) {
       ? [filter['prop-filter']]
       : [];
 
+    // (every prop-filter, text-match and param-filter counts)
+    let count = propFilters.length;
+
     for (const propFilter of propFilters) {
       // Validate prop-filter has name attribute
       if (!propFilter._attr || !propFilter._attr.name) {
@@ -224,6 +237,13 @@ function validateFilter(xmlBody) {
         : [];
 
       for (const textMatch of textMatches) {
+        if (isTooLong(textMatch._ || textMatch)) {
+          return {
+            isValid: false,
+            error: `text-match element must not be longer than ${MAX_FILTER_TEXT} characters`
+          };
+        }
+
         if (textMatch._attr) {
           const matchType = textMatch._attr['match-type'];
           if (
@@ -269,7 +289,27 @@ function validateFilter(xmlBody) {
             error: 'param-filter element must have a name attribute'
           };
         }
+
+        const textMatch = paramFilter['text-match'];
+        if (
+          isTooLong(paramFilter._attr.name) ||
+          isTooLong(textMatch?._ || textMatch)
+        ) {
+          return {
+            isValid: false,
+            error: `param-filter element must not have a name or text-match longer than ${MAX_FILTER_TEXT} characters`
+          };
+        }
       }
+
+      count += textMatches.length + paramFilters.length;
+    }
+
+    if (count > MAX_FILTERS) {
+      return {
+        isValid: false,
+        error: `filter element must not have more than ${MAX_FILTERS} conditions`
+      };
     }
 
     return { isValid: true };
@@ -770,23 +810,14 @@ function parseVCard(vCardString) {
   validateVCard(vCardString);
 
   const result = {};
-  const lines = vCardString.split(/\r\n|\r|\n/);
-  let currentKey = null;
-  let currentValue = null;
+  // Unfold first (a line that starts with a space or tab continues the last)
+  const lines = vCardString
+    .replace(/(?:\r\n|\r|\n)[ \t]/g, '')
+    .split(/\r\n|\r|\n/);
 
   for (const line of lines) {
     // Skip empty lines and BEGIN/END markers
     if (!line.trim() || line.startsWith('BEGIN:') || line.startsWith('END:')) {
-      continue;
-    }
-
-    // Handle line folding (lines starting with space or tab)
-    if (line.startsWith(' ') || line.startsWith('\t')) {
-      if (currentKey && currentValue) {
-        currentValue += line.trim();
-        result[currentKey] = currentValue;
-      }
-
       continue;
     }
 
@@ -804,9 +835,8 @@ function parseVCard(vCardString) {
       // property names. Normalize them so grouped and standard properties
       // populate the same index fields.
       const groupIndex = propertyKey.lastIndexOf('.');
-      currentKey =
+      const currentKey =
         groupIndex > 0 ? propertyKey.slice(groupIndex + 1) : propertyKey;
-      currentValue = valuePart;
 
       // Store in result
       if (result[currentKey]) {
@@ -815,9 +845,9 @@ function parseVCard(vCardString) {
           result[currentKey] = [result[currentKey]];
         }
 
-        result[currentKey].push(currentValue);
+        result[currentKey].push(valuePart);
       } else {
-        result[currentKey] = currentValue;
+        result[currentKey] = valuePart;
       }
     }
   }
@@ -838,6 +868,22 @@ function parseVCard(vCardString) {
 }
 
 /**
+ * Get the contact fields that are indexed from a parsed vCard
+ * @param {Object} vCard - vCard parsed with parseVCard
+ * @returns {Object} - fullName, emails and phoneNumbers of the contact
+ */
+function getContactFields(vCard) {
+  const toArray = (value, type) =>
+    value ? [value].flat().map((value) => ({ value, type })) : [];
+  return {
+    // (a vCard 4.0 may have more than one FN)
+    fullName: [vCard.FN].flat()[0] || '',
+    emails: toArray(vCard.EMAIL, 'INTERNET'),
+    phoneNumbers: toArray(vCard.TEL, 'CELL')
+  };
+}
+
+/**
  * Generate ETag for a vCard (EXISTING FUNCTION - PRESERVED)
  * @param {string} vCardContent - vCard content
  * @returns {string} - ETag
@@ -854,6 +900,7 @@ module.exports = {
   getPropfindContactXML,
   getSyncCollectionXML,
   parseVCard,
+  getContactFields,
   generateETag,
 
   // Enhanced existing functions

@@ -27,6 +27,8 @@ test.beforeEach(async (t) => {
   t.context.user = admin;
   t.context.password = password;
   t.context.webConfig = { turnstileEnabled: false };
+  // (the page names the indexes to use, which have to be built by then)
+  await Logs.init();
   await Logs.deleteMany({});
   await utils.setupWebServer(t);
   await utils.loginUser(t);
@@ -92,3 +94,21 @@ test.serial(
     t.true(row.textContent.includes('50.0%'));
   }
 );
+
+test.serial('links the other pages of the job logs', async (t) => {
+  for (let i = 0; i < 11; i++)
+    await createJobLog('job:start', {
+      name: 'example-job',
+      breeInstance: 'bree'
+    });
+  const res = await t.context.web
+    .get('/en/admin/jobs')
+    .set('Accept', 'text/html');
+  t.is(res.status, 200);
+  const { document } = new JSDOM(res.text).window;
+  const link = document.querySelector(
+    '#table-jobs .pagination a[data-page="2"]'
+  );
+  t.truthy(link);
+  t.is(link.dataset.table, '#table-jobs');
+});

@@ -255,7 +255,19 @@ async function isSignedIn(agent) {
 async function laterOn(t, name, agent) {
   const user = await Users.findOne({ email: provider.email }).lean();
   await t.context._web.app.context.client.del(`oauth_grant:${name}:${user.id}`);
-  if (agent) await isSignedIn(agent);
+  if (!agent) return;
+  const { checks } = provider;
+  await isSignedIn(agent);
+  // (the page can be answered before the provider is asked, on a busy
+  //  computer; there are tests in which it is not asked at all)
+  try {
+    await pWaitFor(() => provider.checks > checks, {
+      interval: 20,
+      timeout: ms('2s')
+    });
+  } catch {}
+
+  await settle();
 }
 
 for (const name of ['google', 'github']) {

@@ -471,3 +471,27 @@ test('proximity alarm with no DUE/DTSTART is preserved unchanged', (t) => {
   t.is(triggers.length, 1);
   t.is(triggers[0].type, 'date-time');
 });
+
+test('normalizeVAlarm: keeps an absolute trigger when the anchor has no time zone', (t) => {
+  for (const due of [
+    'DUE;VALUE=DATE:20260115',
+    'DUE:20260115T100000',
+    'DUE;TZID=Not/A_Zone:20260115T100000'
+  ]) {
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Test//EN',
+      'BEGIN:VTODO',
+      'UID:no-time-zone',
+      due,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER;VALUE=DATE-TIME:20260115T144500Z',
+      'END:VALARM',
+      'END:VTODO',
+      'END:VCALENDAR'
+    ].join('\r\n');
+    t.is(normalizeVAlarm(ics), ics, `${due}`);
+  }
+});

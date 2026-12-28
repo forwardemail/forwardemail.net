@@ -1,5 +1,6 @@
 extends layout
 block body
+  include my-account/domains/_domain-connect-text
   .container.py-5
     .row
       .col-md-8.offset-md-2
@@ -29,6 +30,7 @@ block body
                     if user && user.plan !== 'free'
                       form.domain-connect-form(
                         action=l("/domain-connect"),
+                        data-text=domainConnectText,
                         method="POST"
                       )
                         input(
@@ -51,12 +53,6 @@ block body
                               type="submit",
                               title=provider.name
                             )
-                              if provider.gif
-                                img.mr-1(
-                                  src="/img/dns-providers/" + provider.gif + ".svg",
-                                  alt=provider.name,
-                                  style="height: 1em; vertical-align: middle"
-                                )
                               = provider.name
                     else
                       button.btn.btn-sm.btn-outline-secondary.btn-block.text-left(
@@ -65,12 +61,6 @@ block body
                         data-toggle="tooltip",
                         title=!user ? t("Sign in to use 1-Click Setup") : t("Upgrade to a paid plan to use 1-Click Setup")
                       )
-                        if provider.gif
-                          img.mr-1(
-                            src="/img/dns-providers/" + provider.gif + ".svg",
-                            alt=provider.name,
-                            style="height: 1em; vertical-align: middle"
-                          )
                         = provider.name
               p.mt-2.mb-0
                 small.text-muted
@@ -85,6 +75,7 @@ block body
               = t("Enter your domain name and we will automatically detect your DNS provider and configure everything in one step.")
             form.domain-connect-form(
               action=l("/domain-connect"),
+              data-text=domainConnectText,
               method="POST"
             )
               .form-group

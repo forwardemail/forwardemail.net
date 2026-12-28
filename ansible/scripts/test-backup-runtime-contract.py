@@ -280,6 +280,54 @@ def test_redis_bgsave_timeout_is_bounded_and_actionable() -> None:
         assert "in_progress=1" in result.stdout
 
 
+def test_documented_verification_fails_without_a_readable_backup() -> None:
+    guide = (ROOT / "ansible/docs/DISASTER_RECOVERY.md").read_text(encoding="utf-8")
+    match = re.search(
+        r"^```bash\n(#!/bin/bash\n# /usr/local/bin/verify-backups\.sh\n.*?)^```$",
+        guide,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match is not None
+    with tempfile.TemporaryDirectory() as temporary:
+        temp = Path(temporary)
+        credentials = temp / "mongodb.env"
+        credentials.write_text("AWS_ENDPOINT_URL=https://example.invalid\n", encoding="utf-8")
+        script = temp / "verify-backups.sh"
+        write_executable(
+            script,
+            match.group(1)
+            .replace(PASSPHRASE_PATH, str(create_passphrase(temp)))
+            .replace("/etc/forwardemail-backups/mongodb.env", str(credentials)),
+        )
+        (temp / "bin").mkdir()
+        write_executable(
+            temp / "bin" / "aws",
+            """#!/bin/bash
+if [ "$2" = ls ]; then
+  [ "$MOCK_LISTING" != fail ] || exit 1
+  if [[ "$MOCK_LISTING" = recent && "$3" = s3://forwardemail-backups/mongo/* ]]; then
+    echo "$(date '+%Y-%m-%d %H:%M:%S')       1000 mongo-backup-2025-11-20T02:00:00Z.gz.gpg"
+  fi
+elif [ "$3" = s3://forwardemail-backups/mongo/mongo-backup-2025-11-20T02:00:00Z.gz.gpg ]; then
+  head -c 200000 /dev/zero
+else
+  exit 1
+fi
+""",
+        )
+        write_executable(
+            temp / "bin" / "gpg", '#!/bin/bash\ncat\nexit "${MOCK_GPG:-0}"\n'
+        )
+        for listing, gpg, expected in (
+            ("recent", "0", 0),
+            ("recent", "2", 1),
+            ("none", "0", 1),
+            ("fail", "0", 1),
+        ):
+            result = run(script, temp, MOCK_LISTING=listing, MOCK_GPG=gpg)
+            assert result.returncode == expected, (listing, gpg, result.stdout, result.stderr)
+
+
 def main() -> int:
     tests = [
         test_successful_backups_normalize_decimal_bandwidth_and_use_file_passphrases,
@@ -288,6 +336,7 @@ def main() -> int:
         test_mongodump_failure_is_not_masked_by_downstream_success,
         test_redis_waits_for_persistence_state_when_lastsave_is_unchanged,
         test_redis_bgsave_timeout_is_bounded_and_actionable,
+        test_documented_verification_fails_without_a_readable_backup,
     ]
     for test in tests:
         test()

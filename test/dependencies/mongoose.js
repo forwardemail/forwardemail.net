@@ -11,8 +11,9 @@ const utils = require('../utils');
 const { Logs } = require('#models');
 
 //
-// mongoose (patched in `patches/mongoose@6.13.10.patch`, GHSA-8332-j7wj-wjw4)
-// wrote into whatever a document key named: a key called "toString" reached
+// mongoose before 6.13.12 (GHSA-8332-j7wj-wjw4; one guard of that fix is
+// replaced in `patches/mongoose@6.13.15.patch`, which says why) wrote into
+// whatever a document key named: a key called "toString" reached
 // `Object.prototype.toString`, and gave it a `call` of its own. Every
 // `Object.prototype.toString.call(value)` in the process threw after that,
 // which is every query, until a restart.

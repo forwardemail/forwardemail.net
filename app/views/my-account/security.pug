@@ -225,7 +225,7 @@ block body
             a.acct-jump-link.text-danger(href="#delete-account")= t("Delete Account")
           #delete-account.card.border-themed.mb-3
             h2.h6.card-header= t("Delete Account")
-            - const domainsWithOtherAdmins = domains.some((d) => d.plan === "team" && d.group === "admin" && d.members.some((m) => m.group === "admin" && m.user.id !== user.id));
+            - const domainsWithOtherAdmins = domains.filter((d) => d.plan === "team" && d.group === "admin" && d.members.some((m) => m.group === "admin" && m.user.id !== user.id));
             if domainsWithOtherAdmins.length > 0
               .card-body
                 .alert.alert-warning.small

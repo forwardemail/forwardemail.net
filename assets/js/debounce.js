@@ -11,11 +11,11 @@
 //
 const debounce = (callback, wait) => {
   let timeoutId = null;
-  return (...args) => {
+  // (`this` is passed on, as event handlers read the element from it)
+  return function (...args) {
     window.clearTimeout(timeoutId);
     timeoutId = window.setTimeout(() => {
-      // eslint-disable-next-line prefer-spread
-      callback.apply(null, args);
+      callback.apply(this, args);
     }, wait);
   };
 };

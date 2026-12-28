@@ -175,8 +175,8 @@ async function importAliases(ctx) {
 
   if (catchAll.length > 0)
     try {
+      // (it may belong to another admin of the domain)
       const alias = await Aliases.findOne({
-        user: ctx.state.user._id,
         domain: ctx.state.domain._id,
         name: '*'
       });

@@ -1041,7 +1041,7 @@ router
 router.get(
   '/domains/:domain_id/aliases/:alias_id/sieve',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.list,
@@ -1051,7 +1051,7 @@ router.get(
 router.get(
   '/domains/:domain_id/aliases/:alias_id/sieve/new',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.createForm,
@@ -1061,7 +1061,7 @@ router.get(
 router.post(
   '/domains/:domain_id/aliases/:alias_id/sieve',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.create
@@ -1070,7 +1070,7 @@ router.post(
 router.get(
   '/domains/:domain_id/aliases/:alias_id/sieve/:script_id',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.editForm,
@@ -1080,7 +1080,7 @@ router.get(
 router.put(
   '/domains/:domain_id/aliases/:alias_id/sieve/:script_id',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.retrieve,
@@ -1090,7 +1090,7 @@ router.put(
 router.delete(
   '/domains/:domain_id/aliases/:alias_id/sieve/:script_id',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.retrieve,
@@ -1100,7 +1100,7 @@ router.delete(
 router.post(
   '/domains/:domain_id/aliases/:alias_id/sieve/:script_id/activate',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.retrieve,
@@ -1110,7 +1110,7 @@ router.post(
 router.post(
   '/domains/:domain_id/aliases/:alias_id/sieve/:script_id/deactivate',
   web.myAccount.retrieveDomain,
-  web.myAccount.ensureDomainAdmin,
+  web.myAccount.ensureUpgradedPlan,
   web.myAccount.retrieveAlias,
   web.myAccount.ensureAliasAdmin,
   web.myAccount.sieve.retrieve,

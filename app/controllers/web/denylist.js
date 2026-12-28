@@ -202,7 +202,7 @@ async function remove(ctx) {
   if (ctx.state.user.group !== 'admin') {
     const count = await Inquiries.countDocuments({
       user: ctx.state.user._id,
-      message: ctx.state.q,
+      subject: ctx.state.q,
       is_denylist: true,
       // don't create duplicate requests over 7d period
       created_at: {
@@ -228,7 +228,8 @@ async function remove(ctx) {
     try {
       const inquiry = await Inquiries.create({
         user: ctx.state.user._id,
-        message: ctx.state.q,
+        sender_email: ctx.state.user.email,
+        subject: ctx.state.q,
         is_denylist: true
       });
 

@@ -758,9 +758,10 @@ function mimeParts(text, depth = 0, parts = []) {
   const type = (
     /^content-type:\s*([^;\s]+)/im.exec(header)?.[1] || 'text/plain'
   ).toLowerCase();
-  const boundary = /^content-type:[^\n]*?;\s*boundary\s*=\s*"?([^";\r\n]+)"?/im
-    .exec(header)?.[1]
-    ?.trim();
+  const boundary =
+    /^content-type:[^\r\n]*?;\s*boundary\s*=\s*"?([^";\r\n]+)"?/im
+      .exec(header)?.[1]
+      ?.trim();
   if (type.startsWith('multipart/') && boundary) {
     if (depth >= MAX_MIME_DEPTH) return parts;
     const escaped = boundary.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -782,7 +783,7 @@ function mimeParts(text, depth = 0, parts = []) {
   if (depth === 0 || parts.length >= MAX_MIME_PARTS) return parts;
   const name =
     /\bfilename\*?\s*=\s*"?([^";\r\n]+)"?/i.exec(header)?.[1] ||
-    /^content-type:[^\n]*?;\s*name\s*=\s*"?([^";\r\n]+)"?/im.exec(
+    /^content-type:[^\r\n]*?;\s*name\s*=\s*"?([^";\r\n]+)"?/im.exec(
       header
     )?.[1] ||
     '';

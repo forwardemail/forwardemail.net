@@ -17,6 +17,7 @@ const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');
+const sinon = require('sinon');
 const test = require('ava');
 const { Semaphore } = require('@shopify/semaphore');
 const { tsdav } = require('../utils');
@@ -822,6 +823,67 @@ test('addressbook-multiget should handle mixed URL formats', async (t) => {
     vCard: { url: contact2Url },
     headers: t.context.authHeaders
   });
+});
+
+test('addressbook-multiget reads the vCard of the requested contacts only', async (t) => {
+  const axios = require('axios');
+  const [addressBook] = await fetchAddressBooks({
+    account: t.context.account,
+    headers: t.context.authHeaders
+  });
+
+  for (let i = 0; i < 8; i++) {
+    await createVCard({
+      addressBook,
+      filename: `reads-${i}.vcf`,
+      vCardString: SAMPLE_VCARD.replace('John Doe', `Contact ${i}.`).replace(
+        '123e4567-e89b-12d3-a456-426614174000',
+        `uid-of-${i}`
+      ),
+      headers: t.context.authHeaders
+    });
+  }
+
+  const { pathname } = new URL(addressBook.url);
+  const multiget = (...names) =>
+    axios({
+      method: 'REPORT',
+      url: addressBook.url,
+      headers: {
+        'Content-Type': 'application/xml',
+        Depth: '1',
+        ...t.context.authHeaders
+      },
+      data: `<?xml version="1.0" encoding="UTF-8"?>
+<card:addressbook-multiget xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+  <d:prop><d:getetag/><card:address-data/></d:prop>
+  ${names.map((name) => `<d:href>${pathname}${name}</d:href>`).join('')}
+</card:addressbook-multiget>`
+    });
+
+  const request = sinon.spy(t.context.wsp, 'request');
+  let res;
+  let reads;
+  try {
+    // (in another case, without the extension, and by the UID)
+    res = await multiget('READS-1.vcf', 'reads-2', 'uid-of-3.vcf');
+    const results = await Promise.all(request.returnValues);
+    reads = results.flat().filter((row) => row?.content);
+  } finally {
+    request.restore();
+  }
+
+  t.is(res.status, 207);
+  t.deepEqual(res.data.match(/Contact \d\./g).sort(), [
+    'Contact 1.',
+    'Contact 2.',
+    'Contact 3.'
+  ]);
+  t.is(reads.length, 3);
+
+  const none = await multiget('missing.vcf');
+  t.is(none.status, 207);
+  t.notRegex(none.data, /Contact \d\./);
 });
 
 /**

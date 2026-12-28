@@ -1,4 +1,3 @@
-/* eslint-disable ava/no-ignored-test-files */
 /**
  * Copyright (c) Forward Email LLC
  * SPDX-License-Identifier: BUSL-1.1
@@ -14,11 +13,13 @@ const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const process = require('node:process');
 const { setTimeout: delay } = require('node:timers/promises');
 const tls = require('node:tls');
 const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
 const ms = require('ms');
+const pify = require('pify');
 const pWaitFor = require('p-wait-for');
 const test = require('ava');
 const utils = require('../utils');
@@ -28,7 +29,9 @@ const config = require('#config');
 const env = require('#config/env');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
 const createPassword = require('#helpers/create-password');
+const onConnect = require('#helpers/on-connect');
 const { encrypt } = require('#helpers/encrypt-decrypt');
+const Aliases = require('#models/aliases');
 const SieveScripts = require('#models/sieve-scripts');
 const { ADVERTISED_CAPABILITIES } = require('#helpers/sieve/capabilities');
 
@@ -1386,4 +1389,87 @@ test('disconnects a client that sends many commands before it signs in', async (
   await delay(100);
   t.true(hasty.socket.destroyed);
   t.is(warnings, 1);
+});
+
+//
+// A line can hold a bare LF, and the regular expression that reads the
+// command took quadratic time for a long run of spaces before one, from any
+// client, before it signs in
+//
+test('answers a long line with a bare LF at once', async (t) => {
+  const options = { port: t.context.port, host: '127.0.0.1' };
+  const connection = await utils.connectRaw(t, options, /^OK /m);
+  const start = Date.now();
+  connection.write(`A${' '.repeat(60_000)}x\ny\r\n`);
+  await connection.until(/^NO "Unknown command: A"/m, ms('60s'));
+  // (9s before)
+  t.true(Date.now() - start < 2000);
+});
+
+test('refuses a client that sends nothing without an unhandled rejection', async (t) => {
+  const { port } = t.context;
+  config.denylist.add('127.0.0.1');
+  const unhandled = [];
+  const listener = (err) => unhandled.push(err);
+  process.prependListener('unhandledRejection', listener);
+  t.teardown(() => {
+    process.removeListener('unhandledRejection', listener);
+    config.denylist.delete('127.0.0.1');
+  });
+  const connection = await utils.connectRaw(
+    t,
+    { port, host: '127.0.0.1' },
+    /^BYE /m
+  );
+  await connection.closed;
+  await delay(100);
+  t.deepEqual(unhandled, []);
+});
+
+// (a server that listens on IPv6 too sees an IPv4 client this way)
+test('reads an IPv4 client seen as an IPv6 address as its IPv4 address', async (t) => {
+  config.denylist.add('192.0.2.77');
+  t.teardown(() => config.denylist.delete('192.0.2.77'));
+  const session = { remoteAddress: '::ffff:192.0.2.77' };
+  await t.throwsAsync(pify(onConnect).call(t.context.managesieve, session), {
+    message: /192\.0\.2\.77 is denylisted/
+  });
+  t.is(session.remoteAddress, '192.0.2.77');
+});
+
+test('says why a script cannot be saved or activated', async (t) => {
+  const { alias, domain, port } = t.context;
+  const client = await createClient(port);
+  await client.waitForGreeting();
+  const credentials = Buffer.from(
+    `\0${alias.name}@${domain.name}\0${t.context.pass}`
+  ).toString('base64');
+  await client.sendCommand(`AUTHENTICATE "PLAIN" "${credentials}"`);
+  const put = (name, script) =>
+    client.sendCommand(`PUTSCRIPT "${name}" {${script.length}+}\r\n${script}`);
+
+  const redirects = await put(
+    'redirects',
+    Array.from({ length: 11 }, (_, i) => `redirect "r${i}@example.com";`).join(
+      '\r\n'
+    )
+  );
+  t.regex(redirects[0], /^NO ".*redirects/);
+
+  const large = await put('large', `keep;${' '.repeat(65_536)}`);
+  t.regex(large[0], /^NO ".*65536/);
+
+  // the active script stays active when another cannot be activated
+  await put('kept', 'keep;');
+  await client.sendCommand('SETACTIVE "kept"');
+  await put('away', 'require "vacation"; vacation "Away";');
+  await Aliases.updateOne(
+    { _id: alias._id },
+    { $set: { 'vacation_responder.is_enabled': true } }
+  );
+  const conflict = await client.sendCommand('SETACTIVE "away"');
+  t.regex(conflict[0], /^NO ".*vacation responder/);
+  const active = await SieveScripts.getActiveScript(alias._id);
+  t.is(active.name, 'kept');
+  client.end();
 });

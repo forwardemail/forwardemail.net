@@ -251,6 +251,7 @@ function processBulkCheck(domains, ctx) {
 
   let batchIndex = 0;
 
+  // (resolves once every batch is checked)
   function nextBatch() {
     if (batchIndex >= batches.length) {
       ctx.hideLoading();
@@ -266,18 +267,18 @@ function processBulkCheck(domains, ctx) {
         'Checking batch ' + batchIndex + ' of ' + batches.length + '...';
     }
 
-    ctx.checkBulk(batch).then(function (batchRes) {
+    return ctx.checkBulk(batch).then(function (batchRes) {
       if (!batchRes.err && batchRes.body && batchRes.body.results) {
         for (let k = 0; k < batchRes.body.results.length; k++) {
           allResults.push(batchRes.body.results[k]);
         }
       }
 
-      nextBatch();
+      return nextBatch();
     });
   }
 
-  nextBatch();
+  return nextBatch();
 }
 
 /**
@@ -391,50 +392,55 @@ function initDomainSearch() {
     showLoading('Generating suggestions...');
 
     // Step 1: Get suggestions
-    getSuggestions(query).then(function (suggestRes) {
-      if (suggestRes.err) {
-        showError(suggestRes.err.message);
-        return;
-      }
+    getSuggestions(query)
+      .then(function (suggestRes) {
+        if (suggestRes.err) {
+          showError(suggestRes.err.message);
+          return;
+        }
 
-      const { body } = suggestRes;
-      if (!body || !body.domains || body.domains.length === 0) {
-        hideLoading();
-        resultsContainer.innerHTML =
-          '<div class="alert alert-warning mb-0">' +
-          '<i class="fa fa-info-circle mr-2"></i>' +
-          'No suggestions found. Try a different keyword.' +
-          '</div>';
-        return;
-      }
-
-      const { domains } = body;
-
-      // Step 2: Check availability
-      if (body.type === 'single' && domains.length === 1) {
-        // Single domain check
-        if (statusText)
-          statusText.textContent = 'Checking ' + domains[0] + '...';
-        checkSingle(domains[0]).then(function (checkRes) {
+        const { body } = suggestRes;
+        if (!body || !body.domains || body.domains.length === 0) {
           hideLoading();
-          if (checkRes.err) {
-            showError(checkRes.err.message);
-            return;
-          }
+          resultsContainer.innerHTML =
+            '<div class="alert alert-warning mb-0">' +
+            '<i class="fa fa-info-circle mr-2"></i>' +
+            'No suggestions found. Try a different keyword.' +
+            '</div>';
+          return;
+        }
 
-          resultsContainer.innerHTML = renderResult(checkRes.body);
-          showPoweredBy();
-        });
-      } else {
+        const { domains } = body;
+
+        // Step 2: Check availability
+        if (body.type === 'single' && domains.length === 1) {
+          // Single domain check
+          if (statusText)
+            statusText.textContent = 'Checking ' + domains[0] + '...';
+          return checkSingle(domains[0]).then(function (checkRes) {
+            hideLoading();
+            if (checkRes.err) {
+              showError(checkRes.err.message);
+              return;
+            }
+
+            resultsContainer.innerHTML = renderResult(checkRes.body);
+            showPoweredBy();
+          });
+        }
+
         // Bulk check - process in batches of 10
-        processBulkCheck(domains, {
+        return processBulkCheck(domains, {
           statusText,
           resultsContainer,
           hideLoading,
           checkBulk
         });
-      }
-    });
+      })
+      // (e.g. the connection was lost)
+      .catch(function (err) {
+        showError(err.message);
+      });
   }
 
   // Handle form submission

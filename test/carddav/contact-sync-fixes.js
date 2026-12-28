@@ -870,3 +870,206 @@ test('macOS delete-from-server flow: contact deleted on server appears as 404 in
     'Deleted contact should NOT appear in initial sync'
   );
 });
+
+// ===================================================================
+// Two rows with one UID, encoded hrefs, searches by email
+// ===================================================================
+
+function createVCardString(uid, ...lines) {
+  return [
+    'BEGIN:VCARD',
+    'VERSION:3.0',
+    `UID:${uid}`,
+    ...lines,
+    'END:VCARD'
+  ].join('\r\n');
+}
+
+// (`data` is a vCard, or the XML of a REPORT)
+function request(t, method, filename, data) {
+  const axios = require('axios');
+  return axios({
+    method,
+    url: new URL(filename, t.context.addressBooks[0].url).href,
+    headers: {
+      ...t.context.authHeaders,
+      Depth: '1',
+      'Content-Type':
+        method === 'REPORT'
+          ? 'application/xml; charset=utf-8'
+          : 'text/vcard; charset=utf-8'
+    },
+    data,
+    validateStatus: () => true
+  });
+}
+
+test('a contact deleted and added again at another URL is synced and found by its UID', async (t) => {
+  const { url } = t.context.addressBooks[0];
+  const uid = 'readded-uid';
+  await request(t, 'PUT', 'a.vcf', createVCardString(uid, 'FN:First'));
+  const token = await getSyncToken(t, url);
+
+  let res = await request(t, 'DELETE', 'a.vcf');
+  t.is(res.status, 204);
+  res = await request(t, 'PUT', 'b.vcf', createVCardString(uid, 'FN:Second'));
+  t.is(res.status, 201);
+
+  // both the deletion and the new contact are reported
+  res = await syncCollection(t, url, token);
+  t.regex(res.data, /\/a\.vcf<\/d:href>\s*<d:status>HTTP\/1\.1 404/);
+  t.regex(res.data, /\/b\.vcf<\/d:href>/);
+  t.true(res.data.includes('FN:Second'));
+
+  // the active contact is found, not the deleted one
+  res = await request(t, 'GET', `${uid}.vcf`);
+  t.is(res.status, 200);
+  t.true(res.data.includes('FN:Second'));
+  res = await request(t, 'PROPFIND', `${uid}.vcf`);
+  t.is(res.status, 207);
+
+  // an edit at a URL of its UID updates it, instead of adding another one
+  res = await request(
+    t,
+    'PUT',
+    `${uid}.vcf`,
+    createVCardString(uid, 'FN:Third')
+  );
+  t.is(res.status, 204);
+  t.true(res.headers['content-location'].endsWith('/b.vcf'));
+  res = await request(t, 'GET', 'b.vcf');
+  t.true(res.data.includes('FN:Third'));
+
+  res = await request(t, 'DELETE', `${uid}.vcf`);
+  t.is(res.status, 204);
+  res = await request(t, 'GET', 'b.vcf');
+  t.is(res.status, 404);
+});
+
+test('addressbook-multiget finds a contact by its percent-encoded href', async (t) => {
+  const names = [
+    'anna%20maria.vcf',
+    'zo%C3%AB%40example.com.vcf',
+    '100%25.vcf'
+  ];
+  for (const [i, name] of names.entries()) {
+    await request(
+      t,
+      'PUT',
+      name,
+      createVCardString(`encoded-${i}`, `FN:N${i}`)
+    );
+  }
+
+  const { pathname } = new URL(t.context.addressBooks[0].url);
+  // (the last one is as this server sends it, which is not valid encoding)
+  for (const [i, name] of [...names, '100%.vcf'].entries()) {
+    const res = await request(
+      t,
+      'REPORT',
+      '',
+      `<c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop><d:href>${pathname}${name}</d:href></c:addressbook-multiget>`
+    );
+    t.is(res.status, 207);
+    t.is(res.data.match(/FN:N\d/g)?.join(' '), `FN:N${Math.min(i, 2)}`);
+  }
+});
+
+test('addressbook-query filters by email, phone and several properties', async (t) => {
+  await request(
+    t,
+    'PUT',
+    'jane.vcf',
+    createVCardString(
+      'q-jane',
+      'FN:Jane',
+      'EMAIL;TYPE=WORK:jane.smith@example.com',
+      'TEL:+1555'
+    )
+  );
+  await request(
+    t,
+    'PUT',
+    'john.vcf',
+    createVCardString('q-john', 'FN:John', 'NOTE:Knows Jane')
+  );
+  await request(t, 'PUT', 'eve.vcf', createVCardString('q-eve', 'FN:Eve'));
+
+  const query = async (filter) => {
+    const res = await request(
+      t,
+      'REPORT',
+      '',
+      `<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:address-data/></d:prop>${filter}</c:addressbook-query>`
+    );
+    t.is(res.status, 207);
+    return (res.data.match(/FN:\w+/g) || []).sort();
+  };
+
+  const email =
+    '<c:prop-filter name="EMAIL"><c:text-match match-type="contains">jane.smith</c:text-match></c:prop-filter>';
+  const tel =
+    '<c:prop-filter name="TEL"><c:text-match>1555</c:text-match></c:prop-filter>';
+  const fn =
+    '<c:prop-filter name="FN"><c:text-match>john</c:text-match></c:prop-filter>';
+
+  t.deepEqual(await query(`<c:filter>${email}</c:filter>`), ['FN:Jane']);
+  t.deepEqual(await query(`<c:filter>${tel}</c:filter>`), ['FN:Jane']);
+  t.deepEqual(await query(`<c:filter test="anyof">${fn}${email}</c:filter>`), [
+    'FN:Jane',
+    'FN:John'
+  ]);
+  t.deepEqual(
+    await query(`<c:filter test="allof">${fn}${email}</c:filter>`),
+    []
+  );
+  t.deepEqual(
+    await query(
+      '<c:filter><c:prop-filter name="NOTE"><c:is-not-defined/></c:prop-filter></c:filter>'
+    ),
+    ['FN:Eve', 'FN:Jane']
+  );
+});
+
+test('addressbook-query with a very long text or too many filters is a 400', async (t) => {
+  await request(
+    t,
+    'PUT',
+    'long.vcf',
+    createVCardString('long', 'FN:Long', `NOTE:${'a'.repeat(100_000)}`)
+  );
+  const filter = (text) =>
+    `<c:prop-filter name="NOTE"><c:text-match>${text}</c:text-match></c:prop-filter>`;
+  for (const filters of [
+    filter(`${'a'.repeat(7000)}b${'a'.repeat(7000)}`),
+    filter('a').repeat(101)
+  ]) {
+    const res = await request(
+      t,
+      'REPORT',
+      '',
+      `<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:address-data/></d:prop><c:filter>${filters}</c:filter></c:addressbook-query>`
+    );
+    t.is(res.status, 400);
+  }
+});
+
+test('a PUT without the email and phone number of a contact removes them', async (t) => {
+  await request(
+    t,
+    'PUT',
+    'c.vcf',
+    createVCardString('c', 'FN:C', 'EMAIL:old@example.com', 'TEL:+1555')
+  );
+  await request(t, 'PUT', 'c.vcf', createVCardString('c', 'FN:C'));
+
+  // (a search by email or phone number reads the indexed fields)
+  const res = await request(
+    t,
+    'REPORT',
+    '',
+    '<c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:address-data/></d:prop><c:filter test="allof"><c:prop-filter name="EMAIL"><c:is-not-defined/></c:prop-filter><c:prop-filter name="TEL"><c:is-not-defined/></c:prop-filter></c:filter></c:addressbook-query>'
+  );
+  t.is(res.status, 207);
+  t.true(res.data.includes('FN:C'));
+});

@@ -8,7 +8,7 @@
 #     vars:
 #       target_hosts: mongo  # or redis, sqlite, etc.
 #       service_name: MongoDB  # Human-readable name for logging
-#       sysctl_file_name: mongodb  # Will create /etc/sysctl.d/99-{service}.conf
+#       sysctl_file_name: mongodb  # Will create /etc/sysctl.d/99-zz-{service}.conf
 
 - hosts: "{{ target_hosts }}"
   name: "Configure {{ service_name }} High-Traffic Sysctl Parameters"
@@ -45,7 +45,9 @@
         value: "{{ item.value }}"
         state: present
         reload: false
-        sysctl_file: "/etc/sysctl.d/99-{{ sysctl_file_name }}.conf"
+        # (at boot the last file to set a value wins: this one sorts after
+        #  99-sysctl.conf, the link to /etc/sysctl.conf that security.yml writes)
+        sysctl_file: "/etc/sysctl.d/99-zz-{{ sysctl_file_name }}.conf"
       loop:
         # Memory Management
         - { name: 'vm.overcommit_memory', value: '1' }  # Prevent OOM for Redis/MongoDB
@@ -92,10 +94,15 @@
         - { name: 'fs.file-max', value: '2097152' }  # Max open file descriptors system-wide
         - { name: 'fs.nr_open', value: '2097152' }  # Max open file descriptors per process
 
+    - name: "Remove the {{ service_name }} sysctl file under its earlier name"
+      ansible.builtin.file:
+        path: "/etc/sysctl.d/99-{{ sysctl_file_name }}.conf"
+        state: absent
+
     # Reload sysctl after all values are written to file
     # This ensures rmem_max/wmem_max are applied before tcp_rmem/tcp_wmem
     - name: "Reload sysctl to apply {{ service_name }} settings"
-      shell: sysctl -p /etc/sysctl.d/99-{{ sysctl_file_name }}.conf
+      shell: sysctl -p /etc/sysctl.d/99-zz-{{ sysctl_file_name }}.conf
       changed_when: true
 
     - name: Display auto-scaled memory values

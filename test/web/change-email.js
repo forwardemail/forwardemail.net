@@ -161,6 +161,30 @@ test('a resend after the link expired sends a new link', async (t) => {
   );
 });
 
+test('another change can be requested once the link expired, not before', async (t) => {
+  const { password, user, web } = t.context;
+  const email = `change-email-${randomUUID()}@example.com`;
+  const request = () =>
+    web
+      .put('/en/my-account/profile')
+      .set('Accept', 'application/json')
+      .send({ email, password });
+
+  let response = await request();
+  t.is(response.status, 400);
+  t.regex(response.body.message, /Please try again .*in a minute/);
+
+  await Users.findByIdAndUpdate(user._id, {
+    $set: {
+      [config.userFields.changeEmailTokenExpiresAt]: new Date(Date.now() - 1000)
+    }
+  });
+  response = await request();
+  t.is(response.status, 200);
+  const updated = await Users.findById(user._id);
+  t.is(updated[config.userFields.changeEmailNewAddress], email);
+});
+
 test('an expired link opened in the browser leads to the pending change', async (t) => {
   const { token, user, web } = t.context;
   await Users.findByIdAndUpdate(user._id, {

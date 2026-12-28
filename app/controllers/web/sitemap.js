@@ -21,9 +21,13 @@ const topCompetitors = new Set(topCompetitorSlugs);
 // <https://developers.google.com/search/docs/specialty/international/localized-versions#sitemap>
 // <https://developers.google.com/search/docs/crawling-indexing/sitemaps/large-sitemaps>
 async function sitemap(ctx) {
-  if (cache.has(ctx.path)) {
+  // (the locale and not the path, since the first part of the path of a
+  // locale-specific sitemap can be anything, e.g. `/foo/sitemap.xml`)
+  const cacheKey = ctx.path === '/sitemap.xml' ? ctx.path : ctx.locale;
+
+  if (cache.has(cacheKey)) {
     ctx.set('Content-Type', 'application/xml');
-    ctx.body = cache.get(ctx.path);
+    ctx.body = cache.get(cacheKey);
     return;
   }
 
@@ -80,7 +84,7 @@ async function sitemap(ctx) {
     ctx.set('Content-Type', 'application/xml');
     const body = await getStream.buffer(sitemapIndexStream);
     ctx.body = body;
-    cache.set(ctx.path, body);
+    cache.set(cacheKey, body);
     return;
   }
 
@@ -114,7 +118,7 @@ async function sitemap(ctx) {
   ctx.set('Content-Type', 'application/xml');
   const body = await getStream.buffer(smStream);
   ctx.body = body;
-  cache.set(ctx.path, body);
+  cache.set(cacheKey, body);
 }
 
 module.exports = sitemap;

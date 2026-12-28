@@ -45,6 +45,117 @@ function json(contact) {
   return object;
 }
 
+//
+// Set the name, emails, phone numbers and addresses of a vCard to those given,
+// and keep every other line of it (photo, notes, birthday, ...) as it is.
+// What did not change from the stored `contact` keeps its line too, with the
+// labels and name parts that these fields do not have.
+//
+function setVCardFields(content, fields, contact = {}) {
+  const eol = content.includes('\r\n') ? '\r\n' : '\n';
+  // (a line that starts with a space or tab continues the one before it)
+  let lines = content.replace(/\r\n?/g, '\n').split(/\n(?![ \t])/);
+  const added = [];
+
+  const replace = (name, values, isKept = () => false) => {
+    const kept = new Set();
+    lines = lines.filter((line) => {
+      const [, property, value] =
+        line
+          .replace(/\n[ \t]/g, '')
+          .match(/^(?:[^.:;]+\.)?([^:;]+)(?:;[^:]*)?:(.*)$/) || [];
+      if (property?.toUpperCase() !== name) return true;
+      if (kept.has(value) || !isKept(value)) return false;
+      kept.add(value);
+      return true;
+    });
+    for (const [params, value] of values) {
+      if (!kept.has(value)) added.push(`${name}${params}:${value}`);
+    }
+  };
+
+  // N (structured name) is REQUIRED in vCard 3.0; without it
+  // strict clients such as macOS Contacts may silently reject
+  // the contact or fail to display it during sync.
+  if (fields.full_name !== undefined && fields.full_name !== contact.fullName) {
+    const nameParts = fields.full_name.trim().split(/\s+/);
+    const lastName = nameParts.length > 1 ? nameParts.pop() : '';
+    replace('FN', [['', fields.full_name]]);
+    replace('N', [['', `${lastName};${nameParts.join(' ')};;;`]]);
+  }
+
+  const rev = new Date()
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
+  replace('REV', [['', rev]]);
+
+  const replaceList = (name, defaultType, list, previous = []) =>
+    replace(
+      name,
+      list.map(({ value, type }) => [`;TYPE=${type || defaultType}`, value]),
+      (value) =>
+        list.some(
+          (item) =>
+            item.value === value &&
+            previous.some(
+              (old) =>
+                old.value === value && (!item.type || item.type === old.type)
+            )
+        )
+    );
+  if (fields.emails)
+    replaceList('EMAIL', 'INTERNET', fields.emails, contact.emails);
+  if (fields.phone_numbers)
+    replaceList('TEL', 'CELL', fields.phone_numbers, contact.phoneNumbers);
+
+  if (fields.addresses) {
+    const escape = (string = '') =>
+      string.replace(/[\\,;]/g, '\\$&').replace(/\r?\n/g, '\\n');
+    replace(
+      'ADR',
+      fields.addresses.map((address) => [
+        `;TYPE=${address.type || 'HOME'}`,
+        `;;${[
+          address.street,
+          address.city,
+          address.state,
+          address.postalCode,
+          address.country
+        ]
+          .map((part) => escape(part))
+          .join(';')}`
+      ])
+    );
+  }
+
+  const end = lines.findLastIndex((line) => /^end:vcard/i.test(line));
+  lines.splice(end === -1 ? lines.length : end, 0, ...added);
+  return lines.join('\n').replace(/\n/g, eol);
+}
+
+//
+// The fields to index for a contact saved with a vCard: its emails and phone
+// numbers, with the type given for them in the body if any (a client may send
+// only some of them next to it), and those that are only in the body.
+//
+function getIndexedFields(body) {
+  const fields = xmlHelpers.getContactFields(
+    xmlHelpers.parseVCard(body.content)
+  );
+  const merge = (list, given = []) => [
+    ...list.map(
+      (item) => given.find(({ value }) => value === item.value) || item
+    ),
+    ...given.filter(({ value }) => !list.some((item) => item.value === value))
+  ];
+  return {
+    fullName: body.full_name || fields.fullName,
+    emails: merge(fields.emails, body.emails),
+    phoneNumbers: merge(fields.phoneNumbers, body.phone_numbers)
+  };
+}
+
 async function getDefaultAddressBook(ctx) {
   // Find the default address book
   let addressBook = await AddressBooks.findOne(
@@ -152,6 +263,9 @@ async function create(ctx) {
     throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
   }
 
+  // (`phones` is an alias of `phone_numbers`)
+  body.phone_numbers ??= body.phones;
+
   // Validate required fields
   if (!body.content && !body.full_name) {
     throw Boom.badRequest(
@@ -202,13 +316,13 @@ async function create(ctx) {
     }
   }
 
-  // Validate phones array if provided
-  if (body.phones !== undefined) {
-    if (!Array.isArray(body.phones)) {
+  // Validate phone numbers array if provided
+  if (body.phone_numbers !== undefined) {
+    if (!Array.isArray(body.phone_numbers)) {
       throw Boom.badRequest(ctx.translateError('CONTACT_PHONES_MUST_BE_ARRAY'));
     }
 
-    for (const phone of body.phones) {
+    for (const phone of body.phone_numbers) {
       if (!_.isObject(phone)) {
         throw Boom.badRequest(
           ctx.translateError('CONTACT_PHONE_MUST_BE_OBJECT')
@@ -306,64 +420,19 @@ async function create(ctx) {
   if (vCardContent) {
     // Parse vCard to extract fullName for indexing
     // This also derives FN from N if FN is missing
-    const parsedVCard = xmlHelpers.parseVCard(vCardContent);
-    if (!body.full_name && parsedVCard.FN) {
-      body.full_name = parsedVCard.FN;
-    }
-
-    // Extract emails from vCard if not provided in body
-    if (!body.emails && parsedVCard.EMAIL) {
-      const emailValues = Array.isArray(parsedVCard.EMAIL)
-        ? parsedVCard.EMAIL
-        : [parsedVCard.EMAIL];
-      body.emails = emailValues.map((v) => ({ value: v, type: 'INTERNET' }));
-    }
-
-    // Extract phone numbers from vCard if not provided in body
-    if (!body.phone_numbers && parsedVCard.TEL) {
-      const telValues = Array.isArray(parsedVCard.TEL)
-        ? parsedVCard.TEL
-        : [parsedVCard.TEL];
-      body.phone_numbers = telValues.map((v) => ({ value: v, type: 'CELL' }));
-    }
-  }
-
-  if (!vCardContent) {
-    // Build a minimal but RFC 2426-compliant vCard 3.0.
-    // N (structured name) is REQUIRED in vCard 3.0; without it
-    // strict clients such as macOS Contacts may silently reject
-    // the contact or fail to display it during sync.
-    const fn = body.full_name || '';
-    const nameParts = fn.trim().split(/\s+/);
-    const lastName = nameParts.length > 1 ? nameParts.pop() : '';
-    const firstName = nameParts.join(' ');
-    const rev = new Date()
-      .toISOString()
-      .replace(/[-:]/g, '')
-      .replace(/\.\d{3}/, '');
-    vCardContent = `BEGIN:VCARD
+    const fields = getIndexedFields(body);
+    body.full_name = fields.fullName;
+    body.emails = fields.emails;
+    body.phone_numbers = fields.phoneNumbers;
+  } else {
+    vCardContent = setVCardFields(
+      `BEGIN:VCARD
 VERSION:3.0
 PRODID:-//Forward Email//EN
 UID:${uid}
-FN:${fn}
-N:${lastName};${firstName};;;
-REV:${rev}`;
-
-    if (body.emails && Array.isArray(body.emails)) {
-      for (const email of body.emails) {
-        vCardContent += `\nEMAIL;TYPE=${email.type || 'INTERNET'}:${
-          email.value
-        }`;
-      }
-    }
-
-    if (body.phone_numbers && Array.isArray(body.phone_numbers)) {
-      for (const phone of body.phone_numbers) {
-        vCardContent += `\nTEL;TYPE=${phone.type || 'CELL'}:${phone.value}`;
-      }
-    }
-
-    vCardContent += '\nEND:VCARD';
+END:VCARD`,
+      body
+    );
   }
 
   // Generate ETag
@@ -532,13 +601,17 @@ async function update(ctx) {
     throw Boom.badRequest(ctx.translateError('INVALID_REQUEST_BODY'));
   }
 
+  // (`phones` is an alias of `phone_numbers`)
+  body.phone_numbers ??= body.phones;
+
   // Validate at least one field is provided for update
   if (
     !body.content &&
     !body.full_name &&
     !body.emails &&
-    !body.phones &&
-    !body.addresses
+    !body.phone_numbers &&
+    !body.addresses &&
+    body.is_group === undefined
   ) {
     throw Boom.badRequest(ctx.translateError('CONTACT_UPDATE_FIELDS_REQUIRED'));
   }
@@ -576,13 +649,13 @@ async function update(ctx) {
     }
   }
 
-  // Validate phones array if provided
-  if (body.phones !== undefined) {
-    if (!Array.isArray(body.phones)) {
+  // Validate phone numbers array if provided
+  if (body.phone_numbers !== undefined) {
+    if (!Array.isArray(body.phone_numbers)) {
       throw Boom.badRequest(ctx.translateError('CONTACT_PHONES_MUST_BE_ARRAY'));
     }
 
-    for (const phone of body.phones) {
+    for (const phone of body.phone_numbers) {
       if (!_.isObject(phone)) {
         throw Boom.badRequest(
           ctx.translateError('CONTACT_PHONE_MUST_BE_OBJECT')
@@ -692,82 +765,29 @@ async function update(ctx) {
   const oldContent = contact.content;
 
   // Update contact fields
-  let vCardContent = contact.content;
-  let needsETagUpdate = false;
-
-  if (body.full_name !== undefined) {
-    contact.fullName = body.full_name;
-    needsETagUpdate = true;
-  }
-
   if (body.content !== undefined) {
-    vCardContent = body.content;
-    contact.content = vCardContent;
-    needsETagUpdate = true;
+    // Extract the fields to index from the vCard (as in `create`)
+    const fields = getIndexedFields(body);
+    contact.content = body.content;
+    contact.fullName = fields.fullName;
+    contact.emails = fields.emails;
+    contact.phoneNumbers = fields.phoneNumbers;
+  } else if (
+    body.full_name !== undefined ||
+    body.emails !== undefined ||
+    body.phone_numbers !== undefined ||
+    body.addresses !== undefined
+  ) {
+    contact.content = setVCardFields(contact.content, body, contact);
+    if (body.full_name !== undefined) contact.fullName = body.full_name;
+    if (body.emails !== undefined) contact.emails = body.emails;
+    if (body.phone_numbers !== undefined)
+      contact.phoneNumbers = body.phone_numbers;
   }
 
-  if (body.emails !== undefined) {
-    contact.emails = body.emails;
-    needsETagUpdate = true;
-  }
+  if (body.is_group !== undefined) contact.isGroup = boolean(body.is_group);
 
-  if (body.phone_numbers !== undefined) {
-    contact.phoneNumbers = body.phone_numbers;
-    needsETagUpdate = true;
-  }
-
-  if (body.is_group !== undefined) {
-    contact.isGroup = boolean(body.is_group);
-    needsETagUpdate = true;
-  }
-
-  // Generate new ETag if content changed
-  if (needsETagUpdate) {
-    // If we updated individual fields but not content, regenerate vCard
-    if (
-      body.content === undefined &&
-      (body.full_name !== undefined ||
-        body.emails !== undefined ||
-        body.phone_numbers !== undefined)
-    ) {
-      // Build a minimal but RFC 2426-compliant vCard 3.0.
-      const fnUpd = contact.fullName || '';
-      const namePartsUpd = fnUpd.trim().split(/\s+/);
-      const lastNameUpd = namePartsUpd.length > 1 ? namePartsUpd.pop() : '';
-      const firstNameUpd = namePartsUpd.join(' ');
-      const revUpd = new Date()
-        .toISOString()
-        .replace(/[-:]/g, '')
-        .replace(/\.\d{3}/, '');
-      vCardContent = `BEGIN:VCARD
-VERSION:3.0
-PRODID:-//Forward Email//EN
-UID:${contact.uid}
-FN:${fnUpd}
-N:${lastNameUpd};${firstNameUpd};;;
-REV:${revUpd}`;
-
-      if (contact.emails && Array.isArray(contact.emails)) {
-        for (const email of contact.emails) {
-          vCardContent += `\nEMAIL;TYPE=${email.type || 'INTERNET'}:${
-            email.value
-          }`;
-        }
-      }
-
-      if (contact.phoneNumbers && Array.isArray(contact.phoneNumbers)) {
-        for (const phone of contact.phoneNumbers) {
-          vCardContent += `\nTEL;TYPE=${phone.type || 'CELL'}:${phone.value}`;
-        }
-      }
-
-      vCardContent += '\nEND:VCARD';
-      contact.content = vCardContent;
-    }
-
-    const newEtag = xmlHelpers.generateETag(vCardContent);
-    contact.etag = newEtag;
-  }
+  contact.etag = xmlHelpers.generateETag(contact.content);
 
   // Set db virtual helpers
   contact.instance = ctx.instance;

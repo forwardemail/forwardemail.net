@@ -295,23 +295,30 @@ async function mapper(user) {
     if (allFeaturesUsed) return;
 
     // Build personalized feature lists
-    const locale = user.locale || 'en';
+    const locale = user[config.lastLocaleField] || 'en';
     const features = buildFeatureLists(featureUsage, locale);
 
     // send email
-    await email({
-      template: 'feature-reminder',
-      message: {
-        to: user.email
-      },
-      locals: {
-        user,
-        features,
-        // Keep legacy variables for backward compatibility
-        domainExists: featureUsage.hasSmtp,
-        aliasExists: featureUsage.hasImap
-      }
-    });
+    // (one to a user who unsubscribed from all emails counts as sent,
+    // or they would be tried again every run)
+    try {
+      await email({
+        template: 'feature-reminder',
+        message: {
+          to: user.email
+        },
+        locals: {
+          user,
+          locale,
+          features,
+          // Keep legacy variables for backward compatibility
+          domainExists: featureUsage.hasSmtp,
+          aliasExists: featureUsage.hasImap
+        }
+      });
+    } catch (err) {
+      if (!err.noRecipients) throw err;
+    }
 
     // store that we sent this email
     await Users.findByIdAndUpdate(user._id, {
@@ -357,7 +364,7 @@ async function mapper(user) {
       ]
     })
       .select(
-        '_id email locale plan ' + config.userFields.featureReminderSentAt
+        `_id email plan ${config.lastLocaleField} ${config.userFields.featureReminderSentAt}`
       )
       .lean()
       .cursor({ batchSize: 100 })

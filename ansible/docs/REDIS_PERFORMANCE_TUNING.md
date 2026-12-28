@@ -9,7 +9,7 @@ The `redis.yml` playbook automatically configures the following kernel parameter
 
 ### Sysctl Parameters
 
-All sysctl parameters are configured in `/etc/sysctl.d/99-redis.conf` and applied automatically.
+All sysctl parameters are configured in `/etc/sysctl.d/99-zz-redis.conf` and applied automatically.
 
 #### vm.overcommit\_memory = 1
 
@@ -276,7 +276,7 @@ redis-cli CONFIG SET maxmemory 8gb
 redis-cli CONFIG SET maxmemory-policy volatile-ttl
 
 # Restart Redis to defragment memory
-sudo systemctl restart redis-server
+sudo systemctl restart valkey-server
 ```
 
 

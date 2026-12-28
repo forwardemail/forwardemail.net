@@ -142,10 +142,8 @@ const SieveScripts = new mongoose.Schema({
   // Security analysis results
   security_warnings: [
     {
-      type: {
-        type: String,
-        enum: ['redirect', 'vacation', 'editheader', 'resource', 'extension']
-      },
+      // (as SieveSecurityValidator names them, e.g. "redirect_without_copy")
+      type: { type: String },
       severity: {
         type: String,
         enum: ['info', 'warning', 'error']
@@ -171,6 +169,25 @@ const SieveScripts = new mongoose.Schema({
 SieveScripts.index({ alias: 1, name: 1 }, { unique: true });
 SieveScripts.index({ alias: 1, is_active: 1 });
 SieveScripts.index({ user: 1, domain: 1 });
+
+// Whether a script that is or will be active would reply to the same mail as
+// the vacation responder of its alias
+async function checkVacationConflict(script) {
+  if (
+    !script.required_capabilities.includes('vacation') &&
+    !script.required_capabilities.includes('vacation-seconds')
+  )
+    return;
+
+  // Use conn.models to access Aliases model to avoid circular dependency
+  const alias = await conn.models.Aliases.findById(script.alias).lean();
+
+  if (alias?.vacation_responder?.is_enabled) {
+    throw Boom.badRequest(
+      i18n.translateError('SIEVE_VACATION_CONFLICT', script.locale)
+    );
+  }
+}
 
 // Pre-save hook to validate and analyze the script
 SieveScripts.pre('save', async function (next) {
@@ -216,22 +233,7 @@ SieveScripts.pre('save', async function (next) {
       }
     }
 
-    // Check if script uses vacation extension
-    const usesVacation =
-      this.required_capabilities.includes('vacation') ||
-      this.required_capabilities.includes('vacation-seconds');
-
-    // If script uses vacation and will be active, check for vacation responder conflict
-    if (usesVacation && this.is_active) {
-      // Use conn.models to access Aliases model to avoid circular dependency
-      const alias = await conn.models.Aliases.findById(this.alias).lean();
-
-      if (alias?.vacation_responder?.is_enabled) {
-        throw Boom.badRequest(
-          i18n.translateError('SIEVE_VACATION_CONFLICT', this.locale)
-        );
-      }
-    }
+    if (this.is_active) await checkVacationConflict(this);
 
     if (isContentChanged) {
       // Security validation
@@ -310,21 +312,23 @@ SieveScripts.statics.listScripts = async function (aliasId) {
 
 // Static method to activate a script by name
 SieveScripts.statics.activateScript = async function (aliasId, scriptName) {
-  // First, deactivate all scripts for this alias
-  await this.updateMany({ alias: aliasId }, { $set: { is_active: false } });
-
-  // Then activate the specified script
-  const script = await this.findOneAndUpdate(
-    { alias: aliasId, name: scriptName },
-    { $set: { is_active: true } },
-    { new: true }
-  );
-
+  // (checked first, so the active script stays active if this one cannot be)
+  const script = await this.findOne({ alias: aliasId, name: scriptName });
   if (!script) {
     throw Boom.notFound('Script not found');
   }
 
-  return script;
+  await checkVacationConflict(script);
+
+  // Deactivate all scripts for this alias
+  await this.updateMany({ alias: aliasId }, { $set: { is_active: false } });
+
+  // Then activate the specified script
+  return this.findByIdAndUpdate(
+    script._id,
+    { $set: { is_active: true } },
+    { new: true }
+  );
 };
 
 // Static method to deactivate all scripts for an alias

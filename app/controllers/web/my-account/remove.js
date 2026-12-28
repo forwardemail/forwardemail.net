@@ -7,6 +7,9 @@ const Boom = require('@hapi/boom');
 const numeral = require('numeral');
 const isSANB = require('is-string-and-not-blank');
 const pMapSeries = require('p-map-series');
+const parseErr = require('parse-err');
+const safeStringify = require('fast-safe-stringify');
+const { encode } = require('html-entities');
 const _ = require('#helpers/lodash');
 
 const abusePreventionByUserId = require('#helpers/abuse-prevention-by-user-id');
@@ -81,25 +84,47 @@ async function remove(ctx) {
 
   // handle refunds
   if (ctx.state.paymentIds.length > 0) {
-    //
-    // this helper function will simply return early if the payment was already refunded
-    // note that we iterate in series due to PayPal API rate limitations
-    //
-    const refundedPayments = await pMapSeries(
-      ctx.state.paymentIds,
-      refundHelper
-    );
+    try {
+      //
+      // this helper function will simply return early if the payment was already refunded
+      // note that we iterate in series due to PayPal API rate limitations
+      //
+      const refundedPayments = await pMapSeries(
+        ctx.state.paymentIds,
+        refundHelper
+      );
 
-    // flash a message with a total of how much was refunded
-    ctx.flash(
-      'success',
-      ctx.translate(
-        'REFUND_SUCCESSFUL',
-        numeral(
-          Math.round(_.sumBy(refundedPayments, 'amount_refunded') / 100)
-        ).format('$0,0,0.00')
-      )
-    );
+      // flash a message with a total of how much was refunded
+      ctx.flash(
+        'success',
+        ctx.translate(
+          'REFUND_SUCCESSFUL',
+          numeral(
+            Math.round(_.sumBy(refundedPayments, 'amount_refunded') / 100)
+          ).format('$0,0,0.00')
+        )
+      );
+    } catch (err) {
+      // (the data is deleted already, so the account and its subscriptions
+      // still are too, and we follow up on the refund by email)
+      ctx.logger.fatal(err);
+      ctx.flash('error', ctx.translate('REFUND_ERROR_OCCURRED'));
+      // email admins here (in the background)
+      emailHelper({
+        template: 'alert',
+        message: {
+          to: config.alertsEmail,
+          subject: `A refund error occurred for ${originalEmail}`
+        },
+        locals: {
+          message: `<pre><code>${encode(
+            safeStringify(parseErr(err), null, 2)
+          )}</code></pre>`
+        }
+      })
+        .then()
+        .catch((err) => ctx.logger.fatal(err));
+    }
   }
 
   // cancel paypal subscription

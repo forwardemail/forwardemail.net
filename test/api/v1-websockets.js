@@ -929,6 +929,11 @@ test.serial(
       .withState({ plan: 'team' })
       .create();
     const Domains = domain.constructor;
+    // (the admin who stays is on the Team plan, which the domain needs)
+    await member.constructor.updateOne(
+      { _id: domain.members[0].user._id || domain.members[0].user },
+      { $set: { plan: 'team' } }
+    );
     // (updateOne: set up a team domain without the plan checks)
     await Domains.updateOne(
       { _id: domain._id },

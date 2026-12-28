@@ -2,7 +2,11 @@
 
 set -e  # Exit script on error
 
-BACKUP_DIR="$HOME/forwardemail.net/self-hosting/redis-data"
+# (aws is a snap, whose directory cron does not have in PATH on every host)
+export PATH="$PATH:/snap/bin"
+
+# (not redis-data, which is where Redis itself keeps its dump.rdb)
+BACKUP_DIR="$HOME/forwardemail.net/self-hosting/redis-backups"
 TIMESTAMP=$(date +"%Y-%m-%d_%H-%M")
 BACKUP_FILE="redis-$TIMESTAMP.rdb"
 LOCAL_REDIS_DUMP="/data/dump.rdb"
@@ -15,7 +19,7 @@ S3_PATH="s3://$S3_BUCKET/redis-backups/"
 
 # NOTE: restore
 # aws s3 cp s3://forwardemail-selfhosted/redis-backups/redis-YYYY-MM-DD_HH-MM.rdb /tmp/dump.rdb
-# mv /tmp/dump.rdb $HOME/forwardemail.net/redis-data/dump.rdb
+# mv /tmp/dump.rdb $HOME/forwardemail.net/self-hosting/redis-data/dump.rdb
 # restart services
 
 
@@ -34,8 +38,8 @@ while true; do
 done
 
 # Copy the dump file to backup directory
-if docker cp redis:"$LOCAL_REDIS_DUMP" "$BACKUP_DIR/dump.rdb"; then
-    mv "$BACKUP_DIR/dump.rdb" "$BACKUP_DIR/$BACKUP_FILE"
+mkdir -p "$BACKUP_DIR"
+if docker cp redis:"$LOCAL_REDIS_DUMP" "$BACKUP_DIR/$BACKUP_FILE"; then
     echo "Backup saved to: $BACKUP_DIR/$BACKUP_FILE"
 else
     echo "Error: Redis backup failed. Dump file not found!" >&2
@@ -63,5 +67,7 @@ fi
 # Cleanup old backups
 echo "Deleting backups older than $RETENTION_DAYS days..."
 find "$BACKUP_DIR" -type f -name "redis-*.rdb" -mtime +$RETENTION_DAYS -exec rm -f {} \;
+# (backups used to be kept in redis-data)
+find "$HOME/forwardemail.net/self-hosting/redis-data" -type f -name "redis-*.rdb" -mtime +$RETENTION_DAYS -exec rm -f {} \; || true
 
 echo "Redis backup process finished!"

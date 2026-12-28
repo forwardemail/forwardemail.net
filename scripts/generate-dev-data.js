@@ -68,21 +68,24 @@ const createFakeInquiry = async () => {
     password: randomPassword
   });
 
+  const text = `Hey this is ${randomUsername}, \n I am looking for some help! Thanks in advance.`;
   await Inquiries.create({
-    user: user.id,
-    message: `Hey this is ${randomUsername}, \n I am looking for some help! Thanks in advance.`
+    user: user._id,
+    sender_email: user.email,
+    subject: 'Help request',
+    messages: [{ raw: text, text }]
   });
 
   return user;
 };
 
 const createFakePayment = async (user) => {
-  const amount = falso.randElement([999, 1999, 2999, 4999, 9999, 19999, 29999]);
-  const currency = falso.randElement(CURRENCIES);
-  const plan = falso.randElement(PLANS);
-  const kind = falso.randElement(PAYMENT_KINDS);
-  const duration = falso.randElement(VALID_DURATIONS);
-  const method = falso.randElement(PAYMENT_METHODS);
+  const amount = falso.rand([999, 1999, 2999, 4999, 9999, 19999, 29999]);
+  const currency = falso.rand(CURRENCIES);
+  const plan = falso.rand(PLANS);
+  const kind = falso.rand(PAYMENT_KINDS);
+  const duration = falso.rand(VALID_DURATIONS);
+  const method = falso.rand(PAYMENT_METHODS);
 
   const invoiceAt = falso.randPastDate({ years: 1 });
   const createdAt = dayjs(invoiceAt)
@@ -95,15 +98,19 @@ const createFakePayment = async (user) => {
     ? falso.randNumber({ min: 0, max: amount })
     : 0;
 
-  let stripePaymentIntentId = null;
-  let paypalTransactionId = null;
+  // (not null: the unique indexes on them allow only one null)
+  let stripePaymentIntentId;
+  let paypalTransactionId;
 
   if (method === 'paypal') {
     paypalTransactionId = `${falso
       .randAlphaNumeric({ length: 17 })
+      .join('')
       .toUpperCase()}`;
   } else {
-    stripePaymentIntentId = `pi_${falso.randAlphaNumeric({ length: 24 })}`;
+    stripePaymentIntentId = `pi_${falso
+      .randAlphaNumeric({ length: 24 })
+      .join('')}`;
   }
 
   let last4 = null;
@@ -111,7 +118,7 @@ const createFakePayment = async (user) => {
   let expYear = null;
 
   if (['card', 'visa', 'mastercard', 'amex', 'discover'].includes(method)) {
-    last4 = falso.randCreditCard().slice(-4);
+    last4 = falso.randCreditCard().number.replace(/\D/g, '').slice(-4);
     expMonth = falso.randNumber({ min: 1, max: 12 });
     expYear = falso.randNumber({ min: 2024, max: 2030 });
   }
@@ -166,12 +173,12 @@ const createFakePayment = async (user) => {
   const users = [];
 
   for (let count = 0; count <= INQUIRY_COUNT; count++) {
-    await createFakeInquiry();
+    users.push(await createFakeInquiry());
   }
 
   // Create payments for some of the users
   for (let count = 0; count < PAYMENT_COUNT; count++) {
-    const user = falso.randElement(users);
+    const user = falso.rand(users);
 
     await createFakePayment(user);
   }

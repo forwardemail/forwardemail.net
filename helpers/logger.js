@@ -641,7 +641,21 @@ for (const level of logger.config.levels) {
 
     // clone the data so that we don't mutate it
     if (typeof isCodeBug === 'function' && typeof err === 'object') {
+      //
+      // A request to a server that could not be reached is a "TypeError:
+      // fetch failed", with the reason as its cause: not a bug of ours that
+      // admins are to be alerted to (unless it was marked as one,
+      // or what we asked for was invalid)
+      //
+      const isUnreachable =
+        err &&
+        err.message === 'fetch failed' &&
+        err.isCodeBug !== true &&
+        !/INVALID|NOT_SUPPORTED|MISMATCH/.test(err.cause && err.cause.code) &&
+        // (required here, as it needs the config, which needs the logger)
+        require('./is-retryable-error')(err);
       err = JSON.parse(safeStringify(omitHeavy(parseErr(err))));
+      if (isUnreachable) err.isCodeBug = false;
       // add `isCodeBug` parsing here to `err` (safeguard)
       err.isCodeBug = isCodeBug(err);
     }

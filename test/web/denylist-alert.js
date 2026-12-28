@@ -27,7 +27,7 @@ const test = require('ava');
 const utils = require('../utils');
 
 const config = require('#config');
-const { Users } = require('#models');
+const { Inquiries, Users } = require('#models');
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
@@ -62,10 +62,11 @@ test('the denylist removal alert escapes the account address', async (t) => {
     .send({ q });
   t.is(res.status, 200);
 
-  await pWaitFor(() => sent.some((data) => data.template === 'alert'), {
-    timeout: 5000
-  });
-  const { message } = sent.find((data) => data.template === 'alert').locals;
+  // (not an alert about something else, e.g. a request that failed offline)
+  const isRemoval = (data) =>
+    data.template === 'alert' && data.message.subject.includes(q);
+  await pWaitFor(() => sent.some((data) => isRemoval(data)), { timeout: 5000 });
+  const { message } = sent.find((data) => isRemoval(data)).locals;
   t.false(message.includes('<a href=https://evil.example/>'));
   t.true(message.includes('&lt;a href=https://evil.example/&gt;'));
   t.true(
@@ -130,4 +131,56 @@ test('a removal by encrypted value names the encrypted value', async (t) => {
   t.true(messages.includes(encrypted));
   t.false(messages.includes(listed));
   t.false(messages.includes('%s'));
+});
+
+//
+// Each value a user asks about reaches staff, and the same one only once
+//
+test('requests for different values in a week are not taken for repeats', async (t) => {
+  const { web, user } = t.context;
+  const request = async (q) => {
+    await t.context._web.app.context.client.set(`denylist:${q}`, true);
+    const res = await web
+      .post('/en/denylist')
+      .set('Accept', 'application/json')
+      .send({ q });
+    t.is(res.status, 200);
+  };
+
+  await request('first-value.example.com');
+  await request('second-value.example.com');
+  await request('first-value.example.com');
+
+  const inquiries = await Inquiries.find({ user: user._id }).lean();
+  t.deepEqual(inquiries.map((inquiry) => inquiry.subject).sort(), [
+    'first-value.example.com',
+    'second-value.example.com'
+  ]);
+  for (const q of ['first-value', 'second-value'])
+    t.is(
+      sent.filter((data) => data.message?.subject?.includes(q)).length,
+      1,
+      `${q}`
+    );
+});
+
+//
+// A user on a new paid plan is warned once that a request voids refunds
+//
+test('the refund warning is not shown after the first request', async (t) => {
+  const { web, user } = t.context;
+  const warning = 'Submitting your request will void our refund policy';
+  const update = ($set) => Users.findByIdAndUpdate(user._id, { $set });
+  await update({
+    plan: 'enhanced_protection',
+    [config.userFields.planSetAt]: new Date(),
+    [config.userFields.planExpiresAt]: new Date(Date.now() + 86_400_000)
+  });
+  const before = await web.get('/en/denylist');
+  t.true(before.text.includes(warning));
+
+  await update({ [config.userFields.hasDenylistRequests]: true });
+  const after = await web.get('/en/denylist');
+  t.false(after.text.includes(warning));
+  t.true(after.text.includes('Requests are not permanent'));
 });

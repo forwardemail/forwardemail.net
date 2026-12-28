@@ -401,24 +401,30 @@ module.exports = function (config, isSitemap = false) {
     `Reviews of open-source email services you can trust. Full source code transparency, security audits, and community-driven development.`
   ];
 
+  // (the same services as those pages list, see routes/web/index.js)
+  const countApi = alternatives.filter(
+    (a) => a.api && a.smtp !== 'Requires 3rd party'
+  ).length;
+  const countSpam = alternatives.filter(
+    (a) =>
+      a.name === 'Forward Email' ||
+      (a.smtp === 'Requires 3rd party' &&
+        a.imap === 'Requires 3rd party' &&
+        a.pop3 === 'Requires 3rd party')
+  ).length;
+
   meta[`/blog/best-transactional-email-service`] = [
-    `${
-      alternatives.filter((a) => a.api).length
-    } Best Transactional Email Services for Developers ${currentYear}`,
+    `${countApi} Best Transactional Email Services for Developers ${currentYear}`,
     `Compare transactional email APIs for developers. Deliverability, pricing, features, and integration guides. Send password resets, receipts, and notifications.`
   ];
 
   meta[`/blog/best-email-api-developer-service`] = [
-    `${
-      alternatives.filter((a) => a.api).length
-    } Best Email APIs for Developers - Complete Comparison ${currentYear}`,
+    `${countApi} Best Email APIs for Developers - Complete Comparison ${currentYear}`,
     `In-depth comparison of email APIs for developers. RESTful APIs, SDKs, webhooks, and code examples. Find the best email API for your application.`
   ];
 
   meta['/blog/best-email-spam-filtering-service'] = [
-    `${
-      alternatives.filter((a) => a.api).length
-    } Best Email Spam Filtering Services - Stop Spam ${currentYear}`,
+    `${countSpam} Best Email Spam Filtering Services - Stop Spam ${currentYear}`,
     `Compare spam filtering services to protect your inbox. Machine learning detection, false positive rates, and integration options. Block spam without losing legitimate email.`
   ];
 

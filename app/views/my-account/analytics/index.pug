@@ -12,6 +12,8 @@ block append scripts
   )
 
 block body
+  if user.plan === 'free'
+    include ../domains/_modal-upgrade
   .min-vh-80.d-flex.flex-column
     .container.py-3
       .row

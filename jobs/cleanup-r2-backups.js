@@ -137,6 +137,8 @@ graceful.listen();
           }
         );
       } catch (err) {
+        // (so the email does not say that the cleanup was successful)
+        jobError ||= err;
         logger.error('Error cleaning up R2 backups for storage location', {
           error: err,
           storageLocation,

@@ -457,6 +457,14 @@ router
         typeof ctx.request.rawBody === 'string'
       ) {
         ctx.request.body = querystring.parse(ctx.request.rawBody);
+        // (passport-ubuntu sets `req.query` to the body, then adds the body to
+        // `req.url`: Koa's `query` setter puts it in the URL as well, so every
+        // parameter was in it twice and the assertion could not be verified)
+        Object.defineProperty(ctx.request, 'query', {
+          value: ctx.request.query,
+          writable: true,
+          configurable: true
+        });
       }
 
       return next();

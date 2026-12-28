@@ -16,8 +16,8 @@ fi
 
 # Bash logging
 if [ -n "$BASH_VERSION" ]; then
-    # Mark as loaded
-    export BASH_LOGGING_LOADED=1
+    # Mark as loaded (not exported: a nested shell, as in tmux, must load it too)
+    BASH_LOGGING_LOADED=1
     
     # Function to log commands to syslog
     log_bash_command() {
@@ -70,8 +70,8 @@ fi
 
 # Zsh logging
 if [ -n "$ZSH_VERSION" ]; then
-    # Mark as loaded
-    export ZSH_LOGGING_LOADED=1
+    # Mark as loaded (not exported, see above)
+    ZSH_LOGGING_LOADED=1
     
     # Function to log commands to syslog for zsh
     log_zsh_command() {

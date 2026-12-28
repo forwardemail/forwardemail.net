@@ -289,3 +289,33 @@ test.serial(
     t.regex(account.headers.location, /\/login/);
   }
 );
+
+test.serial(
+  'asking for a new code too soon keeps the page the code is entered on',
+  async (t) => {
+    const email = await signUp(t);
+    let res = await t.context.web.get('/en/verify').set('Accept', 'text/html');
+    t.is(res.status, 200);
+    const { [config.userFields.verificationPin]: pin } = await Users.findOne({
+      email
+    });
+
+    res = await t.context.web
+      .get('/en/verify')
+      .query({ resend: true })
+      .set('Accept', 'text/html');
+    t.is(res.status, 200);
+    t.is(res.headers.location, undefined);
+    t.true(res.text.includes('id="input-pin"'));
+    t.true(res.text.includes('and try again'));
+
+    // and the first code still works
+    res = await t.context.web
+      .post('/en/verify')
+      .set('Accept', 'application/json')
+      .send({ pin });
+    t.is(res.status, 200);
+    const user = await Users.findOne({ email }).lean().exec();
+    t.true(user[config.userFields.hasVerifiedEmail]);
+  }
+);

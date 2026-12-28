@@ -260,8 +260,8 @@ function formatOffset(minutes) {
 }
 
 //
-// Find the DST transition dates for a given IANA timezone in a given year.
-// Returns an object with standard/daylight info, or null if no DST.
+// Find the DST transitions of a given IANA timezone in a given year.
+// Returns an array of { date, fromOffset, toOffset }.
 //
 //
 // The scan below takes tens of milliseconds of synchronous CPU per zone, and
@@ -306,72 +306,57 @@ function _findTransitions(tzid, year) {
     }
   }
 
-  if (transitions.length < 2) {
-    // No DST (or only one transition — unusual)
-    return null;
-  }
-
-  // Get timezone abbreviations
-  const fmtShort = new Intl.DateTimeFormat('en-US', {
-    timeZone: tzid,
-    timeZoneName: 'short'
-  });
-
-  // Standard = lesser offset (more negative / less positive)
-  // Daylight = greater offset
-  const t0 = transitions[0];
-  const t1 = transitions[1];
-
-  let standardTransition;
-  let daylightTransition;
-
-  if (t0.toOffset < t0.fromOffset) {
-    standardTransition = t0;
-    daylightTransition = t1;
-  } else {
-    standardTransition = t1;
-    daylightTransition = t0;
-  }
-
-  const stdAbbr =
-    fmtShort
-      .formatToParts(standardTransition.date)
-      .find((p) => p.type === 'timeZoneName')?.value || 'STD';
-  const dstAbbr =
-    fmtShort
-      .formatToParts(daylightTransition.date)
-      .find((p) => p.type === 'timeZoneName')?.value || 'DST';
-
-  return {
-    standardStart: standardTransition.date,
-    daylightStart: daylightTransition.date,
-    standardOffset: standardTransition.toOffset,
-    daylightOffset: daylightTransition.toOffset,
-    standardFromOffset: standardTransition.fromOffset,
-    daylightFromOffset: daylightTransition.fromOffset,
-    standardAbbr: stdAbbr,
-    daylightAbbr: dstAbbr
-  };
+  return transitions;
 }
 
 //
-// Format a Date as an iCalendar local datetime string
-// (e.g. "20250308T020000") in the given timezone.
+// The local time of a transition as an observance states it: by the offset
+// before it (RFC 5545 Section 3.6.5, e.g. 02:00 and not 03:00 for the start
+// of summer time in New York).
 //
-function formatLocalDT(date, tzid) {
-  const fmt = _getFmt(tzid);
-  const parts = fmt.formatToParts(date);
-  const get = (type) =>
-    String(parts.find((p) => p.type === type)?.value ?? '0').padStart(2, '0');
+function getOnset({ date, fromOffset }) {
+  return new Date(date.getTime() + fromOffset * 60000);
+}
 
-  const y = String(
-    parts.find((p) => p.type === 'year')?.value ?? '1970'
-  ).padStart(4, '0');
-  let h = get('hour');
-  if (h === '24') h = '00';
-  return `${y}${get('month')}${get('day')}T${h}${get('minute')}${get(
-    'second'
-  )}`;
+//
+// The RRULE that repeats a transition each year on that weekday of the month
+// (the last one when a week later is in the next month), or null if the zone
+// does not follow it in the years after (e.g. transitions around Ramadan, or
+// summer time that was given up).
+//
+const RULE_WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+
+function getYearlyRule(tzid, transition) {
+  const { fromOffset, toOffset } = transition;
+  const onset = getOnset(transition);
+  const year = onset.getUTCFullYear();
+  const month = onset.getUTCMonth();
+  const day = onset.getUTCDate();
+  const weekday = onset.getUTCDay();
+  const getDaysInMonth = (y) =>
+    new Date(Date.UTC(y, month + 1, 0)).getUTCDate();
+  const nth = day + 7 > getDaysInMonth(year) ? -1 : Math.ceil(day / 7);
+
+  for (const y of [year + 1, year + 2]) {
+    // (the first of the seven days it can be on, and from there the weekday)
+    const next = new Date(onset);
+    next.setUTCFullYear(
+      y,
+      month,
+      nth === -1 ? getDaysInMonth(y) - 6 : (nth - 1) * 7 + 1
+    );
+    next.setUTCDate(next.getUTCDate() + ((weekday - next.getUTCDay() + 7) % 7));
+    const at = next.getTime() - fromOffset * 60000;
+    if (
+      getOffsetMinutes(tzid, new Date(at - 3600000)) !== fromOffset ||
+      getOffsetMinutes(tzid, new Date(at)) !== toOffset
+    )
+      return null;
+  }
+
+  return `RRULE:FREQ=YEARLY;BYMONTH=${month + 1};BYDAY=${nth}${
+    RULE_WEEKDAYS[weekday]
+  }`;
 }
 
 //
@@ -385,20 +370,22 @@ function generateVTimezone(tzid) {
   const ianaTzid = resolveToIANA(tzid);
   if (!ianaTzid) return null;
 
-  const transitions = findTransitions(ianaTzid, 2025);
+  let transitions = findTransitions(ianaTzid, 2025);
 
-  if (!transitions) {
-    // Fixed-offset timezone (no DST)
+  // Get timezone abbreviations
+  const fmtShort = new Intl.DateTimeFormat('en-US', {
+    timeZone: ianaTzid,
+    timeZoneName: 'short'
+  });
+  const getAbbr = (date, fallback) =>
+    fmtShort.formatToParts(date).find((p) => p.type === 'timeZoneName')
+      ?.value || fallback;
+
+  if (transitions.length < 2) {
+    // Fixed-offset timezone (no DST, or only one transition, which is unusual)
     const offset = getOffsetMinutes(ianaTzid, new Date(Date.UTC(2025, 0, 15)));
     const offsetStr = formatOffset(offset);
-    const fmtShort = new Intl.DateTimeFormat('en-US', {
-      timeZone: ianaTzid,
-      timeZoneName: 'short'
-    });
-    const abbr =
-      fmtShort
-        .formatToParts(new Date(Date.UTC(2025, 0, 15)))
-        .find((p) => p.type === 'timeZoneName')?.value || 'STD';
+    const abbr = getAbbr(new Date(Date.UTC(2025, 0, 15)), 'STD');
 
     return [
       'BEGIN:VTIMEZONE',
@@ -413,32 +400,39 @@ function generateVTimezone(tzid) {
     ].join('\r\n');
   }
 
-  const {
-    standardStart,
-    daylightStart,
-    standardOffset,
-    daylightOffset,
-    standardFromOffset,
-    daylightFromOffset,
-    standardAbbr,
-    daylightAbbr
-  } = transitions;
+  let rules = transitions.map((transition) =>
+    getYearlyRule(ianaTzid, transition)
+  );
+  if (transitions.length > 2 || rules.includes(null)) {
+    // (each one on its own, and the last of them holds from then on)
+    transitions = [2025, 2026, 2027].flatMap((year) =>
+      findTransitions(ianaTzid, year)
+    );
+    rules = [];
+  }
 
   return [
     'BEGIN:VTIMEZONE',
     `TZID:${tzid}`,
-    'BEGIN:DAYLIGHT',
-    `TZOFFSETFROM:${formatOffset(daylightFromOffset)}`,
-    `TZOFFSETTO:${formatOffset(daylightOffset)}`,
-    `TZNAME:${daylightAbbr}`,
-    `DTSTART:${formatLocalDT(daylightStart, ianaTzid)}`,
-    'END:DAYLIGHT',
-    'BEGIN:STANDARD',
-    `TZOFFSETFROM:${formatOffset(standardFromOffset)}`,
-    `TZOFFSETTO:${formatOffset(standardOffset)}`,
-    `TZNAME:${standardAbbr}`,
-    `DTSTART:${formatLocalDT(standardStart, ianaTzid)}`,
-    'END:STANDARD',
+    ...transitions.flatMap((transition, i) => {
+      const { date, fromOffset, toOffset } = transition;
+      // Standard = lesser offset, Daylight = greater offset
+      const isDaylight = toOffset > fromOffset;
+      const name = isDaylight ? 'DAYLIGHT' : 'STANDARD';
+      return [
+        `BEGIN:${name}`,
+        `TZOFFSETFROM:${formatOffset(fromOffset)}`,
+        `TZOFFSETTO:${formatOffset(toOffset)}`,
+        `TZNAME:${getAbbr(date, isDaylight ? 'DST' : 'STD')}`,
+        // (e.g. "20250309T020000")
+        `DTSTART:${getOnset(transition)
+          .toISOString()
+          .slice(0, 19)
+          .replace(/[-:]/g, '')}`,
+        ...(rules[i] ? [rules[i]] : []),
+        `END:${name}`
+      ];
+    }),
     'END:VTIMEZONE'
   ].join('\r\n');
 }

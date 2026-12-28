@@ -24,6 +24,17 @@ const getAllowedSort = require('#helpers/get-allowed-sort');
 
 const DOMAIN_SORT_FIELDS = new Set(['name']);
 
+// emails and logs are counted up to this many (as in list-logs.js), and for
+// no longer than the page waits (see assets/js/open-startup.js)
+const MAX_COUNT_LIMIT = 10_000;
+const THIRTY_SECONDS = 30_000;
+
+function formatCappedCount(result) {
+  if (!result) return '-';
+  const count = numeral(result.total).format('0,0');
+  return result.total >= MAX_COUNT_LIMIT ? `${count}+` : count;
+}
+
 async function getCharts(ctx) {
   const query = { $or: [] };
   const logQuery = { $or: [], is_dmarc_report: { $ne: true } };
@@ -70,31 +81,35 @@ async function getCharts(ctx) {
 
     filteredDomains.length === 0
       ? Promise.resolve([])
-      : Emails.aggregate([
-          { $match: query },
-          { $group: { _id: null, total: { $sum: 1 } } }
-        ]),
+      : Emails.aggregate(
+          [{ $match: query }, { $limit: MAX_COUNT_LIMIT }, { $count: 'total' }],
+          { maxTimeMS: THIRTY_SECONDS }
+        ),
 
     // TODO: accuracy needs checked
     filteredDomains.length === 0
       ? Promise.resolve([])
-      : Logs.aggregate([
-          {
-            $match: {
-              $and: [
-                logQuery,
-                {
-                  $or: [
-                    { err: { $exists: false } },
-                    { 'err.isCodeBug': { $ne: true } },
-                    { message: 'delivered' }
-                  ]
-                }
-              ]
-            }
-          },
-          { $group: { _id: null, total: { $sum: 1 } } }
-        ])
+      : Logs.aggregate(
+          [
+            {
+              $match: {
+                $and: [
+                  logQuery,
+                  {
+                    $or: [
+                      { err: { $exists: false } },
+                      { 'err.isCodeBug': { $ne: true } },
+                      { message: 'delivered' }
+                    ]
+                  }
+                ]
+              }
+            },
+            { $limit: MAX_COUNT_LIMIT },
+            { $count: 'total' }
+          ],
+          { maxTimeMS: THIRTY_SECONDS }
+        )
   ]);
 
   return {
@@ -109,11 +124,11 @@ async function getCharts(ctx) {
       },
       {
         selector: '#metrics-total-emails',
-        value: emails[0] ? numeral(emails[0].total).format('0,0') : '-'
+        value: formatCappedCount(emails[0])
       },
       {
         selector: '#metrics-total-logs',
-        value: logs[0] ? numeral(logs[0].total).format('0,0') : '-'
+        value: formatCappedCount(logs[0])
       }
     ],
     charts: []
@@ -370,9 +385,10 @@ async function listDomains(ctx, next) {
     );
 
   // get storage quota for each domain
+  const pooledStorage = new Map();
   domains = await pMap(
     domains,
-    async (d) => populateDomainStorage(d, ctx.locale),
+    async (d) => populateDomainStorage(d, ctx.locale, pooledStorage),
     {
       concurrency: config.concurrency
     }

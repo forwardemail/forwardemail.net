@@ -14,6 +14,16 @@ import { APP_NAME, APP_TITLE } from './config.js';
 const LAUNCHD_LABEL = 'net.forwardemail.mail-server-tunnel';
 const CRON_MARKER = `# ${APP_NAME}`;
 
+// Whether this very process is the one that systemd or launchd started, and
+// starts again when it leaves (programs started from a service, e.g. a
+// terminal, inherit its environment). An older systemd does not say.
+export function isManaged(env = process.env, pid = process.pid) {
+  return (
+    env.SYSTEMD_EXEC_PID === String(pid) ||
+    env.XPC_SERVICE_NAME === LAUNCHD_LABEL
+  );
+}
+
 function isRoot() {
   return typeof process.getuid === 'function' && process.getuid() === 0;
 }
@@ -360,9 +370,11 @@ export function getDefaultMode() {
 
 //
 // Sets the app up to start at boot or sign-in and to be restarted should it
-// stop. Returns { mode, manager, path, notes }.
+// stop. `options.beforeStart` is awaited once everything is in place, right
+// before the app is started. Returns { mode, manager, path, notes }.
 //
-export function install(config, options = {}) {
+export async function install(config, options = {}) {
+  const { beforeStart = () => {} } = options;
   const mode = options.mode || getDefaultMode();
   if (!['user', 'system', 'cron'].includes(mode))
     throw new Error('Mode must be user, system or cron');
@@ -388,6 +400,7 @@ export function install(config, options = {}) {
       );
     const lines = readCrontab().filter((line) => !line.endsWith(CRON_MARKER));
     writeCrontab([...lines, ...getCronLines(context)]);
+    await beforeStart();
     return { mode, manager: 'cron', path: 'crontab', notes, program };
   }
 
@@ -398,7 +411,13 @@ export function install(config, options = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, getSystemdUnit(context), { mode: 0o644 });
     systemctl(mode, ['daemon-reload']);
-    const result = systemctl(mode, ['enable', '--now', `${APP_NAME}.service`]);
+    let result = systemctl(mode, ['enable', `${APP_NAME}.service`]);
+    if (result.ok) {
+      await beforeStart();
+      // (starts it too; "start" would leave one that already runs as it is)
+      result = systemctl(mode, ['restart', `${APP_NAME}.service`]);
+    }
+
     if (!result.ok) throw new Error(`systemctl failed: ${result.output}`);
     if (mode === 'user') {
       // (so that it runs from boot, without anyone signed in)
@@ -419,6 +438,7 @@ export function install(config, options = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, getLaunchdPlist(context), { mode: 0o644 });
     const domain = getLaunchdDomain(mode);
+    await beforeStart();
     run('launchctl', ['bootout', `${domain}/${LAUNCHD_LABEL}`]);
     let result = run('launchctl', ['bootstrap', domain, file]);
     // (older macOS)
@@ -474,6 +494,7 @@ export function install(config, options = {}) {
           mode === 'system' ? ' (run this from an Administrator terminal)' : ''
         }`
       );
+    await beforeStart();
     run('schtasks', ['/Run', '/TN', APP_TITLE]);
     if (mode === 'system')
       notes.push('A system install shows no desktop notifications.');

@@ -551,13 +551,14 @@ async function syncUbuntuUser(user, map) {
               );
 
             // remove user from members
-            let isMember = false;
-            if (
-              domain.members.some(
-                (m) => m.user && m.user._id.toString() === user._id.toString()
-              )
-            ) {
-              isMember = true;
+            // (an admin stays, as above, unless they were banned)
+            const member = domain.members.find(
+              (m) => m.user && m.user._id.toString() === user._id.toString()
+            );
+            if (member?.group === 'admin' && !user[config.userFields.isBanned])
+              return;
+            const isMember = Boolean(member);
+            if (isMember) {
               await Domains.findByIdAndUpdate(domain._id, {
                 $pull: { members: { user: user._id } }
               });

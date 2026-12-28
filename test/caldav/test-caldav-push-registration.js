@@ -325,62 +325,63 @@ test('send-apn-calendar: skips alias with no aps[]', async (t) => {
   }
 });
 
-test('send-apn-calendar: returns early when no entries match com.apple.mobilecal', async (t) => {
-  const Aliases = require('#models/aliases');
-  const { sendApnCalendar } = require('#helpers/send-apn');
-  const stub = stubAliasesLean(Aliases, {
-    id: 'a1',
-    aps: [
-      {
-        device_token: 'mail-tok',
-        subtopic: 'com.apple.mobilemail',
-        account_id: 'acct-1'
-      },
-      {
-        device_token: 'card-tok',
-        subtopic: 'com.apple.mobileaddressbook',
-        account_id: 'acct-2'
-      }
-    ]
-  });
-  try {
-    // If filtering didn't work, code would try to load Apple certs which
-    // would throw because no real client/Redis is supplied.  Returning
-    // early without throwing proves the filter rejects non-Calendar tokens.
-    await sendApnCalendar({}, 'a1');
-    t.pass(
-      'no-op: did not attempt to push to Mail or Contacts tokens (no cert lookup)'
-    );
-  } finally {
-    stub.restore();
-  }
-});
+// (a push needs the certificates, so none is sent when they are not read)
+async function countCertLookups(fn) {
+  const { deps, resetCerts } = require('#helpers/send-apn')._test;
+  const { getApnCerts } = deps;
+  let lookups = 0;
+  resetCerts();
+  deps.getApnCerts = async () => {
+    lookups++;
+    return null;
+  };
 
-test('send-apn-contacts: returns early when no entries match com.apple.mobileaddressbook', async (t) => {
-  const Aliases = require('#models/aliases');
-  const { sendApnContacts } = require('#helpers/send-apn');
-  const stub = stubAliasesLean(Aliases, {
-    id: 'a1',
-    aps: [
-      {
-        device_token: 'mail-tok',
-        subtopic: 'com.apple.mobilemail',
-        account_id: 'acct-1'
-      },
-      {
-        device_token: 'cal-tok',
-        subtopic: 'com.apple.mobilecal',
-        account_id: 'acct-2'
-      }
-    ]
-  });
   try {
-    await sendApnContacts({}, 'a1');
-    t.pass('no-op: filter rejects Mail and Calendar tokens');
+    await fn();
   } finally {
-    stub.restore();
+    deps.getApnCerts = getApnCerts;
+    resetCerts();
   }
-});
+
+  return lookups;
+}
+
+for (const [name, subtopic] of [
+  ['sendApnCalendar', 'com.apple.mobilecal'],
+  ['sendApnContacts', 'com.apple.mobileaddressbook']
+]) {
+  test.serial(`send-apn: ${name} only sends to ${subtopic}`, async (t) => {
+    const Aliases = require('#models/aliases');
+    const send = require('#helpers/send-apn')[name];
+    const aps = [
+      'com.apple.mobilemail',
+      'com.apple.mobilecal',
+      'com.apple.mobileaddressbook'
+    ].map((subtopic) => ({
+      device_token: `${subtopic}-token`,
+      subtopic,
+      account_id: 'aid'
+    }));
+
+    let stub = stubAliasesLean(Aliases, {
+      id: 'a1',
+      aps: aps.filter((a) => a.subtopic !== subtopic)
+    });
+    try {
+      t.is(await countCertLookups(() => send({}, 'a1')), 0);
+    } finally {
+      stub.restore();
+    }
+
+    // (and with a registration of its own they are)
+    stub = stubAliasesLean(Aliases, { id: 'a1', aps });
+    try {
+      t.true((await countCertLookups(() => send({}, 'a1'))) > 0);
+    } finally {
+      stub.restore();
+    }
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Test 10 & 11: get-apn-topic edge cases
@@ -409,48 +410,59 @@ test('get-apn-topic: returns null gracefully for Contact when bundle unavailable
   t.is(topic, null);
 });
 
-test('get-apn-topic: parses topic from a real X509 certificate subject', (t) => {
-  // Direct unit test of the inner UID= subject parsing pattern that
-  // get-apn-topic uses when the cert bundle does not pre-populate `.topic`.
-  // We generate a self-signed cert with subject `UID=com.apple.test.XServer.x`
-  // and confirm the parsing logic recovers the topic.
-  const { generateKeyPairSync, X509Certificate } = require('node:crypto');
-  const splitLines = require('split-lines');
+test.serial(
+  'get-apn-topic: takes the topic from the certificate subject',
+  async (t) => {
+    const { webcrypto } = require('node:crypto');
+    const x509 = require('@peculiar/x509');
+    const getApnCerts = require('#helpers/get-apn-certs');
 
-  // Use a static known-good X509 PEM with a UID in the subject.
-  // Subject: UID=com.apple.test.XServer.deadbeef, CN=Test
-  // (generated offline; embedded here so tests don't need OpenSSL CLI)
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', {
-    modulusLength: 2048
-  });
-  // Use selfsigned to make a cert with the right subject; if not available,
-  // skip the assertion (the parse logic is exercised by integration anyway).
-  let selfsigned;
-  try {
-    selfsigned = require('selfsigned');
-  } catch {
-    t.pass('selfsigned not installed; skipping deep parse test');
-    return;
-  }
-
-  const pems = selfsigned.generate(
-    [
-      { name: 'commonName', value: 'Test' },
-      // OID 0.9.2342.19200300.100.1.1 = userid (UID)
+    const topic = 'com.apple.calendar.XServer.deadbeef';
+    const alg = {
+      name: 'RSASSA-PKCS1-v1_5',
+      hash: 'SHA-256',
+      publicExponent: new Uint8Array([1, 0, 1]),
+      modulusLength: 2048
+    };
+    const cert = await x509.X509CertificateGenerator.createSelfSigned(
       {
-        type: '0.9.2342.19200300.100.1.1',
-        value: 'com.apple.test.XServer.deadbeef'
+        serialNumber: '01',
+        // (0.9.2342.19200300.100.1.1 is UID)
+        name: `0.9.2342.19200300.100.1.1=${topic}, CN=Test, C=US`,
+        notBefore: new Date(Date.now() - 60_000),
+        notAfter: new Date(Date.now() + 60 * 60_000),
+        signingAlgorithm: alg,
+        keys: await webcrypto.subtle.generateKey(alg, true, ['sign', 'verify'])
+      },
+      webcrypto
+    );
+
+    // the bundle has no topic for Calendar (it is read with curl, which tests
+    // do not have)
+    const certs = { Calendar: { certificate: cert.toString('pem') } };
+    const certsModule =
+      require.cache[require.resolve('#helpers/get-apn-certs')];
+    const topicPath = require.resolve('#helpers/get-apn-topic');
+    const topicModule = require.cache[topicPath];
+    certsModule.exports = async () => certs;
+    delete require.cache[topicPath];
+    t.teardown(() => {
+      certsModule.exports = getApnCerts;
+      if (topicModule) require.cache[topicPath] = topicModule;
+      else delete require.cache[topicPath];
+    });
+
+    const cache = {};
+    const client = {
+      async set(key, value) {
+        cache[key] = value;
       }
-    ],
-    { keySize: 2048, days: 1, algorithm: 'sha256' }
-  );
-  const x509 = new X509Certificate(pems.cert);
-  const line = splitLines(x509.subject).find((l) => l.includes('UID='));
-  t.truthy(line, 'X509 subject must contain a UID= line');
-  t.is(line.split('UID=')[1].trim(), 'com.apple.test.XServer.deadbeef');
-  // make linter happy about unused symbols
-  if (!privateKey || !publicKey) t.fail('keypair not generated');
-});
+    };
+    t.is(await require('#helpers/get-apn-topic')(client, 'Calendar'), topic);
+    // (and it is kept with the bundle)
+    t.is(JSON.parse(cache.aps_certs).Calendar.topic, topic);
+  }
+);
 
 // ---------------------------------------------------------------------------
 // Test 13: APS schema accepts new subtopic enum values + key
@@ -987,63 +999,6 @@ test('send-apn (Mail): returns early when alias is null', async (t) => {
   const stub = stubAliasesLean(Aliases, null);
   try {
     await t.notThrowsAsync(() => sendApn(null, 'fake-id'));
-  } finally {
-    stub.restore();
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Test 29: sendApnCalendar via unified path filters out non-mobilecal entries
-// ---------------------------------------------------------------------------
-
-test('send-apn (Calendar via unified): filters non-mobilecal aps[]', async (t) => {
-  const { sendApnCalendar } = require('#helpers/send-apn');
-  const Aliases = require('#models/aliases');
-  const stub = stubAliasesLean(Aliases, {
-    aps: [
-      {
-        subtopic: 'com.apple.mobilemail',
-        device_token: 'mail-token',
-        account_id: 'aid'
-      },
-      {
-        subtopic: 'com.apple.mobileaddressbook',
-        device_token: 'contacts-token',
-        account_id: 'aid'
-      }
-    ]
-  });
-  try {
-    // No matching subtopic => should return early without touching APN provider.
-    await t.notThrowsAsync(() => sendApnCalendar(null, 'fake-id'));
-  } finally {
-    stub.restore();
-  }
-});
-
-// ---------------------------------------------------------------------------
-// Test 30: sendApnContacts via unified path filters out non-addressbook entries
-// ---------------------------------------------------------------------------
-
-test('send-apn (Contacts via unified): filters non-addressbook aps[]', async (t) => {
-  const { sendApnContacts } = require('#helpers/send-apn');
-  const Aliases = require('#models/aliases');
-  const stub = stubAliasesLean(Aliases, {
-    aps: [
-      {
-        subtopic: 'com.apple.mobilemail',
-        device_token: 'mail-token',
-        account_id: 'aid'
-      },
-      {
-        subtopic: 'com.apple.mobilecal',
-        device_token: 'cal-token',
-        account_id: 'aid'
-      }
-    ]
-  });
-  try {
-    await t.notThrowsAsync(() => sendApnContacts(null, 'fake-id'));
   } finally {
     stub.restore();
   }

@@ -754,7 +754,17 @@ class ApiWebSocketHandler {
    *      unauthenticated connection limit
    */
   async _onUpgrade(request, socket, head) {
-    const { pathname, query } = url.parse(request.url, true);
+    let pathname;
+    let query;
+    try {
+      ({ pathname, query } = url.parse(request.url, true));
+    } catch {
+      // (e.g. "http://[x": answered here for the Mail Server Tunnel too)
+      socket.on('error', () => socket.destroy());
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
 
     // Only handle upgrades for our WebSocket endpoint. Node detaches the
     // socket of every `Connection: Upgrade` request before this runs, so one

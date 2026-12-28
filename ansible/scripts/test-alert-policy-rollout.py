@@ -5,8 +5,14 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SECURITY = ROOT / "ansible" / "playbooks" / "security.yml"
@@ -23,7 +29,89 @@ def require(text: str, expected: str, source: Path) -> int:
     return index
 
 
+def run_play(play: dict, environment: dict[str, str]) -> str:
+    """Run a play on this machine and return its output."""
+    with tempfile.TemporaryDirectory() as temporary:
+        playbook = Path(temporary) / "play.yml"
+        base = {"hosts": "localhost", "connection": "local", "gather_facts": False}
+        playbook.write_text(json.dumps([{**base, **play}]))
+        result = subprocess.run(
+            ["ansible-playbook", "-i", "localhost,", str(playbook)],
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": temporary,
+                "ANSIBLE_LOCAL_TEMP": f"{temporary}/local",
+                "ANSIBLE_REMOTE_TEMP": f"{temporary}/remote",
+                **environment,
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    if result.returncode != 0:
+        raise AssertionError(result.stdout + result.stderr)
+    return result.stdout
+
+
+def verify_plays() -> None:
+    plays = {play["name"]: play for play in yaml.safe_load(SECURITY.read_text())}
+
+    # Ban and upgrade emails go to the configured alert recipients.
+    roles = {
+        role["role"]: role for role in plays["Sysctl"]["roles"] if isinstance(role, dict)
+    }
+    settings = [
+        (roles["fail2ban"], "fail2ban_destemail", "ops@example.com"),
+        (roles["fail2ban"], "fail2ban_sender", "alerts@example.com"),
+        (roles["hifis.toolkit.unattended_upgrades"], "unattended_mail", "ops@example.com"),
+        (roles["hifis.toolkit.unattended_upgrades"], "unattended_mail_sender", "alerts@example.com"),
+    ]
+    output = run_play(
+        {
+            "vars": plays["Sysctl"]["vars"],
+            "tasks": [
+                {"debug": {"msg": f"{name}={role[name]}"}} for role, name, _ in settings
+            ],
+        },
+        {
+            "ALERT_EMAIL_RECIPIENTS": "ops@example.com",
+            "ALERT_EMAIL_FROM": "alerts@example.com",
+        },
+    )
+    for _, name, expected in settings:
+        if f"{name}={expected}" not in output:
+            raise AssertionError(f"{name} is not {expected}: {output}")
+
+    # The outbound traffic timer is restarted only when that monitor is on.
+    handler = next(
+        item
+        for item in plays["Security"]["handlers"]
+        if item["name"] == "Restart monitoring services"
+    )
+    task = {key: value for key, value in handler.items() if key != "systemd"}
+    task["debug"] = {"msg": "restarted={{ item }}"}
+    for enabled in (True, False):
+        output = run_play(
+            {"vars": {"outbound_traffic_monitor_enabled": enabled}, "tasks": [task]}, {}
+        )
+        if "restarted=package-monitor.timer" not in output:
+            raise AssertionError("The other monitor timers are not restarted")
+        if ("restarted=outbound-traffic-monitor.timer" in output) != enabled:
+            raise AssertionError(f"Wrong outbound traffic timer restart when {enabled=}")
+
+    # A run with only an alert tag creates the directory its files go in.
+    directory = next(
+        item
+        for item in plays["Security"]["tasks"]
+        if item["name"] == "Create root-only infrastructure alert configuration directory"
+    )
+    for tag in (TAG, "forwardemail-systemd-incident"):
+        if tag not in directory.get("tags", []):
+            raise AssertionError(f"{directory['name']!r} is skipped with --tags {tag}")
+
+
 def main() -> None:
+    verify_plays()
     security = SECURITY.read_text()
     unit = UNIT.read_text()
     script = SCRIPT.read_text()

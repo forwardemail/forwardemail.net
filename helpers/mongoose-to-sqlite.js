@@ -154,6 +154,9 @@ async function updateMany(
     }
   }
 
+  // (changed below, and the caller's is read again if this is retried)
+  update = { ...update };
+
   let condition = {};
 
   if (filter.$or) {
@@ -756,102 +759,91 @@ async function findOne(
   return doc;
 }
 
-async function $__handleSave(options = {}, fn) {
-  try {
-    const table =
-      this?.collection?.modelName || this?.constructor?.collection?.modelName;
-    if (!isSANB(table)) throw new TypeError('Table name missing');
-    const mapping = this?.mapping || this?.constructor?.mapping;
-    if (typeof mapping !== 'object') throw new TypeError('Mapping is missing');
-    if (
-      !this.session?.db ||
-      (!(this.session.db instanceof Database) && !this.instance.wsp)
-    )
-      throw new TypeError('Database is missing');
+async function save(instance, session, options = {}) {
+  const table =
+    this?.collection?.modelName || this?.constructor?.collection?.modelName;
+  if (!isSANB(table)) throw new TypeError('Table name missing');
+  const mapping = this?.mapping || this?.constructor?.mapping;
+  if (typeof mapping !== 'object') throw new TypeError('Mapping is missing');
+  if (!session?.db || (!(session.db instanceof Database) && !instance.wsp))
+    throw new TypeError('Database is missing');
 
-    if (!this?.instance?.wsp && this?.instance?.constructor?.name !== 'SQLite')
-      throw new TypeError('WebSocketAsPromised instance required');
+  if (!instance?.wsp && instance?.constructor?.name !== 'SQLite')
+    throw new TypeError('WebSocketAsPromised instance required');
 
-    if (typeof this?.session?.user?.password !== 'string')
-      throw new TypeError('Session user and password missing');
+  if (typeof session?.user?.password !== 'string')
+    throw new TypeError('Session user and password missing');
 
-    if (!_.isEmpty(options)) {
-      throw new TypeError('Options not yet supported');
-    }
-
-    // validate doc (since pre hooks don't seem to be working)
-    await this.validate();
-
-    const values = prepareQuery(mapping, this);
-
-    let err;
-    let doc;
-
-    try {
-      if (this.isNew) {
-        const sql = builder.build({
-          type: 'insert',
-          table,
-          values,
-          returning: ['*']
-        });
-
-        // use websockets if readonly
-        if (this.session.db.readonly) {
-          doc = await this.instance.wsp.request(
-            {
-              action: 'stmt',
-              session: { user: this.session.user },
-              stmt: [
-                ['prepare', sql.query],
-                ['get', sql.values]
-              ]
-            },
-            0
-          );
-        } else {
-          doc = this.session.db.prepare(sql.query).get(sql.values);
-        }
-      } else {
-        const sql = builder.build({
-          type: 'update',
-          table,
-          condition: {
-            _id: this._id.toString()
-          },
-          modifier: values,
-          returning: ['*']
-        });
-        // use websockets if readonly
-        if (this.session.db.readonly) {
-          doc = await this.instance.wsp.request(
-            {
-              action: 'stmt',
-              session: { user: this.session.user },
-              stmt: [
-                ['prepare', sql.query],
-                ['get', sql.values]
-              ]
-            },
-            0
-          );
-        } else {
-          doc = this.session.db.prepare(sql.query).get(sql.values);
-        }
-      }
-    } catch (_err) {
-      err = _err;
-    }
-
-    // throw error if any
-    if (err) throw err;
-
-    if (!doc) throw new TypeError('Document failed to save');
-    doc = syncConvertResult(this.constructor, doc);
-    fn(null, doc);
-  } catch (err) {
-    fn(err);
+  if (!_.isEmpty(options)) {
+    throw new TypeError('Options not yet supported');
   }
+
+  const values = prepareQuery(mapping, this);
+
+  let err;
+  let doc;
+
+  try {
+    if (this.isNew) {
+      const sql = builder.build({
+        type: 'insert',
+        table,
+        values,
+        returning: ['*']
+      });
+
+      // use websockets if readonly
+      if (session.db.readonly) {
+        doc = await instance.wsp.request(
+          {
+            action: 'stmt',
+            session: { user: session.user },
+            stmt: [
+              ['prepare', sql.query],
+              ['get', sql.values]
+            ]
+          },
+          0
+        );
+      } else {
+        doc = session.db.prepare(sql.query).get(sql.values);
+      }
+    } else {
+      const sql = builder.build({
+        type: 'update',
+        table,
+        condition: {
+          _id: this._id.toString()
+        },
+        modifier: values,
+        returning: ['*']
+      });
+      // use websockets if readonly
+      if (session.db.readonly) {
+        doc = await instance.wsp.request(
+          {
+            action: 'stmt',
+            session: { user: session.user },
+            stmt: [
+              ['prepare', sql.query],
+              ['get', sql.values]
+            ]
+          },
+          0
+        );
+      } else {
+        doc = session.db.prepare(sql.query).get(sql.values);
+      }
+    }
+  } catch (_err) {
+    err = _err;
+  }
+
+  // throw error if any
+  if (err) throw err;
+
+  if (!doc) throw new TypeError('Document failed to save');
+  return syncConvertResult(this.constructor, doc);
 }
 
 // eslint-disable-next-line max-params
@@ -903,6 +895,10 @@ async function findOneAndUpdate(
     options
   );
   if (!beforeDoc) return null;
+
+  // (changed below, and the caller's is read again if this is retried)
+  update = { ...update };
+  if (update.$set) update.$set = { ...update.$set };
 
   let doc;
   let err;
@@ -1239,24 +1235,28 @@ function dummyProofModel(model) {
   model.prototype.$__remove = noop('remove');
 
   // <https://github.com/Automattic/mongoose/blob/7efa1512915c5527bc53d81a2effd3d539324875/lib/model.js#L311-L318>
-  model.prototype.$__handleSave = function (...args) {
-    const that = this;
-    return pRetry(() => $__handleSave.call(that, ...args), {
-      retries: 3,
-      minTimeout: config.busyTimeout / 2,
-      maxTimeout: config.busyTimeout,
-      factor: 1,
-      onFailedAttempt(error) {
-        error.isCodeBug = true;
-        error.args = JSON.parse(safeStringify(args));
-        logger.error(error);
+  model.prototype.$__handleSave = async function (options, fn) {
+    let doc;
+    try {
+      // validate doc (since pre hooks don't seem to be working)
+      // (once: an invalid document is not worth a retry)
+      await this.validate();
+      //
+      // (only an insert is retried: an update writes every column as it was
+      //  read, so seconds later it would undo what was written in between,
+      //  e.g. the `uidNext` of a mailbox)
+      //
+      doc = await wrapWithRetry(save, this, true)(
+        this.instance,
+        this.isNew ? this.session : { ...this.session, retries: 0 },
+        options
+      );
+    } catch (err) {
+      fn(err);
+      return;
+    }
 
-        // (an insert over a connection that dropped may have run already)
-        if (isRetryableError(error) && !isClosedBeforeResponse(error)) return;
-
-        throw error;
-      }
-    });
+    fn(null, doc);
   };
 
   return model;

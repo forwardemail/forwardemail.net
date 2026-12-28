@@ -103,7 +103,7 @@ async function listLogs(ctx) {
         $in: nonAdminDomains.map((d) => d._id)
       }
     })
-      .select('name domain')
+      .select('name domain created_at')
       .lean()
       .exec();
 
@@ -138,7 +138,11 @@ async function listLogs(ctx) {
 
         $or.push({
           domains: { $in: [domain._id] },
-          keywords: { $in: [revHash(`${alias.name}@${domain.name}`)] }
+          keywords: { $in: [revHash(`${alias.name}@${domain.name}`)] },
+          // (logs from before the alias are of whoever had the name before)
+          ...(alias.created_at
+            ? { created_at: { $gte: alias.created_at } }
+            : {})
         });
       }
 
@@ -157,6 +161,9 @@ async function listLogs(ctx) {
   // safeguard
   if (_.isEmpty(query))
     throw Boom.badRequest(ctx.translateError('NO_RESULTS_FOUND'));
+
+  // the logs the user can see, before any search or filter is added
+  const scope = { ...query };
 
   //
   // exclude DMARC reports from the logs listing
@@ -622,13 +629,10 @@ async function listLogs(ctx) {
       [{ $match: query }, { $limit: MAX_COUNT_LIMIT }, { $count: 'total' }],
       { maxTimeMS: SIXTY_SECONDS }
     ).then((result) => result[0]?.total || 0),
-    // FIX: Scope distinct queries to user's domains to avoid leaking other users' data
-    Logs.distinct('err.responseCode', {
-      domains: { $in: filteredDomains.map((d) => d._id) }
-    }).maxTimeMS(SIXTY_SECONDS),
-    Logs.distinct('bounce_category', {
-      domains: { $in: filteredDomains.map((d) => d._id) }
-    }).maxTimeMS(SIXTY_SECONDS)
+    // FIX: Scope distinct queries to the logs the user can see, to avoid leaking other users' data
+    // (every user is a member of the vanity domains, which hold the logs of all customers)
+    Logs.distinct('err.responseCode', scope).maxTimeMS(SIXTY_SECONDS),
+    Logs.distinct('bounce_category', scope).maxTimeMS(SIXTY_SECONDS)
   ]);
 
   ctx.state.logs = logs;

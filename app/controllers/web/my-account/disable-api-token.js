@@ -12,7 +12,7 @@ async function disableAPIToken(ctx) {
   if (!ctx.api)
     ctx.flash('custom', {
       title: ctx.request.t('Success'),
-      text: ctx.translateError('API_TOKEN_DISABLED'),
+      text: ctx.translate('API_TOKEN_DISABLED'),
       type: 'success',
       toast: true,
       showConfirmButton: false,
@@ -21,7 +21,11 @@ async function disableAPIToken(ctx) {
     });
 
   if (ctx.accepts('html')) ctx.redirect('back');
-  else ctx.body = { [config.userFields.apiTokenDisabled]: true };
+  else
+    ctx.body = {
+      [config.userFields.apiTokenDisabled]: true,
+      ...(ctx.api ? {} : { reloadPage: true })
+    };
 }
 
 module.exports = disableAPIToken;

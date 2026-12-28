@@ -18,6 +18,7 @@ import {
   VERSION,
   getEnvName,
   normalizeDomain,
+  readConfigFile,
   redact,
   saveConfig
 } from './config.js';
@@ -172,7 +173,7 @@ function showDomains(domains, selected) {
     input.type = 'checkbox'; input.value = d.name; input.name = 'domain';
     input.checked = selected.includes(d.name);
     input.disabled = d.plan === 'free';
-    label.append(input, ' ' + d.name + (d.plan === 'free' ? ' (free plan: upgrade to use the tunnel)' : d.has_tunnel ? ' (tunnel on)' : ''));
+    label.append(input, ' ' + d.label + (d.plan === 'free' ? ' (free plan: upgrade to use the tunnel)' : d.has_tunnel ? ' (tunnel on)' : ''));
     box.append(label);
   }
 }
@@ -263,15 +264,40 @@ function readBody(request, limit = 1024 * 1024) {
 // (never the token or a password: what the page is shown and sends back)
 const SECRET_MASK = '********';
 
-function stripMasked(changes) {
+// `stored` is what the config file holds
+function stripMasked(changes, stored) {
   if (changes.token === SECRET_MASK || changes.token === '')
     delete changes.token;
   if (changes.local?.pass === SECRET_MASK) delete changes.local.pass;
-  for (const value of Object.values(changes.domainOverrides || {}))
-    if (value?.pass === SECRET_MASK) delete value.pass;
+  // (domainOverrides is saved as a whole, so its passwords are put back)
+  const passwords = new Map(
+    Object.entries(stored.domainOverrides || {}).map(([domain, value]) => [
+      normalizeDomain(domain),
+      value?.pass
+    ])
+  );
+  for (const [domain, value] of Object.entries(changes.domainOverrides || {})) {
+    if (value?.pass !== SECRET_MASK) continue;
+    const pass = passwords.get(normalizeDomain(domain));
+    if (pass) value.pass = pass;
+    else delete value.pass;
+  }
+
   delete changes.directory;
   delete changes.file;
   return changes;
+}
+
+// The domains to choose from, named as the settings name them
+function toChoices(domains) {
+  return domains
+    .filter((d) => !d.is_global)
+    .map(({ name, plan, has_tunnel }) => ({
+      name: normalizeDomain(name),
+      label: name,
+      plan,
+      has_tunnel
+    }));
 }
 
 function createHandlers(load, file, saveOptions) {
@@ -312,9 +338,7 @@ function createHandlers(load, file, saveOptions) {
       return {
         email: account.email,
         selected: config.domains,
-        domains: domains
-          .filter((d) => !d.is_global)
-          .map(({ name, plan, has_tunnel }) => ({ name, plan, has_tunnel }))
+        domains: toChoices(domains)
       };
     },
 
@@ -326,9 +350,7 @@ function createHandlers(load, file, saveOptions) {
       ]);
       return {
         email: account.email,
-        domains: domains
-          .filter((d) => !d.is_global)
-          .map(({ name, plan, has_tunnel }) => ({ name, plan, has_tunnel }))
+        domains: toChoices(domains)
       };
     },
 
@@ -358,7 +380,7 @@ function createHandlers(load, file, saveOptions) {
     save({ changes }) {
       if (!changes || typeof changes !== 'object' || Array.isArray(changes))
         throw new Error('Settings must be a JSON object');
-      const clean = stripMasked(structuredClone(changes));
+      const clean = stripMasked(structuredClone(changes), readConfigFile(file));
       for (const key of Object.keys(clean))
         if (!(key in DEFAULTS)) throw new Error(`Unknown setting "${key}"`);
       save(clean);
@@ -373,11 +395,11 @@ function createHandlers(load, file, saveOptions) {
       );
     },
 
-    install({ mode }) {
+    async install({ mode }) {
       const config = load();
       if (!config.token || config.domains.length === 0)
         throw new Error('Save your API token and domains first');
-      const result = install(config, { mode: mode || undefined });
+      const result = await install(config, { mode: mode || undefined });
       return {
         manager: result.manager,
         mode: result.mode,

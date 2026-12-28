@@ -6,22 +6,11 @@
 const punycode = require('node:punycode');
 const test = require('ava');
 
-//
-// Replicate the punycodeEnvelopeAddress helper from send-email.js
-// for isolated unit testing without pulling in the full dependency tree.
-//
-function punycodeEnvelopeAddress(address) {
-  if (!address || typeof address !== 'string') return address;
-  const atIndex = address.lastIndexOf('@');
-  if (atIndex === -1) return address;
-  const localPart = address.slice(0, atIndex);
-  const domainPart = address.slice(atIndex + 1);
-  try {
-    return `${localPart}@${punycode.toASCII(domainPart)}`;
-  } catch {
-    return address;
-  }
-}
+// (connects the models)
+// eslint-disable-next-line import/no-unassigned-import
+require('../utils');
+
+const { punycodeEnvelopeAddress } = require('#helpers/send-email');
 
 //
 // punycodeEnvelopeAddress tests

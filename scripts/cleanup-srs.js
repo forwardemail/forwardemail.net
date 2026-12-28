@@ -34,20 +34,26 @@ graceful.listen();
 
   for await (const email of Emails.find({
     'envelope.to': /^srs/i,
+    // (the message itself is no longer stored)
+    is_redacted: { $ne: true },
     status: { $in: ['deferred', 'queued', 'rejected', 'bounced'] },
     date: {
       $gte: dayjs().subtract(5, 'day').toDate().getTime()
     }
   })
+    .select('id subject')
+    .lean()
     .cursor()
     .addCursorFlag('noCursorTimeout', true)) {
-    email.isNew = true;
-    email.status = 'queued';
-    email.is_locked = false;
-    email.locked_by = undefined;
-    email.locked_at = undefined;
-    await email.save();
-    console.log(`saved ${email.id} ${email.subject}`);
+    // (not with `save`, which sets the status from the errors stored so far)
+    await Emails.updateOne(
+      { _id: email._id },
+      {
+        $set: { is_locked: false, status: 'queued' },
+        $unset: { locked_by: 1, locked_at: 1 }
+      }
+    );
+    console.log(`queued ${email.id} ${email.subject}`);
   }
 
   if (parentPort) parentPort.postMessage('done');

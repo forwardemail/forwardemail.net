@@ -325,3 +325,100 @@ test.serial(
     t.false(admin.text.includes(`me@${ours}`));
   }
 );
+
+test.serial(
+  'keeps the deliveries of one message to several aliases',
+  async (t) => {
+    const at = new Date(now.getTime() - 40 * 60_000);
+    const fingerprint = randomUUID();
+    const insert = async (info) => {
+      const _id = new mongoose.Types.ObjectId();
+      await Logs.collection.insertOne({
+        _id,
+        id: _id.toString(),
+        hash: randomUUID(),
+        message: 'delivered',
+        bounce_category: 'none',
+        meta: { session: { id: 'session-several', fingerprint }, info },
+        created_at: at,
+        updated_at: at
+      });
+    };
+
+    const imap = (alias) => ({
+      response: `Appended to INBOX of ${alias}`,
+      accepted: [alias]
+    });
+    const forward = (to, forwardedFor) => ({
+      response: '250 OK',
+      accepted: [to],
+      forwardedFor
+    });
+    const count = async () => {
+      const result = await getLogsCsv(
+        now,
+        { created_at: { $gte: at, $lte: at } },
+        true
+      );
+      return result.count;
+    };
+
+    await insert(imap('alice@example.com'));
+    await insert(imap('bob@example.com'));
+    t.is(await count(), 2);
+
+    // (stored and forwarded for one alias is one delivery)
+    await insert(forward('one@example.net', 'Alice@example.com'));
+    t.is(await count(), 2);
+
+    // (another destination of that alias, and another alias, are not)
+    await insert(forward('two@example.net', 'alice@example.com'));
+    await insert(forward('three@example.net', ['carol@example.com']));
+    t.is(await count(), 4);
+  }
+);
+
+test.serial(
+  'reads the logs of a domain without those of every other domain',
+  async (t) => {
+    await Logs.collection.createIndex({ domains: 1, created_at: 1 });
+    const domain = new mongoose.Types.ObjectId();
+    const _id = new mongoose.Types.ObjectId();
+    await Logs.collection.insertOne({
+      _id,
+      id: _id.toString(),
+      hash: randomUUID(),
+      message: 'delivered',
+      bounce_category: 'none',
+      domains: [domain],
+      meta: { session: { id: 'session-domain' } },
+      created_at: now,
+      updated_at: now
+    });
+
+    const { db } = Logs;
+    await db.db.command({ profile: 2 });
+    let count;
+    try {
+      ({ count } = await getLogsCsv(
+        now,
+        { $and: [{ domains: { $in: [domain] } }] },
+        true
+      ));
+    } finally {
+      await db.db.command({ profile: 0 });
+    }
+
+    t.is(count, 1);
+    const ops = await db
+      .collection('system.profile')
+      .find({
+        ns: `${db.db.databaseName}.${Logs.collection.collectionName}`,
+        op: 'query'
+      })
+      .toArray();
+    t.true(ops.length > 0);
+    const examined = ops.reduce((sum, op) => sum + (op.docsExamined || 0), 0);
+    t.true(examined < 10, `${examined} logs were read`);
+  }
+);

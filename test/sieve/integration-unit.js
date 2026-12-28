@@ -201,10 +201,7 @@ async function run(script, raw = RAW, options = {}) {
   });
   integration.rateLimiter = {
     checkRedirect: async () => ({ allowed: true }),
-    recordRedirect: async () => ({ allowed: true }),
-    checkVacation: async () => ({ allowed: true }),
-    checkNotification: async () => ({ allowed: true }),
-    recordNotification: async () => ({ allowed: true })
+    checkNotification: async () => ({ allowed: true })
   };
   const sent = [];
   integration.sendNotification = async (notification) => {
@@ -1234,5 +1231,163 @@ describe('parseMimeEntity', () => {
       body: ''
     });
     assert.deepStrictEqual(parseMimeEntity(undefined).headers, []);
+  });
+});
+
+describe('Sieve address test with any display name', () => {
+  const deliver = async (from, script) =>
+    run(
+      script,
+      Buffer.from(
+        `From: ${from}\r\nTo: me@example.com\r\nSubject: Hello\r\n\r\nbody\r\n`
+      )
+    );
+
+  it('finds the address after a name with quotes, brackets or encoding', async () => {
+    for (const from of [
+      '"Doe, John" <x@evil.example>',
+      'John "Johnny" Doe <x@evil.example>',
+      String.raw`"John \"J\" Doe" <x@evil.example>`,
+      String.raw`"John\", Doe" <x@evil.example>`,
+      '=?utf-8?Q?A_<b?= <x@evil.example>',
+      '=?utf-8?Q?boss=40example.com=2C?= <x@evil.example>'
+    ]) {
+      for (const mime of ['', ':mime ']) {
+        const result = await deliver(
+          from,
+          `require "mime"; if address ${mime}:is "from" "x@evil.example" { discard; }`
+        );
+        assert.strictEqual(result.action, 'discard', `${mime}${from}`);
+      }
+    }
+  });
+
+  it('does not take an address from the display name', async () => {
+    for (const from of [
+      '=?utf-8?Q?boss=40example.com=2C?= <x@evil.example>',
+      '=?utf-8?Q?=3Cboss=40example.com=3E=2C?= <x@evil.example>',
+      String.raw`"a\", <boss@example.com>, " <x@evil.example>`
+    ]) {
+      const result = await deliver(
+        from,
+        'require "mime"; if anyof (address "from" "boss@example.com", address :mime "from" "boss@example.com") { discard; }'
+      );
+      assert.strictEqual(result.action, 'keep', from);
+    }
+  });
+
+  it('sees header changes in address tests, and the decoded name in header tests', async () => {
+    const raw = Buffer.from(
+      'From: =?utf-8?Q?J=C3=B6rg?= <a@example.com>\r\n' +
+        'Reply-To: =?utf-8?Q?J=C3=B6rg?= <a@example.com>\r\n' +
+        'Reply-To: =?utf-8?Q?b=40example.com=2C?= <c@example.com>\r\n\r\nbody\r\n'
+    );
+    const result = await run(
+      `require ["editheader", "fileinto", "copy"];
+      deleteheader :contains "Reply-To" "Jörg";
+      addheader "Reply-To" "d@example.com";
+      if header :contains "from" "Jörg" { fileinto :copy "decoded"; }
+      if address "reply-to" "a@example.com" { fileinto :copy "deleted"; }
+      if address "reply-to" "b@example.com" { fileinto :copy "name"; }
+      if address "reply-to" "c@example.com" { fileinto :copy "kept"; }
+      if address "reply-to" "d@example.com" { fileinto :copy "added"; }`,
+      raw
+    );
+    assert.deepStrictEqual(folders(result), [
+      'decoded',
+      'kept',
+      'added',
+      'INBOX'
+    ]);
+  });
+});
+
+describe('Sieve limits of actions', () => {
+  // (as `run`, with the limits counted in memory)
+  function createLimited(script, config) {
+    const integration = new SieveIntegration({
+      store: {
+        getActiveScript: async () => ({ name: 'test', content: script })
+      },
+      config
+    });
+    const store = new Map();
+    integration.rateLimiter.client = {
+      get: async (key) => store.get(key) || null,
+      set: async (key, value) => store.set(key, value)
+    };
+    integration.sendNotification = async () => {};
+    integration.process = () =>
+      integration.processMessage({
+        aliasId: 'alias-1',
+        aliasAddress: 'me@example.com',
+        raw: RAW,
+        envelope: { from: 'sender@example.com', to: ['me@example.com'] },
+        session: {}
+      });
+    return integration;
+  }
+
+  it('counts each redirect once', async () => {
+    const integration = createLimited('redirect "other@example.net";', {
+      maxRedirectsPerDay: 4
+    });
+    const counts = [];
+    for (let i = 0; i < 5; i++) {
+      const { redirects } = await integration.process();
+      counts.push(redirects.length);
+    }
+
+    assert.deepStrictEqual(counts, [1, 1, 1, 1, 0]);
+  });
+
+  it('counts each notification once', async () => {
+    const integration = createLimited(
+      'require "enotify"; notify "mailto:other@example.net";'
+    );
+    let sent = 0;
+    for (let i = 0; i < 11; i++) {
+      const { notifications } = await integration.process();
+      sent += notifications.length;
+    }
+
+    assert.strictEqual(sent, 10);
+  });
+
+  it('counts a vacation when it is about to be sent, not when the script asks for it', async () => {
+    const integration = createLimited('require "vacation"; vacation "away";', {
+      maxVacationsPerHour: 1
+    });
+    for (let i = 0; i < 3; i++) {
+      const { vacation } = await integration.process();
+      assert.strictEqual(vacation.message, 'away');
+    }
+
+    assert.strictEqual(await integration.isVacationAllowed('alias-1'), true);
+    assert.strictEqual(await integration.isVacationAllowed('alias-1'), false);
+  });
+});
+
+describe('Sieve header changes of a message with 8bit headers', () => {
+  it('keeps the octets of headers it does not change', async () => {
+    const raw = Buffer.concat([
+      Buffer.from('Subject: caf\u00E9\r\n', 'latin1'),
+      Buffer.from('X-Name: J\u00F6rg \u00E0\r\nX-Name: other\r\n\r\nbody\r\n')
+    ]);
+    const added = await new SieveIntegration({}).applyHeaderChanges(raw, [
+      { action: 'add', name: 'X-A', value: '1' }
+    ]);
+    assert.deepStrictEqual(
+      added,
+      Buffer.concat([Buffer.from('X-A: 1\r\n'), raw])
+    );
+    // (a pattern still matches UTF-8 text)
+    const deleted = await new SieveIntegration({}).applyHeaderChanges(raw, [
+      { action: 'delete', name: 'X-Name', values: ['J\u00F6rg \u00E0'] }
+    ]);
+    assert.strictEqual(
+      deleted.toString('latin1'),
+      'Subject: caf\u00E9\r\nX-Name: other\r\n\r\nbody\r\n'
+    );
   });
 });

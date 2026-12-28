@@ -28,6 +28,16 @@ test('createPassword generates argon2 hash for new passwords', async (t) => {
   t.true(result.hash.startsWith('$argon2'));
 });
 
+test('createPassword says how to improve a weak password', async (t) => {
+  const err = await t.throwsAsync(createPassword('abcdefgh12'));
+  t.true(
+    err.message.endsWith(
+      'Add more words that are less common. Avoid common character sequences.'
+    ),
+    `${err.message}`
+  );
+});
+
 test('createPassword generates random password when none provided', async (t) => {
   const result = await createPassword();
   t.true(typeof result === 'object');

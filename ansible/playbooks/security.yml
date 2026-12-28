@@ -43,8 +43,8 @@
       - ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDGLgdif2p3fSQDAOFDklgJNdrCuUtSqI30E6X0QM2lEHwQL8Rju3sRq/x6qoLDrKf3a3kGQC6SKQM34SwvXRlnkLEj5l/FB/QEPNExfFnqWKFi4ptTQG30/AZCwCEkgZIAucWldx7hQlLQpZS3N5hIyuzlm/XJXQ7dPlysT2DG6RZynekePbUCuSVrHu/AkxvXFiwNXhML7cC7BId8rnb362mXJ9KPumJCwG/0gnhVf85oUJtoa4YOXIywGq9OzFW0i6lhHKtWdgbeIrqgyLdhQqauqjXdHX4qeGx3fgZpI5WB6Zep1xXd86/3Qy7dkOMo+FBiBmIDxiiBwYgcfGy0Je6NbB/JyUKROWhwvjWIrjR284sDufkBqdpCwVYxL/yvsO59IoHqM01wYQT4901urJpNoqP0wOnepz+j7bG6o2mAKyF9chRhC5EA+9+qQmK1EWW/8yq/E+HtJxlHmPShHMZsDeRiHngzqiAXc6Zn+0yi0ubA/aagoftcwJlqVd0=
       # shaunwarman SHA256:WPS/46dy50y/7VxWBDy9w0Flnym4IFDYhQJ+JDjKEvU
       - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP4z28b8mpXy03jDeMJxfcukHFztCWgsrzufwA6UVcIY
-    alert_email_sender: "{{ lookup('env', 'ALERT_EMAIL_FROM') | default('mailerdaemon@forwardemail.net', true) }}"
-    alert_email_recipients: "{{ lookup('env', 'ALERT_EMAIL_RECIPIENTS') | default(lookup('env', 'MSMTP_RCPTS') | default('security@forwardemail.net', true), true) }}"
+    alert_email_sender: &alert_email_sender "{{ lookup('env', 'ALERT_EMAIL_FROM') | default('mailerdaemon@forwardemail.net', true) }}"
+    alert_email_recipients: &alert_email_recipients "{{ lookup('env', 'ALERT_EMAIL_RECIPIENTS') | default(lookup('env', 'MSMTP_RCPTS') | default('security@forwardemail.net', true), true) }}"
     twilio_account_sid: "{{ lookup('env', 'TWILIO_ACCOUNT_SID') }}"
     twilio_auth_token: "{{ lookup('env', 'TWILIO_AUTH_TOKEN') }}"
     twilio_from_number: "{{ lookup('env', 'TWILIO_FROM_NUMBER') }}"
@@ -408,6 +408,10 @@
         - open-ports-monitor.timer
         - ssl-certificate-monitor.timer
         - outbound-traffic-monitor.timer
+      # (stopped, or never installed, when it is configured off)
+      when: >-
+        item != 'outbound-traffic-monitor.timer' or
+        (outbound_traffic_monitor_enabled | bool)
 
     - name: Restart disk encryption monitor timer
       systemd:
@@ -1109,6 +1113,9 @@
         owner: root
         group: root
         mode: '0700'
+      tags:
+        - forwardemail-systemd-incident
+        - forwardemail-alert-policy
 
     - name: Deploy root-only systemd incident environment
       ansible.builtin.template:
@@ -2361,6 +2368,9 @@
           are not installed or updated without them
       when: fail2ban_operator_ips | length == 0 and not (fail2ban_operator_ips_none | bool)
   vars:
+    # (the roles below send their emails as the alerts are sent)
+    alert_email_sender: *alert_email_sender
+    alert_email_recipients: *alert_email_recipients
     #
     # kernel tuning and performance optimizations
     #

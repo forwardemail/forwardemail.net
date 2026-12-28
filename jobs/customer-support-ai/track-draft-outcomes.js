@@ -82,17 +82,21 @@ function wordOverlapRatio(a, b) {
     } else {
       // Fetch Sent once and index by in-reply-to/references, rather than
       // re-listing it per unresolved entry.
+      const folders = await forwardEmailClient.listFolders();
+      const sentFolder = folders.find((f) => f.special_use === '\\Sent');
       const sentMessages = await forwardEmailClient.listAllMessages({
-        folder: 'Sent'
+        folder: sentFolder?.path || 'Sent Mail'
       });
 
       const sentByRepliedToId = new Map();
       for (const msg of sentMessages) {
-        const inReplyTo = msg.header_in_reply_to || msg.in_reply_to;
-        const references = Array.isArray(msg.references)
-          ? msg.references
-          : [msg.references].filter(Boolean);
-        for (const id of [inReplyTo, ...references].filter(Boolean)) {
+        // (the API returns references as one space-separated string)
+        const ids = [msg.in_reply_to, msg.references]
+          .filter(Boolean)
+          .join(' ')
+          .split(' ')
+          .filter(Boolean);
+        for (const id of new Set(ids)) {
           if (!sentByRepliedToId.has(id)) sentByRepliedToId.set(id, []);
           sentByRepliedToId.get(id).push(msg);
         }
@@ -103,9 +107,12 @@ function wordOverlapRatio(a, b) {
           let stillInDrafts = false;
           try {
             const draftMsg = await forwardEmailClient.getMessage(entry.draftId);
-            stillInDrafts = (draftMsg.folder || '').toLowerCase() === 'drafts';
-          } catch {
+            stillInDrafts =
+              (draftMsg.folder_path || '').toLowerCase() === 'drafts';
+          } catch (err) {
             // Gone from Drafts (sent or deleted) - expected, not an error.
+            // (anything else, e.g. a network error, is tried again next run)
+            if (err.response?.status !== 404) throw err;
           }
 
           if (stillInDrafts) {
@@ -125,7 +132,12 @@ function wordOverlapRatio(a, b) {
             continue;
           }
 
-          const sentMessage = matches[0];
+          // (a later reply in the same thread references the message too)
+          const match =
+            matches.find((m) => m.in_reply_to === entry.originalMessageId) ||
+            matches[0];
+          // (a list has no message text)
+          const sentMessage = await forwardEmailClient.getMessage(match.id);
           const sentText = stripQuotedReply(
             sentMessage.nodemailer?.text || sentMessage.text || ''
           );

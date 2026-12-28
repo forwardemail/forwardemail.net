@@ -119,7 +119,7 @@ async function encryptMessageSMIME(certPem, raw) {
     .map((line) => line.join('\r\n'))
     .join('\r\n');
   const contentToEncrypt = Buffer.concat([
-    Buffer.from(bodyHeadersStr + '\r\n\r\n'),
+    Buffer.from(bodyHeadersStr + '\r\n\r\n', 'binary'),
     body
   ]);
 
@@ -163,7 +163,7 @@ async function encryptMessageSMIME(certPem, raw) {
   const headersStr = headers.map((line) => line.join('\r\n')).join('\r\n');
 
   return Buffer.concat([
-    Buffer.from(headersStr + '\r\n\r\n'),
+    Buffer.from(headersStr + '\r\n\r\n', 'binary'),
     Buffer.from(formattedBase64 + '\r\n')
   ]);
 }

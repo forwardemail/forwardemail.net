@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const punycode = require('node:punycode');
+
 const mongoose = require('mongoose');
 
 const SMTPError = require('#helpers/smtp-error');
@@ -102,7 +104,9 @@ async function aggregateDailyCounts(Emails, domainId, from, end) {
         domain: domainId,
         created_at: { $gte: from, $lt: end },
         status: { $in: DELIVERED_STATUSES },
-        is_bounce: { $ne: true }
+        is_bounce: { $ne: true },
+        // (counted apart, see `countSmtpMessages`)
+        is_internal: { $ne: true }
       }
     },
     {
@@ -272,6 +276,27 @@ async function getAccountDomainIds({ accountId, Domains, Users, client }) {
 }
 
 /**
+ * Count the messages that use up a threshold: all but bounces, auto-replies
+ * and mail that only went to the sender's own domains, or only the latter
+ * (which has an allowance of its own, see `isInternalMessage`).
+ *
+ * @param {Object} Emails - Emails model
+ * @param {Object} query - Whose messages, and since when
+ * @param {boolean} [isInternal] - Count mail to the sender's own domains
+ * @returns {Promise<number>} Number of messages
+ */
+async function countSmtpMessages(Emails, query, isInternal = false) {
+  // (two counts, so both are answered from an index alone)
+  const [internal, all] = await Promise.all([
+    Emails.countDocuments({ ...query, is_internal: true }),
+    isInternal
+      ? 0
+      : Emails.countDocuments({ ...query, is_bounce: { $ne: true } })
+  ]);
+  return isInternal ? internal : Math.max(0, all - internal);
+}
+
+/**
  * Get the daily thresholds and today's counts that apply to a user sending
  * from a domain.
  *
@@ -301,6 +326,8 @@ async function getAccountDomainIds({ accountId, Domains, Users, client }) {
  * @param {Object} options.Emails - Emails model
  * @param {Object} [options.client] - Redis client
  * @param {Date} [options.now] - Current time
+ * @param {boolean} [options.isInternal] - Whether the message only goes to the
+ *   sender's own domains (which is counted apart, see `countSmtpMessages`)
  * @returns {Promise<Object>} `{ isBlocked }`, `{ isExempt }` or the limits
  *   and counts
  */
@@ -311,7 +338,8 @@ async function getSmtpSendingLimits({
   Domains,
   Emails,
   client,
-  now = new Date()
+  now = new Date(),
+  isInternal = false
 }) {
   const start = getSmtpDayStart(now);
   const adminIds = getAdminIds(domain);
@@ -380,22 +408,22 @@ async function getSmtpSendingLimits({
   const today = { $gte: start };
   const [userCount, domainCount, accountCount, dailyCounts] = await Promise.all(
     [
-      Emails.countDocuments({
-        user: user._id,
-        is_bounce: { $ne: true },
-        created_at: today
-      }),
-      Emails.countDocuments({
-        domain: domain._id,
-        is_bounce: { $ne: true },
-        created_at: today
-      }),
+      countSmtpMessages(
+        Emails,
+        { user: user._id, created_at: today },
+        isInternal
+      ),
+      countSmtpMessages(
+        Emails,
+        { domain: domain._id, created_at: today },
+        isInternal
+      ),
       accountDomainIds.length > 1
-        ? Emails.countDocuments({
-            domain: { $in: accountDomainIds },
-            is_bounce: { $ne: true },
-            created_at: today
-          })
+        ? countSmtpMessages(
+            Emails,
+            { domain: { $in: accountDomainIds }, created_at: today },
+            isInternal
+          )
         : null,
       getDailyCounts({ domain, Domains, Emails, client, start })
     ]
@@ -467,9 +495,50 @@ function getSmtpEffectiveLimit(limits) {
 }
 
 //
+// Which threshold was reached, with its count, so the alert does not blame
+// the sender for mail of others (or for a domain that is still ramping up)
+//
+function getReachedThreshold(limits, { domain, isInternal }, locale) {
+  const numbers = (...values) =>
+    values.map((value) => value.toLocaleString(locale));
+  if (isInternal)
+    return [
+      'SMTP_THRESHOLD_REACHED_INTERNAL',
+      ...(limits.userCount >= limits.userLimit
+        ? numbers(limits.userCount, limits.userLimit)
+        : limits.domainCount >= limits.domainLimit
+        ? numbers(limits.domainCount, limits.domainLimit)
+        : numbers(limits.accountCount, limits.accountLimit))
+    ];
+  if (limits.userCount >= limits.userLimit)
+    return [
+      'SMTP_THRESHOLD_REACHED_USER',
+      ...numbers(limits.userCount, limits.userLimit)
+    ];
+  const name = punycode.toASCII(domain.name || '');
+  if (limits.accountCount >= limits.accountLimit)
+    return [
+      'SMTP_THRESHOLD_REACHED_ACCOUNT',
+      name,
+      ...numbers(limits.accountCount, limits.accountLimit)
+    ];
+  return [
+    'SMTP_THRESHOLD_REACHED_DOMAIN',
+    name,
+    ...numbers(limits.domainCount, limits.domainLimit)
+  ];
+}
+
+function translateReached(limits, options, locale) {
+  const [phrase, ...args] = getReachedThreshold(limits, options, locale);
+  return i18n.translate(phrase, locale, ...args);
+}
+
+//
 // Alert the domain's admins that a threshold was reached (deduplicated)
 //
-function alertThresholdReached({ domain, client, Domains }) {
+function alertThresholdReached(options, limits) {
+  const { domain, client, Domains } = options;
   if (!client) return;
   const alertKey = `${config.smtpLimitNamespace}:rate_alert:${domain._id}`;
   client
@@ -488,11 +557,15 @@ function alertThresholdReached({ domain, client, Domains }) {
             },
             locals: {
               locale,
-              message: i18n.translate(
+              message: `<p>${i18n.translate(
                 'SMTP_THRESHOLD_REACHED_MESSAGE',
                 locale,
                 SMTP_LIMITS_URL
-              )
+              )}</p><p class="mb-0">${translateReached(
+                limits,
+                options,
+                locale
+              )}</p>`
             }
           })
       );
@@ -525,7 +598,7 @@ async function enforceSmtpSendingLimits(options) {
     limits.accountCount >= limits.accountLimit
   ) {
     // (not while the domain's history is being computed)
-    if (!limits.isHistoryPending) alertThresholdReached(options);
+    if (!limits.isHistoryPending) alertThresholdReached(options, limits);
     throw new SMTPError('Rate limit exceeded', {
       responseCode: 421,
       bounceCategory: 'rate'
@@ -538,6 +611,8 @@ async function enforceSmtpSendingLimits(options) {
 module.exports = getSmtpSendingLimits;
 module.exports.getSmtpSendingLimits = getSmtpSendingLimits;
 module.exports.enforceSmtpSendingLimits = enforceSmtpSendingLimits;
+module.exports.countSmtpMessages = countSmtpMessages;
+module.exports.getAccountDomainIds = getAccountDomainIds;
 module.exports.getDomainBaseline = getDomainBaseline;
 module.exports.aggregateDailyCounts = aggregateDailyCounts;
 module.exports.getAdminIds = getAdminIds;

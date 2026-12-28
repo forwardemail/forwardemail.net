@@ -68,11 +68,19 @@ async function port(ctx) {
       if (isBase64(port)) {
         try {
           port = decrypt(
-            Buffer.from(port, 'base64').toString('hex'),
+            Buffer.from(port, 'base64').toString('utf8'),
             env.TXT_ENCRYPTION_KEY
           );
         } catch (err) {
           ctx.logger.debug(err);
+          try {
+            port = decrypt(
+              Buffer.from(port, 'base64').toString('hex'),
+              env.TXT_ENCRYPTION_KEY
+            );
+          } catch (err) {
+            ctx.logger.debug(err);
+          }
         }
       }
     }

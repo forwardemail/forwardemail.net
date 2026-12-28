@@ -13,6 +13,7 @@ const Domains = require('#models/domains');
 const config = require('#config');
 const i18n = require('#helpers/i18n');
 const logger = require('#helpers/logger');
+const { isTemporaryDnsError } = require('#helpers/is-retryable-error');
 
 const HTTP_RETRY_ERROR_CODES = new Set([
   'ETIMEDOUT',
@@ -81,7 +82,10 @@ async function getMaxForwardedAddresses(
     // superagent inside of the smtp-server will retry on 408 error code
     // therefore if it is a DNS error, then send that retry code
     // otherwise send a bad request error with the error
-    if (err.code && HTTP_RETRY_ERROR_CODES.has(err.code))
+    if (
+      (err.code && HTTP_RETRY_ERROR_CODES.has(err.code)) ||
+      isTemporaryDnsError(err)
+    )
       throw Boom.clientTimeout(err);
     throw Boom.badRequest(err);
   }

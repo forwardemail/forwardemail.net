@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { Buffer } = require('node:buffer');
+
 const test = require('ava');
 
 const {
@@ -204,5 +206,30 @@ test('a malformed filename* escape does not throw', (t) => {
       "attachment; filename*=UTF-8''Arch%20Tickets.pdf"
     ),
     'Arch Tickets.pdf'
+  );
+});
+
+test('folding a long line keeps an emoji whole wherever it is', (t) => {
+  for (let offset = 60; offset <= 160; offset++) {
+    const line = `SUMMARY:${'a'.repeat(offset)}\u{1F389}\u{1F389} party`;
+    const stored = Buffer.from(quoteICSFilenames(line), 'utf8').toString(
+      'utf8'
+    );
+    t.is(stored.replace(/\r\n /g, ''), line);
+    t.true(stored.split('\r\n').every((l) => l.length <= 75));
+  }
+});
+
+test('text of an event with "filename=" in it is not changed', (t) => {
+  for (const line of [
+    'DESCRIPTION:Get https://x.example/dl?filename=a.pdf and go to room 5',
+    'DESCRIPTION:see\\;filename=a b',
+    'URL;VALUE=URI:https://x.example/dl;filename=a b'
+  ])
+    t.is(quoteICSFilenames(line), line);
+
+  t.is(
+    quoteICSFilenames('ATTACH;X-A="b:c";filename=a b.pdf;SIZE=1:https://x'),
+    'ATTACH;X-A="b:c";FILENAME="a b.pdf";SIZE=1:https://x'
   );
 });

@@ -53,7 +53,11 @@ async function onMove(mailboxId, update, session, fn) {
             id: session.id,
             user: session.user,
             remoteAddress: session.remoteAddress,
-            selected: session.selected
+            // (the list of uids is not read, and can be that of a large mailbox)
+            selected: session.selected && {
+              ...session.selected,
+              uidList: undefined
+            }
           },
           mailboxId,
           update
@@ -225,7 +229,6 @@ async function onMove(mailboxId, update, session, fn) {
 
     const sourceUid = [];
     const destinationUid = [];
-    const ops = [];
     const expungeEntries = [];
     const existEntries = [];
 
@@ -283,13 +286,6 @@ async function onMove(mailboxId, update, session, fn) {
     }
 
     const { specialUse, retention, _id } = targetMailbox;
-    // Increment target mailbox modifyIndex so CONDSTORE/QRESYNC clients
-    // watching the target mailbox detect the newly arrived messages.
-    // Without this, HIGHESTMODSEQ stays unchanged and clients issuing
-    // FETCH ... (CHANGEDSINCE <old>) would miss the moved messages.
-    const modifyIndex = targetMailbox.modifyIndex + 1;
-    let { uidNext } = targetMailbox;
-
     //
     // Single-message fast path: use .get() when condition resolves to a
     // single row (condition._id or condition.uid.$eq). Most common MOVE
@@ -308,117 +304,134 @@ async function onMove(mailboxId, update, session, fn) {
       sort: isSingleMessage ? undefined : 'uid'
     });
 
-    const stmt = session.db.prepare(sql.query);
-    const rows = isSingleMessage
-      ? (() => {
-          const row = stmt.get(sql.values);
-          return row ? [row] : [];
-        })()
-      : [...stmt.iterate(sql.values)];
+    session.db
+      .transaction(() => {
+        const stmt = session.db.prepare(sql.query);
+        const rows = isSingleMessage
+          ? (() => {
+              const row = stmt.get(sql.values);
+              return row ? [row] : [];
+            })()
+          : [...stmt.iterate(sql.values)];
 
-    for (const m of rows) {
-      // add to source uid array
-      sourceUid.push(m.uid);
-      destinationUid.push(uidNext);
+        if (rows.length === 0) return;
 
-      const flags = new Set(
-        (decodeMetadata(m.flags, recursivelyParse) || []).map((f) =>
-          typeof f === 'string'
-            ? f
-            : Buffer.isBuffer(f)
-            ? f.toString()
-            : String(f)
-        )
-      );
-
-      // update message
-      const exp = typeof retention === 'number' ? retention !== 0 : false;
-      const rdate = new Date(Date.now() + (retention || 0));
-
-      const sql = builder.build({
-        type: 'update',
-        table: 'Messages',
-        condition: {
-          _id: m._id
-        },
-        modifier: {
-          $set: prepareQuery(Messages.mapping, {
-            mailbox: _id,
-            uid: uidNext,
-            exp,
-            rdate,
-            modseq: modifyIndex,
-            junk: specialUse === '\\Junk',
-            remoteAddress: session.remoteAddress,
-            transaction: 'MOVE',
-            searchable: !flags.has('\\Deleted')
-          })
-        }
-      });
-
-      // NOTE: otherwise we get the error:
-      // > "This database connection is busy executing a query"
-      // session.db.prepare(sql.query).run(sql.values);
-
-      ops.push([sql.query, sql.values]);
-
-      expungeEntries.push({
-        ignore: session.id,
-        command: 'EXPUNGE',
-        uid: m.uid,
-        // modseq is needed to avoid updating mailbox entry
-        modseq: mailbox.modifyIndex || 1,
-        unseen: boolean(m.unseen),
-        idate: new Date(m.idate),
-        mailbox: mailbox._id,
-        message: new mongoose.Types.ObjectId(m._id),
-        thread: new mongoose.Types.ObjectId(m.thread)
-      });
-
-      existEntries.push({
-        command: 'EXISTS',
-        uid: uidNext,
-        unseen: !flags.has('\\Seen'),
-        // TODO: set `modseq` equal to modifyIndex + 1 of target mailbox (?)
-        idate: new Date(m.idate),
-        mailbox: _id,
-        message: new mongoose.Types.ObjectId(m._id),
-        thread: new mongoose.Types.ObjectId(m.thread),
-        junk: specialUse === '\\Junk'
-      });
-
-      // increment uid next by one
-      uidNext++;
-    }
-
-    if (ops.length > 0) {
-      // store on target mailbox the final value of `uidNext` and `modifyIndex`
-      {
-        const sql = builder.build({
-          type: 'update',
-          table: 'Mailboxes',
-          condition: {
-            _id: _id.toString()
-          },
-          modifier: {
-            $set: {
-              uidNext,
-              modifyIndex
+        //
+        // Read again here: requests that run at the same time (e.g. a bulk move
+        // in webmail) have all read the mailbox above before any of them wrote
+        // to it, and would give their messages the same uids
+        //
+        const target = session.db
+          .prepare(
+            'select uidNext, modifyIndex from Mailboxes where _id = $id;'
+          )
+          .get({ id: _id.toString() });
+        // (the mailbox was deleted meanwhile)
+        if (!target)
+          throw new IMAPError(
+            i18n.translate('IMAP_MAILBOX_DOES_NOT_EXIST', session.user.locale),
+            {
+              imapResponse: 'TRYCREATE'
             }
-          }
-        });
-        ops.push([sql.query, sql.values]);
-      }
+          );
 
-      // perform db operations
-      session.db
-        .transaction((ops) => {
-          for (const op of ops) {
-            session.db.prepare(op[0]).run(op[1]);
-          }
-        })
-        .immediate(ops);
-    }
+        let { uidNext } = target;
+        // Increment target mailbox modifyIndex so CONDSTORE/QRESYNC clients
+        // watching the target mailbox detect the newly arrived messages.
+        // Without this, HIGHESTMODSEQ stays unchanged and clients issuing
+        // FETCH ... (CHANGEDSINCE <old>) would miss the moved messages.
+        const modifyIndex = target.modifyIndex + 1;
+
+        for (const m of rows) {
+          // add to source uid array
+          sourceUid.push(m.uid);
+          destinationUid.push(uidNext);
+
+          const flags = new Set(
+            (decodeMetadata(m.flags, recursivelyParse) || []).map((f) =>
+              typeof f === 'string'
+                ? f
+                : Buffer.isBuffer(f)
+                ? f.toString()
+                : String(f)
+            )
+          );
+
+          // update message
+          const exp = typeof retention === 'number' ? retention !== 0 : false;
+          const rdate = new Date(Date.now() + (retention || 0));
+
+          const sql = builder.build({
+            type: 'update',
+            table: 'Messages',
+            condition: {
+              _id: m._id
+            },
+            modifier: {
+              $set: prepareQuery(Messages.mapping, {
+                mailbox: _id,
+                uid: uidNext,
+                exp,
+                rdate,
+                modseq: modifyIndex,
+                junk: specialUse === '\\Junk',
+                remoteAddress: session.remoteAddress,
+                transaction: 'MOVE',
+                searchable: !flags.has('\\Deleted')
+              })
+            }
+          });
+
+          session.db.prepare(sql.query).run(sql.values);
+
+          expungeEntries.push({
+            ignore: session.id,
+            command: 'EXPUNGE',
+            uid: m.uid,
+            // modseq is needed to avoid updating mailbox entry
+            modseq: mailbox.modifyIndex || 1,
+            unseen: boolean(m.unseen),
+            idate: new Date(m.idate),
+            mailbox: mailbox._id,
+            message: new mongoose.Types.ObjectId(m._id),
+            thread: new mongoose.Types.ObjectId(m.thread)
+          });
+
+          existEntries.push({
+            command: 'EXISTS',
+            uid: uidNext,
+            unseen: !flags.has('\\Seen'),
+            // TODO: set `modseq` equal to modifyIndex + 1 of target mailbox (?)
+            idate: new Date(m.idate),
+            mailbox: _id,
+            message: new mongoose.Types.ObjectId(m._id),
+            thread: new mongoose.Types.ObjectId(m.thread),
+            junk: specialUse === '\\Junk'
+          });
+
+          // increment uid next by one
+          uidNext++;
+        }
+
+        // store on target mailbox the final value of `uidNext` and `modifyIndex`
+        {
+          const sql = builder.build({
+            type: 'update',
+            table: 'Mailboxes',
+            condition: {
+              _id: _id.toString()
+            },
+            modifier: {
+              $set: {
+                uidNext,
+                modifyIndex
+              }
+            }
+          });
+          session.db.prepare(sql.query).run(sql.values);
+        }
+      })
+      .immediate();
 
     // send response
     const response = {

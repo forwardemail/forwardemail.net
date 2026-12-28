@@ -214,8 +214,13 @@ class TunnelWebSocketHandler {
   }
 
   async _onUpgrade(request, socket, head) {
-    const { pathname } = url.parse(request.url);
-    // (other paths belong to the API WebSocket, which answers them)
+    let pathname;
+    try {
+      ({ pathname } = url.parse(request.url));
+    } catch {}
+
+    // (other paths, and a URL that cannot be parsed, belong to the API
+    // WebSocket, which answers them)
     if (pathname !== WS_PATH) return;
 
     socket.on('error', () => socket.destroy());

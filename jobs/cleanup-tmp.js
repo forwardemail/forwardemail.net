@@ -54,18 +54,21 @@ graceful.listen();
       const subject = `${TMP_DIR} on ${os.hostname()} (${IP_ADDRESS}) is ${bytes(
         size
       )}`;
-      emailHelper({
-        template: 'alert',
-        message: {
-          to: config.alertsEmail,
-          subject
-        },
-        locals: {
-          message: subject
-        }
-      })
-        .then()
-        .catch((err) => logger.error(err));
+      // (awaited, as the process exits once the files are removed)
+      try {
+        await emailHelper({
+          template: 'alert',
+          message: {
+            to: config.alertsEmail,
+            subject
+          },
+          locals: {
+            message: subject
+          }
+        });
+      } catch (err) {
+        await logger.error(err);
+      }
     }
 
     const dirents = await fs.promises.readdir(TMP_DIR, {

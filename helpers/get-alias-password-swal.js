@@ -74,7 +74,26 @@ async function getAliasPasswordSwal(
   const smtpTLS =
     !env.SMTP_ALLOW_INSECURE_AUTH || config.env === 'production' ? 3 : 2;
   const thunderbirdQRCode = await QRCode.toDataURL(
-    `[1,[1,1],[0,"${env.IMAP_HOST}",${env.IMAP_PORT},${imapTLS},1,"${username}","${username}","${password}"],[[[0,"${env.SMTP_HOST}",${env.SMTP_PORT},${smtpTLS},1,"${username}","${password}"],["${username}","${name}"]]]]`,
+    JSON.stringify([
+      1,
+      [1, 1],
+      [
+        0,
+        env.IMAP_HOST,
+        env.IMAP_PORT,
+        imapTLS,
+        1,
+        username,
+        username,
+        password
+      ],
+      [
+        [
+          [0, env.SMTP_HOST, env.SMTP_PORT, smtpTLS, 1, username, password],
+          [username, name]
+        ]
+      ]
+    ]),
     {
       margin: 0,
       width: 200

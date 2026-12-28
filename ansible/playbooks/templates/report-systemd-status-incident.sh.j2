@@ -401,9 +401,11 @@ issue_is_owned() {
   if (( issue_number == 0 )); then
     return 1
   fi
-  github_api 'get_issue' GET "/repos/${REPOSITORY_OWNER}/${REPOSITORY_NAME}/issues/${issue_number}" '' '200 404' || return 1
-  if [[ "$(jq -r '.message // empty' "$RESPONSE_FILE" 2>/dev/null)" == 'Not Found' ]]; then
-    return 1
+  github_api 'get_issue' GET "/repos/${REPOSITORY_OWNER}/${REPOSITORY_NAME}/issues/${issue_number}" '' '200 404 410' || return 1
+  # (an issue that a maintainer deleted has a message in place of a number)
+  if [[ "$(jq -r 'if .number then "" else .message // "" end' "$RESPONSE_FILE" 2>/dev/null)" ]]; then
+    printf 'missing'
+    return 0
   fi
   state=$(jq -r '.state // empty' "$RESPONSE_FILE" 2>/dev/null) || return 1
   body=$(jq -r '.body // empty' "$RESPONSE_FILE" 2>/dev/null) || return 1
@@ -464,10 +466,10 @@ maintain_open_incident() {
 
   (( issue_number > 0 )) || return 1
   issue_state=$(issue_is_owned) || return 1
-  if [[ "$issue_state" == 'closed' ]]; then
+  if [[ "$issue_state" == 'closed' || "$issue_state" == 'missing' ]]; then
     # Upptime selects incidents by labels alone.  If it closes this marker-owned
     # process incident during an unrelated monitor transition, replace it while
-    # the process remains unhealthy.
+    # the process remains unhealthy.  So too if a maintainer deleted it.
     issue_number=0
     opened_at=0
     ensure_open_incident
@@ -499,6 +501,8 @@ resolve_incident() {
 
   ensure_required_repository_labels || return 1
   issue_state=$(issue_is_owned) || issue_state=''
+  # A deleted issue has nothing left to resolve.
+  [[ "$issue_state" != 'missing' ]] || return 0
   [[ "$issue_state" == 'open' || "$issue_state" == 'closed' ]] || return 1
   ensure_issue_has_required_labels || return 1
   if [[ "$issue_state" == 'closed' ]]; then

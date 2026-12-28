@@ -16,7 +16,9 @@ const dayjs = require('dayjs-with-plugins');
 const falso = require('@ngneat/falso');
 const mongoose = require('mongoose');
 const ms = require('ms');
+const revHash = require('rev-hash');
 const test = require('ava');
+const { JSDOM } = require('jsdom');
 
 const utils = require('../utils');
 
@@ -394,4 +396,115 @@ test('a log of a domain the user is not an admin of is not shown', async (t) => 
 test('a log id that is no id is a bad request, not an error', async (t) => {
   const res = await t.context.web.get('/en/my-account/logs/zzz');
   t.is(res.status, 400);
+});
+
+test('the logs of an alias name’s previous owner are not shown', async (t) => {
+  const { user, other } = t.context;
+  const vanity = await t.context.domainFactory
+    .withState({
+      name: `vanity-${randomUUID()}.example.com`,
+      members: [
+        { user: other._id, group: 'admin' },
+        { user: user._id, group: 'user' }
+      ],
+      plan: 'team',
+      is_global: true,
+      skip_verification: true
+    })
+    .create();
+  const address = `foo@${vanity.name}`;
+  const createOwnLog = async (subject, createdAt) => {
+    const _id = new mongoose.Types.ObjectId();
+    await Logs.collection.insertOne({
+      _id,
+      id: _id.toString(),
+      hash: randomUUID(),
+      is_restricted: true,
+      domains: [vanity._id],
+      domains_checked_at: new Date(),
+      keywords: [revHash(address)],
+      message: 'delivered',
+      created_at: createdAt,
+      updated_at: createdAt,
+      meta: {
+        level: 'info',
+        app: { hostname: env.MX1_HOST },
+        info: { response: '250 OK', forwardedFor: address },
+        session: {
+          id: randomUUID(),
+          fingerprint: randomUUID(),
+          envelope: {
+            mailFrom: { address: 'sender@sender.example.net' },
+            rcptTo: [{ address }]
+          },
+          headers: { Subject: subject, To: address, 'Message-ID': subject }
+        }
+      }
+    });
+    return _id.toString();
+  };
+
+  // the name was someone else's an hour ago
+  const before = await createOwnLog(
+    'previous-owner-subject',
+    dayjs().subtract(1, 'hour').toDate()
+  );
+  await t.context.aliasFactory
+    .withState({
+      name: 'foo',
+      user: user._id,
+      domain: vanity._id,
+      recipients: [user.email]
+    })
+    .create();
+  const after = await createOwnLog(
+    'new-owner-subject',
+    dayjs().add(1, 'second').toDate()
+  );
+
+  const list = await t.context.web.get('/en/my-account/logs');
+  t.is(list.status, 200);
+  t.true(list.text.includes('new-owner-subject'));
+  t.false(list.text.includes('previous-owner-subject'));
+
+  let res = await t.context.web.get(`/en/my-account/logs/${after}`);
+  t.is(res.status, 200);
+  t.true(res.text.includes('new-owner-subject'));
+  res = await t.context.web.get(`/en/my-account/logs/${before}`);
+  t.false(res.text.includes('previous-owner-subject'));
+});
+
+test('the filters only offer codes and categories of the user’s own logs', async (t) => {
+  // (every user is a member of a global domain)
+  const vanity = await t.context.domainFactory
+    .withState({
+      name: `vanity-${randomUUID()}.example.com`,
+      members: [{ user: t.context.other._id, group: 'admin' }],
+      plan: 'team',
+      is_global: true,
+      skip_verification: true
+    })
+    .create();
+  await createLog(t, {
+    message: 'failed',
+    err: { message: 'failed', responseCode: 552 },
+    bounce_category: 'capacity'
+  });
+  await createLog(t, {
+    message: 'failed',
+    domains: [vanity._id],
+    err: { message: 'failed', responseCode: 554 },
+    bounce_category: 'virus'
+  });
+
+  const res = await t.context.web.get('/en/my-account/logs');
+  t.is(res.status, 200);
+  const { document } = new JSDOM(res.text).window;
+  const codes = new Set(
+    [...document.querySelectorAll('input, option')].map((el) => el.value)
+  );
+  t.true(codes.has('552'));
+  t.false(codes.has('554'));
+  t.true(res.text.includes('bounce_category=capacity'));
+  t.false(res.text.includes('bounce_category=virus'));
 });

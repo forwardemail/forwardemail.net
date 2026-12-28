@@ -83,22 +83,7 @@ async function mapper(id) {
 
 (async () => {
   await setupMongoose();
-  await pMapSeries(subscriptionIds, async (id) => {
-    const distinctUsers = await Payments.distinct('user', {
-      [config.userFields.paypalSubscriptionID]: id
-    });
-    if (distinctUsers.length > 1)
-      throw new Error(
-        `paypal subscription id ${id} had payments with different user ids`
-      );
-  });
 
-  const ids = await Users.distinct(config.userFields.paypalPayerID, {
-    [config.userFields.paypalPayerID]: { $exists: true }
-  });
-  await pMapSeries(ids, mapper);
-
-  // check for payments that have the same paypal_subscription_id but different user
   const subscriptionIds = await Payments.distinct(
     config.userFields.paypalSubscriptionID,
     {
@@ -133,5 +118,24 @@ async function mapper(id) {
     // Continue with database subscriptions only
   }
 
+  // check for payments that have the same paypal_subscription_id but different user
+  await pMapSeries(subscriptionIds, async (id) => {
+    const distinctUsers = await Payments.distinct('user', {
+      [config.userFields.paypalSubscriptionID]: id
+    });
+    if (distinctUsers.length > 1)
+      throw new Error(
+        `paypal subscription id ${id} had payments with different user ids`
+      );
+  });
+
+  const ids = await Users.distinct(config.userFields.paypalPayerID, {
+    [config.userFields.paypalPayerID]: { $exists: true }
+  });
+  await pMapSeries(ids, mapper);
+
   process.exit(0);
-})();
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

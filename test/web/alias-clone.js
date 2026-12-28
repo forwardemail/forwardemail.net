@@ -536,9 +536,9 @@ test('a clone is refused when the domain has no room for the copy', async (t) =>
   const { alias, domain, pass } = t.context;
   await fillMailbox(t);
   await Aliases.updateOne({ _id: alias._id }, { $set: { storage_used: 1000 } });
-  await Domains.updateOne(
-    { _id: domain._id },
-    { $set: { max_quota_per_alias: 1500 } }
+  await Users.updateOne(
+    { _id: t.context.user._id },
+    { $set: { [config.userFields.maxQuotaPerAlias]: 1500 } }
   );
 
   const res = await post(t, { name: 'copy', password: pass });
@@ -547,6 +547,30 @@ test('a clone is refused when the domain has no room for the copy', async (t) =>
   t.is(await Aliases.countDocuments({ domain: domain._id, name: 'copy' }), 0);
   t.is(await t.context.countQueued(), 0);
   t.is(await t.context.sqlite.client.get(`clone_check:${domain.id}`), null);
+});
+
+test('the default quota of an alias is for each alias, not for all of the domain', async (t) => {
+  const { alias, domain, pass } = t.context;
+  await fillMailbox(t);
+  await Aliases.updateOne({ _id: alias._id }, { $set: { storage_used: 1000 } });
+
+  // (the copy would be over its own quota)
+  await Domains.updateOne(
+    { _id: domain._id },
+    { $set: { max_quota_per_alias: 900 } }
+  );
+  let res = await post(t, { name: 'copy', password: pass });
+  t.is(res.status, 400);
+  t.true(res.body.message.includes('not enough storage left'));
+  t.is(await t.context.countQueued(), 0);
+
+  await Domains.updateOne(
+    { _id: domain._id },
+    { $set: { max_quota_per_alias: 1500 } }
+  );
+  res = await post(t, { name: 'copy', password: pass });
+  t.is(res.status, 200);
+  t.is(await t.context.countQueued(), 1);
 });
 
 test('a clone whose request was cut off is kept for the worker', async (t) => {

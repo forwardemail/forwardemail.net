@@ -507,8 +507,6 @@ module.exports = (redis) => ({
     //       <https://github.com/pugjs/pug/issues/2899>
     //       <https://github.com/whatwg/html/issues/2369>
     app.use(async (ctx, next) => {
-      if (ctx.method !== 'GET') return next();
-
       const nonce =
         config.env === 'test'
           ? 'deadbeefcafeface0123456789abcdef'

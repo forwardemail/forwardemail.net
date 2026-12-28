@@ -6,6 +6,8 @@
 const punycode = require('node:punycode');
 
 const Boom = require('@hapi/boom');
+const humanize = require('humanize-string');
+const titleize = require('titleize');
 
 function ensureUpgradedPlan(ctx, next) {
   if (
@@ -21,11 +23,13 @@ function ensureUpgradedPlan(ctx, next) {
   )
     return next();
 
+  // (the plan an account pays for covers its domains)
+  const isPaid = ctx.state.user.plan !== 'free';
   const redirectTo = ctx.state.domain
     ? ctx.state.l(
         `/my-account/domains/${punycode.toASCII(
           ctx.state.domain.name
-        )}/billing?plan=enhanced_protection`
+        )}/billing?plan=${isPaid ? ctx.state.user.plan : 'enhanced_protection'}`
       )
     : ctx.state.l(`/my-account/billing/upgrade?plan=enhanced_protection`);
 
@@ -52,8 +56,28 @@ function ensureUpgradedPlan(ctx, next) {
             ctx.state.domain.name
           )}/aliases/new`))
   ) {
-    swal.title = ctx.state.t('Unlock this feature');
-    swal.html = `
+    // (the same as app/views/my-account/domains/_modal-upgrade.pug)
+    swal.title = ctx.state.t(
+      isPaid ? 'Important step required' : 'Unlock this feature'
+    );
+    const link = `
+      <br />
+      <br />
+      <a class="btn btn-dark btn-lg btn-block" href="${redirectTo}">${ctx.state.t(
+      isPaid ? 'Enable Feature' : 'Upgrade Now'
+    )}</a>`;
+    swal.html = isPaid
+      ? `
+      ${ctx.state.t(
+        'Your current plan includes this feature at no extra cost.'
+      )}
+      ${ctx.state.t(
+        'To access it for this domain, you need to click "Change Plan" &rarr; "<span class="notranslate">%s</span>", and then follow setup instructions.',
+        titleize(humanize(ctx.state.user.plan))
+      )}
+      ${link}
+    `.trim()
+      : `
       <strong>${ctx.state.t(
         'You are currently on the free plan, which requires your aliases to be managed in DNS records.'
       )}</strong>
@@ -76,6 +100,7 @@ function ensureUpgradedPlan(ctx, next) {
         '<a href="https://www.youtube.com/watch?v=N6zjv40zuIY" rel="noopener noreferrer" target="_blank" class="text-decoration-underline text-danger font-weight-bold">Click to watch our product tour</a>.',
         ctx.state.l('/private-business-email')
       )}
+      ${link}
     `.trim();
   }
 

@@ -74,7 +74,20 @@ async function createServer(
   t,
   { maxSessions = Number.POSITIVE_INFINITY, greeting, dataDelay = 300 } = {}
 ) {
-  const stats = { connections: 0, refused: 0, active: 0, maxActive: 0 };
+  const stats = {
+    connections: 0,
+    refused: 0,
+    active: 0,
+    // (sessions whose message is not answered yet: a session that is over for
+    // the sender may stay open here for a moment)
+    sending: 0,
+    maxSending: 0
+  };
+  const answered = (session) => {
+    if (session.isSending) stats.sending--;
+    session.isSending = false;
+  };
+
   const server = new SMTPServer({
     disabledCommands: ['AUTH', 'STARTTLS'],
     logger: false,
@@ -99,12 +112,15 @@ async function createServer(
       }
 
       stats.active++;
-      stats.maxActive = Math.max(stats.maxActive, stats.active);
+      stats.sending++;
+      stats.maxSending = Math.max(stats.maxSending, stats.sending);
+      session.isSending = true;
       session.counted = true;
       fn();
     },
     onClose(session) {
       if (session.counted) stats.active--;
+      answered(session);
     },
     onData(stream, session, fn) {
       stream.pipe(
@@ -116,7 +132,10 @@ async function createServer(
       );
       stream.on('end', () => {
         // keep the session open for a while (like a real delivery)
-        delay(dataDelay).then(() => fn());
+        delay(dataDelay).then(() => {
+          answered(session);
+          fn();
+        });
       });
     }
   });
@@ -221,7 +240,7 @@ test.serial(
       'every message is delivered'
     );
     t.is(stats.refused, 0);
-    t.true(stats.maxActive <= 3, `${stats.maxActive} sessions at once`);
+    t.true(stats.maxSending <= 3, `${stats.maxSending} sessions at once`);
 
     // every session was released
     const count = await t.context.client.zcard(
@@ -268,8 +287,8 @@ test.serial(
     );
     t.true(results.every((r) => r.status === 'fulfilled'));
     t.true(
-      stats.maxActive <= config.smtpSessionLimitBackoffMax,
-      `${stats.maxActive} sessions at once`
+      stats.maxSending <= config.smtpSessionLimitBackoffMax,
+      `${stats.maxSending} sessions at once`
     );
   }
 );
@@ -325,8 +344,8 @@ test.serial(
     );
     t.true(results.every((r) => r.status === 'fulfilled'));
     t.true(
-      stats.maxActive > config.smtpSessionLimitBackoffMax,
-      `${stats.maxActive} sessions at once`
+      stats.maxSending > config.smtpSessionLimitBackoffMax,
+      `${stats.maxSending} sessions at once`
     );
   }
 );

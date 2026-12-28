@@ -97,7 +97,7 @@ async function updateStorageUsed(id, client) {
         // to do so, which ran five queries, one a sum over every alias of
         // the domain, each time the size of a mailbox changed)
         //
-        client.del(`alias_quota_v2:${alias.id}`)
+        client.del(`alias_quota_v3:${alias.id}`)
       ])
         .then()
         .catch((err) => logger.fatal(err));

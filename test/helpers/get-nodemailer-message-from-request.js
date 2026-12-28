@@ -432,3 +432,28 @@ test('an attached message is sent as an attachment unless the request says other
   });
   t.regex(inline, /Content-Disposition: inline; filename=original\.eml/);
 });
+
+test('many long non-ASCII address fields do not hold up the event loop', (t) => {
+  const field = `To: é${'x,'.repeat(51_000)}`.slice(0, 100_000);
+  const raw = `${Array.from({ length: 40 }, () => field).join(
+    '\r\n'
+  )}\r\nSubject: test\r\n\r\ntest`;
+  const start = Date.now();
+  // (left for the header checks to refuse)
+  t.is(
+    getNodemailerMessageFromRequest({
+      request: { body: { raw } },
+      pathWithoutLocale: '/v1/emails'
+    }).raw,
+    raw
+  );
+
+  const to = `=?UTF-8?Q?=C3=A9?= <a@example.com>,${'x,'.repeat(2_000_000)}`;
+  const message = getNodemailerMessageFromRequest({
+    request: { body: { to, headers: { 'Errors-To': to } } },
+    pathWithoutLocale: '/v1/emails'
+  });
+  t.is(message.to, to);
+  const took = Date.now() - start;
+  t.true(took < 1000, `took ${took}ms`);
+});

@@ -12,17 +12,27 @@ import process from 'node:process';
 import { Buffer } from 'node:buffer';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import test from 'ava';
+import { ImapFlow } from 'imapflow';
 import { SMTPServer } from 'smtp-server';
 
 import { acquireLock, parseArgs } from '../index.js';
-import { getStatus } from '../lib/actions.js';
+import { getStatus, install, startBackground } from '../lib/actions.js';
 import { TunnelClient } from '../lib/client.js';
-import { getEnvName, loadConfig, redact, saveConfig } from '../lib/config.js';
+import {
+  getEnvName,
+  getLocal,
+  loadConfig,
+  redact,
+  saveConfig
+} from '../lib/config.js';
 import { deliver } from '../lib/deliver.js';
 import { startGui } from '../lib/gui.js';
+import { createImap } from '../lib/imap.js';
 import { createLogger } from '../lib/logger.js';
 import { createNotifier, getDesktopCommand } from '../lib/notify.js';
 import {
@@ -30,7 +40,8 @@ import {
   getLaunchdPlist,
   getSystemdUnit,
   getWindowsLauncher,
-  getWindowsTask
+  getWindowsTask,
+  isManaged
 } from '../lib/service.js';
 import {
   SUMS_NAME,
@@ -201,6 +212,21 @@ test('settings: mistakes are refused with what to fix', (t) => {
 
   fs.writeFileSync(path.join(directory, 'config.json'), '{ not json');
   t.throws(() => load({}), { message: /not valid JSON/ });
+});
+
+test('settings: --set of one domain reaches that domain', (t) => {
+  const { directory } = t.context;
+  saveConfig(
+    { domainOverrides: { 'Example.org': { user: 'u', pass: 'p' } } },
+    { directory }
+  );
+  const config = loadConfig({
+    directory,
+    env: {},
+    overrides: { 'domainOverrides.example.org.port': '2525' }
+  });
+  t.like(getLocal(config, 'example.org'), { port: 2525, user: 'u', pass: 'p' });
+  t.is(getLocal(config, 'example.com').port, 25);
 });
 
 test('command line: options become settings', (t) => {
@@ -376,6 +402,123 @@ test('a message retried while it is still being delivered is delivered once', as
   t.regex(third.response, /Already delivered/);
   t.is(received.length, 1);
 });
+
+test('a refused login is not taken for repaired because the server greets', async (t) => {
+  const { directory } = t.context;
+  let isRefused = true;
+  const smtp = new SMTPServer({
+    disabledCommands: ['STARTTLS'],
+    allowInsecureAuth: true,
+    logger: false,
+    onAuth(auth, session, callback) {
+      if (isRefused) callback(new Error('Invalid login'));
+      else callback(null, { user: 'u' });
+    },
+    onData(stream, session, callback) {
+      stream.on('end', callback);
+      stream.resume();
+    }
+  });
+  await new Promise((resolve) => {
+    smtp.listen(0, '127.0.0.1', resolve);
+  });
+  t.context.cleanup.push(
+    () =>
+      new Promise((resolve) => {
+        smtp.close(resolve);
+      })
+  );
+  const api = await startFakeApi();
+  t.context.cleanup.push(() => api.close());
+  const events = [];
+  const client = new TunnelClient(
+    loadConfig({
+      directory,
+      env: {},
+      overrides: {
+        token: api.token,
+        apiUrl: api.url,
+        domains: DOMAIN,
+        'local.port': String(smtp.server.address().port),
+        'local.user': 'u',
+        'local.pass': 'wrong',
+        'probe.interval': '100'
+      }
+    }),
+    { logger: createTestLogger(), notify: (event) => events.push(event) }
+  );
+  t.context.cleanup.push(() => client.stop());
+  client.start();
+  await waitFor(() => api.statuses.at(-1)?.local === 'up');
+
+  const refused = await api.deliver(createMessage('refused login'));
+  t.is(refused.error.code, 'LOCAL_AUTH');
+  await delay(500);
+  t.is(api.statuses.at(-1).local, 'down');
+  t.false(events.includes('local_up'));
+
+  // The next delivery that gets through says that it is repaired
+  isRefused = false;
+  const delivered = await api.deliver(createMessage('accepted login'));
+  t.deepEqual(delivered.accepted, [MAILBOX]);
+  await waitFor(() => api.statuses.at(-1).local === 'up');
+  t.true(events.includes('local_up'));
+});
+
+test.serial(
+  'IMAP: a download over imap.maxBytes is refused, not cut off',
+  async (t) => {
+    const message = Buffer.alloc(5000, 'a');
+    // (as imapflow does: the content ends at maxBytes without an error, and
+    // there is none for a message that does not exist)
+    const stubs = {
+      async connect() {},
+      async logout() {},
+      async getMailboxLock() {
+        return { release() {} };
+      },
+      async download(range, part, { maxBytes }) {
+        if (range !== '1') return {};
+        return {
+          meta: { contentType: 'message/rfc822' },
+          content: Readable.from([message.subarray(0, maxBytes)])
+        };
+      }
+    };
+    for (const [name, stub] of Object.entries(stubs)) {
+      const original = ImapFlow.prototype[name];
+      ImapFlow.prototype[name] = stub;
+      t.context.cleanup.push(() => {
+        ImapFlow.prototype[name] = original;
+      });
+    }
+
+    const download = async (maxBytes, uid = 1) => {
+      const imap = createImap(
+        loadConfig({
+          directory: t.context.directory,
+          env: {},
+          overrides: {
+            'imap.enabled': 'true',
+            'imap.maxBytes': String(maxBytes)
+          }
+        }),
+        createTestLogger()
+      );
+      t.context.cleanup.push(() => imap.close());
+      return imap.run({
+        command: 'download',
+        args: { path: 'INBOX', uid },
+        auth: { user: MAILBOX, pass: 'secret' }
+      });
+    };
+
+    t.is((await download(1000)).error?.code, 'TOO_LARGE');
+    t.is((await download(4999)).error?.code, 'TOO_LARGE');
+    t.is((await download(5000)).data?.size, 5000);
+    t.is((await download(5000, 2)).error?.code, 'NOT_FOUND');
+  }
+);
 
 test('the app waits instead of hammering when its token is refused or it is replaced', async (t) => {
   const api = await startFakeApi();
@@ -577,6 +720,183 @@ test('autostart: what is installed on each system starts the app with its settin
       '""C:\\Users\\A & B\\mail-server-tunnel.exe"" ""run"" ""--quiet""'
     )
   );
+});
+
+test('autostart: only the process that the service manager started is managed', (t) => {
+  t.true(isManaged({ SYSTEMD_EXEC_PID: '42', INVOCATION_ID: 'x' }, 42));
+  t.true(
+    isManaged({ XPC_SERVICE_NAME: 'net.forwardemail.mail-server-tunnel' }, 42)
+  );
+  // (a terminal that is itself a service hands its environment on)
+  t.false(isManaged({ SYSTEMD_EXEC_PID: '7', INVOCATION_ID: 'x' }, 42));
+  t.false(isManaged({ INVOCATION_ID: 'x' }, 42));
+  t.false(isManaged({ XPC_SERVICE_NAME: 'application.com.example.term' }, 42));
+  t.false(isManaged({ XPC_SERVICE_NAME: '0' }, 42));
+  t.false(isManaged({}, 42));
+});
+
+(process.platform === 'win32' ? test.skip : test.serial)(
+  'autostart: installing again replaces the copy that runs',
+  async (t) => {
+    const { directory } = t.context;
+    // (stands in for cron: its table is a file)
+    const table = path.join(directory, 'crontab.txt');
+    const bin = path.join(directory, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(
+      path.join(bin, 'crontab'),
+      `#!/bin/sh\nif [ "$1" = -l ]; then cat '${table}'; else cat > '${table}'; fi\n`,
+      { mode: 0o755 }
+    );
+    const { PATH } = process.env;
+    const [, script] = process.argv;
+    process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+    process.argv[1] = INDEX;
+    t.context.cleanup.push(() => {
+      process.env.PATH = PATH;
+      process.argv[1] = script;
+    });
+
+    saveConfig(
+      {
+        token: 'secret-token',
+        domains: ['example.com'],
+        apiUrl: 'http://127.0.0.1:9'
+      },
+      { directory }
+    );
+    const config = loadConfig({ directory, env: {} });
+    t.context.cleanup.push(async () => {
+      const { pid, running } = getStatus(config);
+      if (running) process.kill(pid);
+      await waitFor(() => !getStatus(config).running);
+    });
+
+    await install(config, { mode: 'cron' });
+    await waitFor(() => getStatus(config).running);
+    await waitFor(() => getStatus(config).state !== 'starting');
+    const { pid } = getStatus(config);
+    await install(config, { mode: 'cron' });
+    const next = await waitFor(() => {
+      const status = getStatus(config);
+      return status.running && status.pid !== pid && status.pid;
+    });
+    t.not(next, pid);
+    t.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    t.is(fs.readFileSync(table, 'utf8').trim().split('\n').length, 2);
+  }
+);
+
+(process.platform === 'linux' ? test.serial : test.skip)(
+  'autostart: installing again restarts the systemd service',
+  async (t) => {
+    const { directory } = t.context;
+    const calls = path.join(directory, 'calls.txt');
+    const bin = path.join(directory, 'bin');
+    fs.mkdirSync(bin);
+    for (const name of ['systemctl', 'loginctl'])
+      fs.writeFileSync(
+        path.join(bin, name),
+        `#!/bin/sh\necho "${name} $*" >> '${calls}'\n`,
+        { mode: 0o755 }
+      );
+    const { HOME, PATH } = process.env;
+    const { existsSync } = fs;
+    process.env.HOME = directory;
+    process.env.PATH = `${bin}${path.delimiter}${PATH}`;
+    // (also where the tests run without systemd)
+    fs.existsSync = (file) =>
+      file === '/run/systemd/system' || existsSync(file);
+    t.context.cleanup.push(() => {
+      fs.existsSync = existsSync;
+      process.env.HOME = HOME;
+      process.env.PATH = PATH;
+    });
+
+    const config = loadConfig({ directory, env: {} });
+    const { manager } = await install(config, { mode: 'user' });
+    t.is(manager, 'systemd');
+    t.deepEqual(
+      fs
+        .readFileSync(calls, 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('systemctl')),
+      [
+        'systemctl --user daemon-reload',
+        'systemctl --user enable mail-server-tunnel.service',
+        'systemctl --user restart mail-server-tunnel.service'
+      ]
+    );
+  }
+);
+
+test('a stopped app is not taken for running when its process number is used again', (t) => {
+  const { directory } = t.context;
+  // (this process stands in for the program that has the number now)
+  fs.writeFileSync(
+    path.join(directory, 'status.json'),
+    JSON.stringify({ pid: process.pid, state: 'stopped' })
+  );
+  const status = getStatus(loadConfig({ directory, env: {} }));
+  t.false(status.running);
+  t.is(status.state, 'stopped');
+});
+
+test('a start in the background keeps the options of the command line', async (t) => {
+  const { directory } = t.context;
+  const output = path.join(directory, 'args.json');
+  const args = ['run', '--quiet', '--domain', 'example.com'];
+  startBackground({ file: 'unused' }, args, {
+    file: process.execPath,
+    args: [
+      '-e',
+      `require('fs').writeFileSync(${JSON.stringify(
+        output
+      )}, JSON.stringify(process.argv.slice(1)))`,
+      '--'
+    ]
+  });
+  const received = await waitFor(() => {
+    try {
+      return JSON.parse(fs.readFileSync(output, 'utf8'));
+    } catch {
+      return false;
+    }
+  });
+  t.deepEqual(received, args);
+
+  // The same through "run --detach": the domain is only on its command line
+  const result = spawnSync(
+    process.execPath,
+    [
+      INDEX,
+      'run',
+      '--quiet',
+      '--detach',
+      '--token',
+      'secret-token',
+      '--domain',
+      'example.com',
+      '--set',
+      'apiUrl=http://127.0.0.1:9'
+    ],
+    {
+      env: { ...process.env, MAIL_SERVER_TUNNEL_HOME: directory },
+      timeout: 20_000
+    }
+  );
+  t.is(result.status, 0);
+  const config = loadConfig({ directory, env: {} });
+  t.context.cleanup.push(async () => {
+    const { pid, running } = getStatus(config);
+    if (running) process.kill(pid);
+    await waitFor(() => !getStatus(config).running);
+  });
+  const log = await waitFor(
+    () =>
+      fs.existsSync(config.log.file) && fs.readFileSync(config.log.file, 'utf8')
+  );
+  t.regex(log, /starting.*example\.com/);
 });
 
 test('run --detach returns at once and leaves the app running in the background', async (t) => {
@@ -1000,6 +1320,25 @@ test('GUI: only its own page can use it, and it does what the command line does'
   t.is(load().token, 'gui-token');
   t.is(load().local.pass, 'secret-pass');
 
+  // So do the passwords of single domains, and one that is taken out is gone
+  saveConfig(
+    {
+      domainOverrides: {
+        'Example.org': { user: 'u', pass: 'secret-org' },
+        'example.net': { user: 'u', pass: 'secret-net' }
+      }
+    },
+    { directory, file }
+  );
+  const { config: shown } = await (await call('state')).json();
+  t.is(shown.domainOverrides['example.org'].pass, '********');
+  delete shown.domainOverrides['example.net'];
+  response = await call('save', { changes: shown });
+  t.is(response.status, 200);
+  t.deepEqual(load().domainOverrides, {
+    'example.org': { user: 'u', pass: 'secret-org' }
+  });
+
   // A mistake is refused and the file is left as it was
   response = await call('save', { changes: { local: { port: 99_999 } } });
   t.is(response.status, 400);
@@ -1025,6 +1364,62 @@ test('GUI: only its own page can use it, and it does what the command line does'
   );
   t.is((await call('install')).status, 400);
   t.is((await call('no-such-action')).status, 404);
+});
+
+test('GUI: a domain with letters beyond ASCII is shown as chosen', async (t) => {
+  const { directory } = t.context;
+  const api = http.createServer((request, response) => {
+    response.setHeader('Content-Type', 'application/json');
+    response.end(
+      JSON.stringify(
+        request.url === '/v1/account'
+          ? { email: 'owner@example.com' }
+          : [{ name: 'münchen.example', plan: 'team', has_tunnel: true }]
+      )
+    );
+  });
+  await new Promise((resolve) => {
+    api.listen(0, '127.0.0.1', resolve);
+  });
+  t.context.cleanup.push(() => api.close());
+  const file = saveConfig(
+    {
+      token: 'gui-token',
+      apiUrl: `http://127.0.0.1:${api.address().port}`,
+      domains: ['münchen.example']
+    },
+    { directory }
+  );
+  const load = () => loadConfig({ directory, file, env: {} });
+  const { server, secret, cookie } = await startGui({
+    load,
+    file,
+    open: false
+  });
+  t.context.cleanup.push(() => server.close());
+  for (const [name, body] of [
+    ['domains', {}],
+    ['token', { token: 'gui-token' }]
+  ]) {
+    const response = await fetch(
+      `http://127.0.0.1:${server.address().port}/api/${name}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Tunnel-Secret': secret,
+          Cookie: cookie
+        },
+        body: JSON.stringify(body)
+      }
+    );
+    const { domains } = await response.json();
+    t.deepEqual(
+      domains.map((domain) => domain.name),
+      load().domains
+    );
+    t.is(domains[0].label, 'münchen.example');
+  }
 });
 
 test('command line: runs as a program and prints help, version and settings', (t) => {

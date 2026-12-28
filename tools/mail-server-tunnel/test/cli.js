@@ -537,6 +537,17 @@ test('setup --yes asks nothing and says what is missing', async (t) => {
   t.regex(result.stdout, /Settings saved to/);
   t.deepEqual(readConfig(directory).domains, ['paid.example']);
   t.is(api.tunnels.get('paid.example'), true);
+
+  // Setting one domain's server keeps what is set for the others
+  for (const name of ['paid.example', 'team.example']) {
+    result = await run('--set', `domainOverrides.${name}.port=2525`);
+    t.is(result.status, 0);
+  }
+
+  t.deepEqual(readConfig(directory).domainOverrides, {
+    'paid.example': { port: 2525 },
+    'team.example': { port: 2525 }
+  });
 });
 
 //

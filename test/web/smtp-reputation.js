@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const Redis = require('ioredis-mock');
 const dayjs = require('dayjs-with-plugins');
 const falso = require('@ngneat/falso');
 const mongoose = require('mongoose');
@@ -13,7 +14,9 @@ const { JSDOM } = require('jsdom');
 const utils = require('../utils');
 
 const config = require('#config');
-const { Payments, Users } = require('#models');
+const createTangerine = require('#helpers/create-tangerine');
+const logger = require('#helpers/logger');
+const { Emails, Payments, Users } = require('#models');
 
 const TIERS = config.smtpReputationTiers;
 
@@ -91,6 +94,45 @@ function getRows(card) {
       .trim();
   return rows;
 }
+
+test('the page shows what was sent today, as counted', async (t) => {
+  const { web, user } = t.context;
+  const domain = await t.context.domainFactory
+    .withState({
+      members: [{ user: user._id, group: 'admin' }],
+      plan: 'enhanced_protection',
+      has_smtp: true,
+      resolver: createTangerine(new Redis(), logger)
+    })
+    .create();
+  const insert = (count, state) =>
+    Emails.collection.insertMany(
+      Array.from({ length: count }, () => {
+        const _id = new mongoose.Types.ObjectId();
+        return {
+          _id,
+          id: _id.toString(),
+          user: user._id,
+          domain: domain._id,
+          status: 'sent',
+          is_bounce: false,
+          created_at: new Date(),
+          ...state
+        };
+      })
+    );
+  await insert(4);
+  await insert(6, { is_internal: true });
+  // (by someone else of the account, and one that was a bounce)
+  await insert(3, { user: new mongoose.Types.ObjectId() });
+  await insert(1, { is_bounce: true });
+
+  const res = await web.get('/en/my-account/billing');
+  const rows = getRows(getCard(new JSDOM(res.text).window.document));
+  t.is(rows['Sent today'], '4');
+  t.is(rows['Sent today by all domains and members of your account'], '7');
+  t.is(rows['Sent today to your own domains (not counted)'], '6');
+});
 
 test('billing shows reputation instead of an SMTP add-on', async (t) => {
   const { web } = t.context;

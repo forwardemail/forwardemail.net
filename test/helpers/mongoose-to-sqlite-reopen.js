@@ -143,3 +143,151 @@ test('a failed query keeps the query and the alias, not the instance, on the err
   t.true(jsons[0].includes('Archive'));
   t.false(jsons[0].includes('test-password'));
 });
+
+//
+// A write that met a lock is run again with what the caller asked for
+//
+function createLockedMailbox(t) {
+  const Mailboxes = require('#models/mailboxes');
+  const config = require('#config');
+  const migrateSchema = require('#helpers/migrate-schema');
+  const { busyTimeout } = config;
+  config.busyTimeout = 10;
+  const db = new Database(':memory:');
+  t.teardown(() => {
+    config.busyTimeout = busyTimeout;
+    db.close();
+  });
+  class SQLite {}
+  const instance = new SQLite();
+  const session = {
+    db,
+    user: {
+      alias_id: new mongoose.Types.ObjectId().toString(),
+      password: 'test-password'
+    }
+  };
+  for (const command of migrateSchema(instance, db, session, { Mailboxes }))
+    db.exec(command);
+  const prepare = db.prepare.bind(db);
+  const context = { Mailboxes, instance, session, writes: 0, locked: 0 };
+  db.prepare = (sql) => {
+    if (/^(insert|update)/i.test(sql)) {
+      context.writes++;
+      if (context.locked > 0) {
+        context.locked--;
+        const err = new Error('database is locked');
+        err.code = 'SQLITE_BUSY';
+        throw err;
+      }
+    }
+
+    return prepare(sql);
+  };
+
+  return context;
+}
+
+test.serial('a retried update stores the values it was given', async (t) => {
+  const context = createLockedMailbox(t);
+  const { Mailboxes, instance, session } = context;
+  await Mailboxes.create({ instance, session, path: 'Work', flags: ['a'] });
+
+  for (const method of ['findOneAndUpdate', 'updateMany']) {
+    await Mailboxes.updateMany(
+      instance,
+      session,
+      { path: 'Work' },
+      { $set: { subscribed: false, flags: [] } }
+    );
+    const update = { $set: { subscribed: true, flags: ['b'] } };
+    context.locked = 1;
+    await Mailboxes[method](instance, session, { path: 'Work' }, update);
+    t.is(context.locked, 0);
+    const mailbox = await Mailboxes.findOne(instance, session, {
+      path: 'Work'
+    });
+    t.true(mailbox.subscribed, `${method}`);
+    t.deepEqual([...mailbox.flags], ['b'], `${method}`);
+    t.deepEqual(
+      update,
+      { $set: { subscribed: true, flags: ['b'] } },
+      `${method}`
+    );
+  }
+
+  const update = { $addToSet: { flags: 'c' } };
+  context.locked = 1;
+  await Mailboxes.findOneAndUpdate(instance, session, { path: 'Work' }, update);
+  const mailbox = await Mailboxes.findOne(instance, session, { path: 'Work' });
+  t.deepEqual([...mailbox.flags], ['b', 'c']);
+});
+
+test.serial('an insert that met a lock is run again', async (t) => {
+  const context = createLockedMailbox(t);
+  const { Mailboxes, instance, session } = context;
+
+  context.locked = 1;
+  const mailbox = await Mailboxes.create({ instance, session, path: 'Work' });
+  t.is(context.writes, 2);
+  t.is(await Mailboxes.countDocuments(instance, session, {}), 1);
+
+  mailbox.instance = instance;
+  mailbox.session = session;
+  mailbox.isNew = false;
+  mailbox.flags = ['a'];
+  await mailbox.save();
+  const stored = await Mailboxes.findOne(instance, session, { path: 'Work' });
+  t.deepEqual([...stored.flags], ['a']);
+
+  // an invalid document, or a session that asks for no retries, fails at once
+  context.writes = 0;
+  await t.throwsAsync(
+    Mailboxes.create({ instance, session, path: 'Bad', retention: -1 }),
+    { name: 'ValidationError' }
+  );
+  t.is(context.writes, 0);
+  context.locked = 1;
+  await t.throwsAsync(
+    Mailboxes.create({
+      instance,
+      session: { ...session, retries: 0 },
+      path: 'Other'
+    }),
+    { code: 'SQLITE_BUSY' }
+  );
+  t.is(context.writes, 1);
+});
+
+//
+// A save of a row that exists writes every column as it was read: run again
+// later, it would undo what another writer stored in between
+//
+test.serial(
+  'a rename that met a lock keeps the UIDs given since',
+  async (t) => {
+    const context = createLockedMailbox(t);
+    const { Mailboxes, instance, session } = context;
+    await Mailboxes.create({ instance, session, path: 'Work' });
+    const mailbox = await Mailboxes.findOne(instance, session, {
+      path: 'Work'
+    });
+
+    mailbox.path = 'Jobs';
+    mailbox.instance = instance;
+    mailbox.session = session;
+    mailbox.isNew = false;
+    context.locked = 1;
+    const saved = mailbox.save().catch((err) => err);
+    while (context.locked > 0) await new Promise(setImmediate);
+    // (a message is appended before a retry could run)
+    session.db.exec('update Mailboxes set uidNext = 5, modifyIndex = 5');
+    const err = await saved;
+    t.is(err?.code, 'SQLITE_BUSY');
+
+    const [stored] = await Mailboxes.find(instance, session, {});
+    t.is(stored.path, 'Work');
+    t.is(stored.uidNext, 5);
+    t.is(stored.modifyIndex, 5);
+  }
+);

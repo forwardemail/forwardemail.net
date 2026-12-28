@@ -130,6 +130,10 @@ test('a domain without DNS records offers Setup first, and 1-Click Setup on a pa
   const form = paidCard.querySelector('form.domain-connect-form');
   t.truthy(form, 'one-click form');
   t.is(form.getAttribute('action'), '/en/domain-connect');
+  // (the text of the dialog it shows, see assets/js/core.js)
+  const text = JSON.parse(form.dataset.text);
+  for (const key of ['title', 'opened', 'link', 'verify', 'close', 'error'])
+    t.is(typeof text[key], 'string', `${key}`);
   t.is(form.querySelector('input[name="domain"]').value, paid.name);
   t.regex(
     paidCard.querySelector('.acct-actions--cta').textContent,

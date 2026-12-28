@@ -21,6 +21,7 @@ const isEmail = require('#helpers/is-email');
 // https://github.com/danakt/uuid-by-string/issues/24
 
 const Aliases = require('#models/aliases');
+const _ = require('#helpers/lodash');
 const config = require('#config');
 const env = require('#config/env');
 const isValidPassword = require('#helpers/is-valid-password');
@@ -145,7 +146,7 @@ function mobileConfigTemplate(name, username, password) {
 //
 //       <https://stackoverflow.com/a/69958290>
 //
-function k9s(name, username) {
+function k9s(name, username, uuid) {
   return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <k9settings version="90" format="1">
   <global>
@@ -222,7 +223,7 @@ function k9s(name, username) {
     <value key="messageViewPostMarkAsUnreadAction">ReturnToMessageList</value>
   </global>
   <accounts>
-    <account uuid="${getUuid(username)}">
+    <account uuid="${uuid}">
       <name>${username}</name>
       <incoming-server type="IMAP">
         <host>${env.IMAP_HOST}</host>
@@ -511,7 +512,7 @@ async function mobileConfig(ctx, next) {
     if (ctx.path.endsWith('.k9s')) {
       ctx.type = 'text/xml';
       ctx.set('Content-Disposition', `attachment; filename="${username}.k9s"`);
-      ctx.body = k9s(name, username);
+      ctx.body = k9s(_.escape(name), _.escape(username), getUuid(username));
       return;
     }
 

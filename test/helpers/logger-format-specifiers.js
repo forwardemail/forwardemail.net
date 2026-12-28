@@ -3,7 +3,15 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const http = require('node:http');
+const { once } = require('node:events');
+
 const test = require('ava');
+const undici = require('undici');
+
+// (`undici.fetch` needs it on Node 18, as every entry point loads it)
+// eslint-disable-next-line import/no-unassigned-import
+require('#helpers/polyfill-towellformed');
 
 const logger = require('#helpers/logger');
 
@@ -12,7 +20,7 @@ const logger = require('#helpers/logger');
 const captured = [];
 for (const level of ['debug', 'info', 'warn', 'error']) {
   logger.post(level, (err, message, meta) => {
-    captured.push({ message, meta });
+    captured.push({ err, message, meta });
   });
 }
 
@@ -61,4 +69,34 @@ test('a format string with a number or a string is still formatted', async (t) =
     logger.debug('processing %s', 'example.com')
   );
   t.is(name.message, 'processing example.com');
+});
+
+test('a request to a server that does not answer is not logged as a code bug', async (t) => {
+  // (a port that was just closed refuses the connection)
+  const server = http.createServer().listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const { port } = server.address();
+  server.close();
+  await once(server, 'close');
+
+  const err = await t.throwsAsync(undici.fetch(`http://127.0.0.1:${port}`), {
+    instanceOf: TypeError,
+    message: 'fetch failed'
+  });
+  const failed = await capture(() => logger.error(err, meta()));
+  t.is(failed.err.isCodeBug, false);
+
+  // (one that failed for what we asked of it still is a bug of ours)
+  const invalid = new TypeError('fetch failed');
+  invalid.cause = Object.assign(new Error('invalid header'), {
+    code: 'UND_ERR_INVALID_ARG'
+  });
+  const refused = await capture(() => logger.error(invalid, meta()));
+  t.is(refused.err.isCodeBug, true);
+
+  // while a bug of ours still is
+  const bug = await capture(() =>
+    logger.error(new TypeError('x is not a function'), meta())
+  );
+  t.is(bug.err.isCodeBug, true);
 });

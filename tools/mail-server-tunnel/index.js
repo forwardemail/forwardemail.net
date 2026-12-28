@@ -30,8 +30,10 @@ import {
   getEnvName,
   loadConfig,
   normalizeDomain,
+  readConfigFile,
   redact,
-  saveConfig
+  saveConfig,
+  setPath
 } from './lib/config.js';
 import {
   checkMx,
@@ -209,18 +211,14 @@ function load(options) {
 }
 
 // The overrides as they are written to the config file
-function toChanges(overrides) {
+function toChanges({ overrides, file = getConfigPath() }) {
   const changes = {};
-  for (const [keyPath, raw] of Object.entries(overrides)) {
-    const keys = keyPath.split('.');
-    let target = changes;
-    for (const key of keys.slice(0, -1)) {
-      target[key] ||= {};
-      target = target[key];
-    }
-
-    target[keys.at(-1)] = coerce(keyPath, raw);
-  }
+  // (domainOverrides is saved as a whole: what is set for one domain keeps
+  // the settings of the others)
+  if (Object.keys(overrides).some((key) => key.startsWith('domainOverrides.')))
+    changes.domainOverrides = readConfigFile(file).domainOverrides;
+  for (const [keyPath, raw] of Object.entries(overrides))
+    setPath(changes, keyPath, coerce(keyPath, raw));
 
   if (changes.domains)
     changes.domains = changes.domains.map((domain) => normalizeDomain(domain));
@@ -250,7 +248,7 @@ const isPort = (value) =>
 async function setup(options) {
   const isYes = options.flags.has('yes');
   const existing = load(options);
-  const changes = toChanges(options.overrides);
+  const changes = toChanges(options);
 
   ui.title(`${APP_TITLE} setup`, VERSION);
   if (!isYes) {
@@ -521,7 +519,7 @@ async function setup(options) {
     let isInstalled = false;
     if (isInstalling) {
       try {
-        const result = install(saved, { mode: options.mode });
+        const result = await install(saved, { mode: options.mode });
         ui.ok(`Starts automatically with ${result.manager} (${result.mode})`);
         for (const text of result.notes) ui.note(text);
         isInstalled = true;
@@ -629,7 +627,10 @@ async function runTunnel(options) {
   const config = load(options);
   // (starts the app in the background and returns: see the Windows task)
   if (options.flags.has('detach')) {
-    startBackground(config);
+    startBackground(
+      config,
+      process.argv.slice(2).filter((arg) => arg !== '--detach')
+    );
     return;
   }
 
@@ -713,11 +714,7 @@ async function runTunnel(options) {
         if (!config.update.restart) return;
         // A service manager starts the new version when this one leaves;
         // without one, the new version is started from here
-        const isManaged =
-          Boolean(process.env.INVOCATION_ID) ||
-          Boolean(
-            process.env.XPC_SERVICE_NAME && process.env.XPC_SERVICE_NAME !== '0'
-          );
+        const isManaged = service.isManaged();
         logger.info('Restarting into the new version');
         isStopping = true;
         await client.stop();
@@ -725,7 +722,7 @@ async function runTunnel(options) {
         // (run in a terminal, it stays in that terminal)
         if (!isManaged && !isQuiet && process.stdout.isTTY)
           process.exit(await restartInForeground(process.argv.slice(2)));
-        if (!isManaged) startBackground(config);
+        if (!isManaged) startBackground(config, process.argv.slice(2));
         process.exit(0);
       } catch (error) {
         logger.warn(`Update check failed: ${error.message}`);
@@ -909,7 +906,7 @@ async function main() {
         throw Object.assign(new Error('The tunnel is not set up yet.'), {
           hint: `Run: ${APP_NAME} setup`
         });
-      const result = install(config, { mode: options.mode });
+      const result = await install(config, { mode: options.mode });
       ok(`Installed with ${result.manager} (${result.mode}): ${result.path}`);
       for (const line of result.notes) note(line);
       return;

@@ -207,6 +207,14 @@ test('ignored Unicode alias name is ignored', async (t) => {
   t.true(result.ignored);
 });
 
+test('all of a "+" filter is kept, also one with a "+" in it', async (t) => {
+  const ctx = makeContext(['forward-email=user:me@example.net']);
+  const { addresses } = await run(ctx, `user+shop+2024@${ROOT}`);
+  t.deepEqual(addresses, ['me+shop+2024@example.net']);
+  const single = await run(ctx, `user+shop@${ROOT}`);
+  t.deepEqual(single.addresses, ['me+shop@example.net']);
+});
+
 test('regression: ASCII regex and catch-all unchanged', async (t) => {
   const ctx = makeContext([
     'forward-email=/^(support|info)$/:user+$1@example.net,catchall@example.net'

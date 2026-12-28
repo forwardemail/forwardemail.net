@@ -24,6 +24,7 @@ const renderSpy = sinon.spy(Email.prototype, 'renderAll');
 
 const dayjs = require('dayjs-with-plugins');
 const ip = require('ip');
+const mongoose = require('mongoose');
 const ms = require('ms');
 const mxConnect = require('@forwardemail/mx-connect');
 const nodemailer = require('nodemailer');
@@ -906,4 +907,27 @@ test('emails the admins when a tunnel is offline, and again when it is back', as
     subjects()[2].includes('&lt;a href=&quot;https://evil.example&quot;&gt;')
   );
   t.false(subjects()[2].includes('<a href="https://evil.example">'));
+});
+
+test('a full count of requests in flight ends while mail keeps arriving', async (t) => {
+  const { client } = t.context;
+  const id = new mongoose.Types.ObjectId().toString();
+  const key = `tunnel_in_flight:${id}`;
+  await client.set(`tunnel_online:${id}`, '1', 'PX', ms('1m'));
+  t.teardown(() => tunnel.close(client));
+
+  // (left behind by a process that died)
+  await client.set(key, 20, 'PX', 5000);
+  await t.throwsAsync(tunnel.request(client, id, {}), { code: 'BUSY' });
+  t.true((await client.pttl(key)) <= 5000);
+  t.is(Number(await client.get(key)), 20);
+
+  // one that is sent renews it, and a new count has an end as well
+  for (const count of [19, null]) {
+    await client.del(key);
+    if (count !== null) await client.set(key, count, 'PX', 5000);
+    // (nothing is subscribed)
+    await t.throwsAsync(tunnel.request(client, id, {}), { code: 'OFFLINE' });
+    t.true((await client.pttl(key)) > 5000);
+  }
 });

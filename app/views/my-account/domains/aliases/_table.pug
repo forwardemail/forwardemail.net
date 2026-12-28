@@ -182,7 +182,7 @@ p.text-center.d-lg-none
     data-toggle="modal",
     data-target="#modal-storage"
   )
-    = "Click here to learn about storage"
+    = t("Click here to learn about storage")
     = " "
     i.fa.fa-info-circle
 
@@ -281,30 +281,39 @@ p.text-center.d-lg-none
                         p.font-weight-bold.lead= t("Select backup format:")
                         .form-group
                           .form-check
-                            input#input-radio-eml.form-check-input(
+                            input.form-check-input(
+                              id=`input-radio-eml-${alias.id}`,
                               type="radio",
                               required,
                               checked,
                               name="format",
                               value="eml"
                             )
-                            label.form-check-label(for="input-radio-eml")= t("EML")
+                            label.form-check-label(
+                              for=`input-radio-eml-${alias.id}`
+                            )= t("EML")
                           .form-check
-                            input#input-radio-mbox.form-check-input(
+                            input.form-check-input(
+                              id=`input-radio-mbox-${alias.id}`,
                               type="radio",
                               required,
                               name="format",
                               value="mbox"
                             )
-                            label.form-check-label(for="input-radio-eml")= t("MBOX")
+                            label.form-check-label(
+                              for=`input-radio-mbox-${alias.id}`
+                            )= t("MBOX")
                           .form-check
-                            input#input-radio-sqlite.form-check-input(
+                            input.form-check-input(
+                              id=`input-radio-sqlite-${alias.id}`,
                               type="radio",
                               required,
                               name="format",
                               value="sqlite"
                             )
-                            label.form-check-label(for="input-radio-sqlite")
+                            label.form-check-label(
+                              for=`input-radio-sqlite-${alias.id}`
+                            )
                               = t("SQLite")
                               = " "
                               = "("
@@ -575,7 +584,7 @@ p.text-center.d-lg-none
                   code.text-break= `${alias.name}@${domain.name}`
                 else
                   code= `${alias.name}@${domain.name}`
-              //- vacation responder support
+              //- vacation responder support (its dates are days, stored as midnight UTC)
               if alias.vacation_responder && alias.vacation_responder.is_enabled
                 span.badge.badge-warning
                   i.fa.fa-calendar-day
@@ -586,8 +595,9 @@ p.text-center.d-lg-none
                     = "("
                     span.dayjs(
                       data-time=new Date(alias.vacation_responder.start_date).getTime(),
-                      data-time-style="false"
-                    )= dayjs(alias.vacation_responder.start_date).tz(user.timezone === 'Etc/Unknown' ? 'UTC' : user.timezone).format("M/D/YY")
+                      data-time-style="false",
+                      data-time-zone="UTC"
+                    )= dayjs.utc(alias.vacation_responder.start_date).format("M/D/YY")
                   if _.isDate(alias.vacation_responder.end_date)
                     if _.isDate(alias.vacation_responder.start_date)
                       != " &ndash; "
@@ -598,8 +608,9 @@ p.text-center.d-lg-none
                       != " &ndash; "
                     span.dayjs(
                       data-time=new Date(alias.vacation_responder.end_date).getTime(),
-                      data-time-style="false"
-                    )= dayjs(alias.vacation_responder.end_date).tz(user.timezone === 'Etc/Unknown' ? 'UTC' : user.timezone).format("M/D/YY")
+                      data-time-style="false",
+                      data-time-zone="UTC"
+                    )= dayjs.utc(alias.vacation_responder.end_date).format("M/D/YY")
                     = ")"
                   else
                     != " &ndash; "

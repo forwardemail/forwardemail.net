@@ -631,6 +631,8 @@ async function onStore(mailboxId, update, session, fn) {
 
               // find flags that don't yet exist for mailbox to add
               for (const flag of update.value) {
+                if (mailboxFlags.includes(getFlag(flag))) continue;
+
                 // limit mailbox flags by 100
                 if (mailboxFlags.length + newFlags.length >= 100) {
                   const err = new TypeError('Mailbox flags exceeds 100');
@@ -641,7 +643,7 @@ async function onStore(mailboxId, update, session, fn) {
                 }
 
                 // add flag if mailbox does not include it
-                if (!mailboxFlags.includes(getFlag(flag))) newFlags.push(flag);
+                newFlags.push(flag);
               }
             }
 

@@ -254,27 +254,42 @@ async function update(ctx) {
   // Handle full alias settings update (same fields as user-facing form)
   // This allows admins to edit all alias settings from the admin panel
   //
-  if (typeof body.is_enabled !== 'undefined') {
+  // (an unchecked box is not sent: it is known from the text fields that the
+  //  form has under the same conditions, which are always sent, while the
+  //  suspension buttons and partial updates send none of them)
+  //
+  const isForm = typeof body.recipients === 'string';
+  const hasMailboxFields = typeof body.public_key === 'string';
+  const hasResponderFields =
+    typeof body.vacation_responder_subject === 'string';
+
+  if (typeof body.is_enabled !== 'undefined' || isForm) {
     alias.is_enabled = boolean(body.is_enabled);
   }
 
-  if (typeof body.has_imap !== 'undefined') {
+  if (typeof body.has_imap !== 'undefined' || (isForm && hasMailboxFields)) {
     alias.has_imap = boolean(body.has_imap);
   }
 
-  if (typeof body.has_pgp !== 'undefined') {
+  if (typeof body.has_pgp !== 'undefined' || (isForm && hasMailboxFields)) {
     alias.has_pgp = boolean(body.has_pgp);
   }
 
-  if (typeof body.has_smime !== 'undefined') {
+  if (typeof body.has_smime !== 'undefined' || (isForm && hasMailboxFields)) {
     alias.has_smime = boolean(body.has_smime);
   }
 
-  if (typeof body.has_wkd_disabled !== 'undefined') {
+  if (
+    typeof body.has_wkd_disabled !== 'undefined' ||
+    (isForm && hasMailboxFields)
+  ) {
     alias.has_wkd_disabled = boolean(body.has_wkd_disabled);
   }
 
-  if (typeof body.has_recipient_verification !== 'undefined') {
+  if (
+    typeof body.has_recipient_verification !== 'undefined' ||
+    (isForm && hasResponderFields)
+  ) {
     alias.has_recipient_verification = boolean(body.has_recipient_verification);
   }
 
@@ -335,7 +350,10 @@ async function update(ctx) {
   }
 
   // Handle vacation responder
-  if (typeof body.vacation_responder_is_enabled !== 'undefined') {
+  if (
+    typeof body.vacation_responder_is_enabled !== 'undefined' ||
+    (isForm && hasResponderFields)
+  ) {
     if (!alias.vacation_responder) alias.vacation_responder = {};
     alias.vacation_responder.is_enabled = boolean(
       body.vacation_responder_is_enabled

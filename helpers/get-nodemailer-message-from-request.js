@@ -14,7 +14,8 @@ const { quoteString } = require('nodemailer/lib/mime-funcs');
 const _ = require('#helpers/lodash');
 const {
   ADDRESS_HEADERS,
-  MAX_LENGTH
+  MAX_LENGTH,
+  MAX_TOTAL_LENGTH
 } = require('#helpers/get-unsafe-address-header');
 
 const libmime = new Libmime();
@@ -93,7 +94,8 @@ const hasEncodedWord = (value) =>
 
 function decodeAddresses(value) {
   if (Array.isArray(value)) return value.map((v) => decodeAddresses(v));
-  if (hasEncodedWord(value))
+  // (one over the size limit is left for the header checks to refuse)
+  if (hasEncodedWord(value) && value.length <= MAX_LENGTH)
     return formatAddresses(decodeNames(addressParser(value)));
   if (_.isPlainObject(value) && hasEncodedWord(value.name))
     return { ...value, name: decodeText(value.name) };
@@ -112,6 +114,7 @@ function decodeHeader(key, value) {
   // so it is built here like From and sent as it is
   //
   if (ADDRESS_HEADERS.has(name)) {
+    if (value.length > MAX_LENGTH) return value;
     if (!hasEncodedWord(value) && !NON_ASCII_REGEX.test(value)) return value;
     const text = encodeAddresses(value);
     // (a prepared value is not cleaned by Nodemailer, so it never has CR or LF)
@@ -148,6 +151,16 @@ function encodeRawHeaders(raw) {
     if (/^[ \t]/.test(line) && fields.length > 0)
       fields[fields.length - 1] += newline + line;
     else fields.push(line);
+  }
+
+  // (address fields over the size limit in all are left for the header checks
+  //  to refuse too, as each takes time to parse)
+  let total = 0;
+  for (const field of fields) {
+    const index = field.indexOf(':');
+    if (ADDRESS_HEADERS.has(field.slice(0, index).trim().toLowerCase()))
+      total += field.length - index - 1;
+    if (total > MAX_TOTAL_LENGTH) return raw;
   }
 
   const encoded = fields.map((field) => {

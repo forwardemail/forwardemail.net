@@ -4,6 +4,7 @@
  */
 
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
 const process = require('node:process');
@@ -200,4 +201,30 @@ test('the tunnel setting, its status and IMAP commands through the API', async (
   // turned off again: the domain is no longer served
   res = await call('put', `/v1/domains/${name}`, { has_tunnel: false });
   t.false(res.body.has_tunnel);
+});
+
+test('an upgrade request with a URL that cannot be parsed is answered and closed', async (t) => {
+  const { hostname, port } = new URL(t.context.apiURL);
+  const rejections = [];
+  const onRejection = (err) => rejections.push(err);
+  process.on('unhandledRejection', onRejection);
+  t.teardown(() => process.off('unhandledRejection', onRejection));
+
+  const socket = net.connect(Number(port), hostname);
+  t.teardown(() => socket.destroy());
+  let data = '';
+  let isClosed = false;
+  socket.setEncoding('utf8');
+  socket.on('data', (chunk) => {
+    data += chunk;
+  });
+  socket.on('close', () => {
+    isClosed = true;
+  });
+  socket.write(
+    'GET http://[x HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n'
+  );
+  await pWaitFor(() => isClosed, { timeout: ms('5s') });
+  t.true(data.startsWith('HTTP/1.1 400 Bad Request\r\n'));
+  t.deepEqual(rejections, []);
 });

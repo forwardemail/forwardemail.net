@@ -13,6 +13,7 @@ const test = require('ava');
 const utils = require('../utils');
 
 const config = require('#config');
+const Aliases = require('#models/aliases');
 const SieveScripts = require('#models/sieve-scripts');
 
 test.before(utils.setupMongoose);
@@ -982,3 +983,92 @@ test.serial(
     t.regex(updated.body.message, /elsewhere\.example/);
   }
 );
+
+// (the script that is active stays active when another cannot be activated)
+test('POST /v1/sieve-scripts/:script_id/activate - keeps the active script when refused', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+  const create = (body) =>
+    api.post('/v1/sieve-scripts').set('Authorization', auth).send(body);
+  const getActive = async () => {
+    const scripts = await SieveScripts.find({
+      alias: alias._id,
+      is_active: true
+    });
+    return scripts.map((script) => script.name);
+  };
+
+  for (const name of ['first', 'second']) {
+    const res = await create({
+      name,
+      content: VALID_SIEVE_SCRIPT,
+      activate: true
+    });
+    t.is(res.status, 200);
+    t.true(res.body.is_active);
+    t.deepEqual(await getActive(), [name]);
+  }
+
+  const missing = await api
+    .post('/v1/sieve-scripts/nope/activate')
+    .set('Authorization', auth);
+  t.is(missing.status, 404);
+  t.is(missing.body.message, 'Sieve script not found.');
+  t.deepEqual(await getActive(), ['second']);
+
+  // a vacation script while the vacation responder is on
+  const content = 'require "vacation"; vacation "Away";';
+  const away = await create({ name: 'away', content });
+  t.is(away.status, 200);
+  await Aliases.updateOne(
+    { _id: alias._id },
+    { $set: { 'vacation_responder.is_enabled': true } }
+  );
+  const conflicts = [
+    await api
+      .post('/v1/sieve-scripts/away/activate')
+      .set('Authorization', auth),
+    await api
+      .put('/v1/sieve-scripts/away')
+      .set('Authorization', auth)
+      .send({ content: `${content}\nkeep;`, activate: true }),
+    await create({ name: 'other', content, activate: true })
+  ];
+  for (const res of conflicts) {
+    t.is(res.status, 400);
+    t.regex(res.body.message, /vacation responder/);
+  }
+
+  t.deepEqual(await getActive(), ['second']);
+  // (nothing of a refused change was saved)
+  const script = await SieveScripts.findOne({ alias: alias._id, name: 'away' });
+  t.is(script.content, content);
+  t.falsy(await SieveScripts.exists({ alias: alias._id, name: 'other' }));
+
+  // (activated with an update)
+  const updated = await api
+    .put('/v1/sieve-scripts/first')
+    .set('Authorization', auth)
+    .send({ content: 'keep;', activate: true });
+  t.is(updated.status, 200);
+  t.true(updated.body.is_active);
+  t.deepEqual(await getActive(), ['first']);
+});
+
+test('PUT /v1/sieve-scripts/:script_id - updates a script with a redirect', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+  const created = await api
+    .post('/v1/sieve-scripts')
+    .set('Authorization', auth)
+    .send({ name: 'redirect', content: 'redirect "a@example.com";' });
+  t.is(created.status, 200);
+  t.is(created.body.security_warnings[0].type, 'redirect_without_copy');
+  const updated = await api
+    .put('/v1/sieve-scripts/redirect')
+    .set('Authorization', auth)
+    .send({ content: 'redirect "b@example.com";' });
+  t.is(updated.status, 200);
+});

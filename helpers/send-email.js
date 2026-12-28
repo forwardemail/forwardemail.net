@@ -747,33 +747,40 @@ async function deliver(
       !isDaneError(err) &&
       (isSSLError(err) || isTLSError(err) || isRetryableError(err))
     ) {
-      const { truthSource, mx, requireTLS, ignoreTLS, tls, transporter } =
-        await getTransporter(
-          {
-            ignoreMXHosts,
-            mxLastError,
-            target,
-            port,
-            resolver,
-            logger,
-            cache,
-            client,
-            // (a message that requires TLS requires it of the next MX host
-            //  too: it is not sent there in plaintext after a TLS error)
-            envelope: {
-              requireTLS: Boolean(
-                email?.requireTLS || session.envelope.requireTLS
-              )
-            }
-          },
-          err
-        );
+      const {
+        truthSource,
+        mx,
+        requireTLS,
+        ignoreTLS,
+        opportunisticTLS,
+        tls,
+        transporter
+      } = await getTransporter(
+        {
+          ignoreMXHosts,
+          mxLastError,
+          target,
+          port,
+          resolver,
+          logger,
+          cache,
+          client,
+          // (a message that requires TLS requires it of the next MX host
+          //  too: it is not sent there in plaintext after a TLS error)
+          envelope: {
+            requireTLS: Boolean(
+              email?.requireTLS || session.envelope.requireTLS
+            )
+          }
+        },
+        err
+      );
 
       session.truthSource = truthSource;
       session.mx = _.omit(mx, ['socket']);
       session.requireTLS = requireTLS;
       session.ignoreTLS = ignoreTLS;
-      session.opportunisticTLS = requireTLS;
+      session.opportunisticTLS = opportunisticTLS;
       session.tls = tls;
 
       try {
@@ -807,7 +814,11 @@ async function deliver(
           //
           dsn: {
             notify: 'never'
-          }
+          },
+          // (the next MX host has to support it as well)
+          ...(session.envelope.requireTLS
+            ? { requireTLSExtensionEnabled: true }
+            : {})
         });
         info.pgp = pgpResults.pgp;
         info.smime = pgpResults.smime;

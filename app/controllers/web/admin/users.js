@@ -181,16 +181,14 @@ async function update(ctx) {
       body[config.passport.fields.familyName];
   }
 
-  if (body[config.passport.fields.otpEnabled]) {
-    user[config.passport.fields.otpEnabled] =
-      body[config.passport.fields.otpEnabled];
-  }
-
-  if (
-    body[config.passport.fields.otpEnabled] &&
-    boolean(!body[config.passport.fields.otpEnabled])
-  ) {
-    user[config.userFields.pendingRecovery] = false;
+  // (the form sends "false", followed by "true" if the box is checked)
+  if (body[config.passport.fields.otpEnabled] !== undefined) {
+    const isOtpEnabled = boolean(
+      [body[config.passport.fields.otpEnabled]].flat().pop()
+    );
+    user[config.passport.fields.otpEnabled] = isOtpEnabled;
+    // (turning it off completes an account recovery the user asked for)
+    if (!isOtpEnabled) user[config.userFields.pendingRecovery] = false;
   }
 
   if (isSANB(body.email)) {

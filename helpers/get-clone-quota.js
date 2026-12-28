@@ -14,22 +14,25 @@ const Domains = require('#models/domains');
 // (as `Aliases.isOverQuota` counts it), so every mailbox of the domain would
 // be over quota once it is copied otherwise.
 //
-// Resolves with the mailbox's storage used (`size`), the storage left on the
-// domain (`left`) and whether the copy fits (`hasRoom`).
+// The copy must also fit the clone's own quota, or it could not get any mail.
 //
-async function getCloneQuota(aliasId, domainId, locale) {
+// Resolves with the mailbox's storage used (`size`), the storage left for the
+// copy (`left`) and whether it fits (`hasRoom`).
+//
+async function getCloneQuota(aliasId, cloneId, domainId, locale) {
   // (an ObjectId: the domain's storage is summed with an aggregation)
   const _id = new mongoose.Types.ObjectId(domainId);
-  const [alias, storageUsed, maxQuota] = await Promise.all([
+  const [alias, storageUsed, maxQuota, maxQuotaPerAlias] = await Promise.all([
     Aliases.findById(aliasId).select('storage_used').lean().exec(),
     Domains.getStorageUsed(_id, locale, true),
-    Domains.getMaxQuota(_id)
+    Domains.getMaxQuota(_id, undefined, locale, { pooled: true }),
+    Domains.getMaxQuota(_id, String(cloneId), locale)
   ]);
   const size = typeof alias?.storage_used === 'number' ? alias.storage_used : 0;
   return {
     size,
-    left: Math.max(0, maxQuota - storageUsed),
-    hasRoom: storageUsed + size <= maxQuota
+    left: Math.max(0, Math.min(maxQuota - storageUsed, maxQuotaPerAlias)),
+    hasRoom: storageUsed + size <= maxQuota && size <= maxQuotaPerAlias
   };
 }
 

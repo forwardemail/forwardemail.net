@@ -12,7 +12,7 @@ test('categorizes Orange Abusix IP blocked response as blocklist', (t) => {
   const err = {
     truthSource: 'orange.fr',
     response:
-      "<jean.deregnaucourt@orange.fr> (host 'orange.fr' [80.12.24.83]:25: 550 opmta1mti07aub smtp.orange.fr EnJyw4MoQfspR Adresse IP source bloquee par Abusix. IP blocked by Abusix, OFR006_100 please visit https://lookup.abusix.com/search?q=121.127.44.66 [100])"
+      "<user@example.com> (host 'orange.fr' [192.0.2.10]:25: 550 opmta1mti07aub smtp.orange.fr XXXXXXXXXXXXX Adresse IP source bloquee par Abusix. IP blocked by Abusix, OFR006_100 please visit https://lookup.abusix.com/search?q=203.0.113.10 [100])"
   };
 
   const bounceInfo = getBounceInfo(err);

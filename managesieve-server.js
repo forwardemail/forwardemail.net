@@ -246,6 +246,8 @@ class ManageSieveServer {
       session._resolveConnectCheck = resolve;
       session._rejectConnectCheck = reject;
     });
+    // (a client refused before it sends anything has nothing awaiting this)
+    session.connectCheckReady.catch(() => {});
 
     this.connections.add(session);
 
@@ -545,7 +547,9 @@ class ManageSieveServer {
     });
 
     // Parse command and arguments
-    const match = line.match(/^(\w+)(?:\s+(.*))?$/i);
+    // (a line can hold a bare LF: "." has to match it, or a long run of
+    // spaces before one takes quadratic time)
+    const match = line.match(/^(\w+)(?:\s+(.*))?$/s);
     if (!match) {
       this.send(session, `${RESPONSE.NO} "Invalid command"`);
       return;
@@ -644,7 +648,10 @@ class ManageSieveServer {
         sessionId: session.id,
         command
       });
-      this.send(session, `${RESPONSE.NO} "Internal server error"`);
+      this.send(
+        session,
+        `${RESPONSE.NO} "${this.getErrorReason(err, 'Internal server error')}"`
+      );
     }
   }
 
@@ -1164,7 +1171,13 @@ class ManageSieveServer {
             component: 'ManageSieve',
             sessionId: session.id
           });
-          this.send(session, `${RESPONSE.NO} "Failed to save script"`);
+          this.send(
+            session,
+            `${RESPONSE.NO} "${this.getErrorReason(
+              err,
+              'Failed to save script'
+            )}"`
+          );
         }
       }
     };
@@ -1439,6 +1452,16 @@ class ManageSieveServer {
   parseString(args) {
     const match = args.match(/^"([^"]*)"$/);
     return match ? match[1] : null;
+  }
+
+  //
+  // Why the model refused a script (e.g. its security limits, or a conflict
+  // with the vacation responder), or the fallback for any other error
+  //
+  getErrorReason(err, fallback) {
+    return err.isBoom || err.name === 'ValidationError'
+      ? this.escapeString(err.message)
+      : fallback;
   }
 
   //

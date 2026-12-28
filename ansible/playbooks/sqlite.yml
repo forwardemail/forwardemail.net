@@ -134,10 +134,10 @@
         state: present
         reload: true
         # (at boot the last file to set a value wins: this one sorts after
-        #  99-sqlite.conf and after 99-sysctl.conf, the link to /etc/sysctl.conf
-        #  that security.yml writes; 99-sqlite-wal.conf sorted before both, so
-        #  a reboot put the generic values back)
-        sysctl_file: /etc/sysctl.d/99-zz-sqlite-wal.conf
+        #  99-zz-sqlite.conf and after 99-sysctl.conf, the link to
+        #  /etc/sysctl.conf that security.yml writes; 99-zz-sqlite-wal.conf
+        #  sorts before the first, so a reboot would put its values back)
+        sysctl_file: /etc/sysctl.d/99-zzz-sqlite-wal.conf
       loop:
         #
         # --- Virtual Memory (SQLite-specific overrides) ---
@@ -185,10 +185,13 @@
         - { name: 'fs.inotify.max_user_watches', value: '524288' }
         - { name: 'fs.inotify.max_user_instances', value: '1024' }
 
-    - name: Remove the SQLite WAL kernel parameters file under its earlier name
+    - name: Remove the SQLite WAL kernel parameters file under its earlier names
       ansible.builtin.file:
-        path: /etc/sysctl.d/99-sqlite-wal.conf
+        path: "/etc/sysctl.d/{{ item }}"
         state: absent
+      loop:
+        - 99-sqlite-wal.conf
+        - 99-zz-sqlite-wal.conf
 
     - name: Display computed tuning values
       ansible.builtin.debug:

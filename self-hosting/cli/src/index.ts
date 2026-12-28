@@ -11,8 +11,8 @@ Usage: forwardemail-selfhost <command> [options]
 Commands:
   init                     check this box, configure, get a certificate, start
                            and create your first mailbox (step by step)
-  provision --email <a>    create an account, domain and mailbox (or a new
-            [--domain <d>] password for one that exists) and print DNS records
+  provision --email <a>    create an account, domain and mailbox (what exists
+            [--domain <d>] is kept, with its password) and print DNS records
             [--mailbox <m>]
   dns                      print the DNS records to add
   doctor                   check the DNS records and that the ports are reachable

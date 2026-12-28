@@ -151,6 +151,15 @@ test('GET /domain-connect renders the domain connect page', async (t) => {
   );
 });
 
+test('GET /domain-connect names its providers without images of them', async (t) => {
+  const res = await t.context.web
+    .get('/en/domain-connect')
+    .set('Accept', 'text/html');
+  t.is(res.status, 200);
+  t.true(res.text.includes('Cloudflare'));
+  t.false(res.text.includes('/img/dns-providers/'));
+});
+
 test('POST /domain-connect returns 400 when domain is missing', async (t) => {
   const { web } = t.context;
   const res = await web

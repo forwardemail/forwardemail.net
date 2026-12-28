@@ -25,7 +25,7 @@ const createTangerine = require('#helpers/create-tangerine');
 const env = require('#config/env');
 const logger = require('#helpers/logger');
 const processEmail = require('#helpers/process-email');
-const { Emails, Users } = require('#models');
+const { Domains, Emails, Users } = require('#models');
 
 test.before(utils.setupMongoose);
 test.before(utils.setupRedisClient);
@@ -182,6 +182,23 @@ test.serial(
     t.is(await Emails.countDocuments({ domain: domain._id }), 1);
     stored = await process();
     t.is(stored.status, 'bounced');
+  }
+);
+
+test.serial(
+  'mail of a suspended domain is deferred, not refused',
+  async (t) => {
+    const { domain, process } = await setup(t, { pastDue: false });
+    await Domains.updateOne(
+      { _id: domain._id },
+      { $set: { is_smtp_suspended: true, smtp_suspended_sent_at: new Date() } }
+    );
+    const stored = await process();
+    t.is(stored.status, 'deferred');
+    t.is(stored.is_locked, false);
+    t.is(stored.rejectedErrors.length, 1);
+    t.is(stored.rejectedErrors[0].responseCode, 421);
+    t.regex(stored.rejectedErrors[0].message, /suspended/);
   }
 );
 

@@ -1,8 +1,11 @@
 import { Buffer } from 'node:buffer';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import test from 'ava';
 import Database from 'better-sqlite3-multiple-ciphers';
@@ -742,3 +745,82 @@ test('countAttachments returns 0 for no attachments', (t) => {
 
   t.is(countAttachments(tree), 0);
 });
+
+// ---------------------------------------------------------------
+// Command
+// ---------------------------------------------------------------
+
+const INDEX = fileURLToPath(new URL('../index.js', import.meta.url));
+
+test('the command npm links runs', (t) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-link-'));
+  t.teardown(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const link = path.join(directory, 'convert-sqlite-to-eml');
+  fs.symlinkSync(INDEX, link);
+  const result = spawnSync(process.execPath, [link, '--help'], {
+    encoding: 'utf8'
+  });
+  t.is(result.status, 0);
+  t.regex(result.stderr, /USAGE/);
+});
+
+// (a pseudo-terminal from `script`, which Linux has)
+const hasScript =
+  process.platform === 'linux' &&
+  spawnSync('script', ['--version']).status === 0;
+
+(hasScript ? test : test.skip)(
+  'the password is never on the screen, and can be pasted with its line break',
+  async (t) => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'convert-tty-'));
+    t.teardown(() => fs.rmSync(directory, { recursive: true, force: true }));
+    const databasePath = path.join(directory, 'backup.sqlite');
+    const outputPath = path.join(directory, 'backup.zip');
+    const password = 'QZXJqzxj0987';
+    const database = new Database(databasePath);
+    database.pragma("cipher='chacha20'");
+    database.pragma(`key="${password}"`);
+    database.pragma('journal_mode=WAL');
+    database.exec(`
+      CREATE TABLE Mailboxes (_id TEXT PRIMARY KEY, path TEXT NOT NULL);
+      CREATE TABLE Messages (_id TEXT, mailbox TEXT, uid INTEGER, mimeTree BLOB);
+      CREATE TABLE Attachments (_id TEXT, hash TEXT, body BLOB);
+      INSERT INTO Mailboxes VALUES ('mb1', 'INBOX');
+    `);
+    database.close();
+
+    const command = [process.execPath, INDEX, '--output', outputPath]
+      .map((part) => `'${part}'`)
+      .join(' ');
+    const child = spawn('script', ['-qec', command, '/dev/null'], {
+      env: { ...process.env, TERM: 'xterm-256color' }
+    });
+    t.teardown(() => child.kill('SIGKILL'));
+    let raw = '';
+    child.stdout.on('data', (chunk) => {
+      raw += chunk;
+    });
+    const exited = new Promise((resolve) => {
+      child.on('exit', resolve);
+    });
+    const when = async (text, keys) => {
+      for (let i = 0; i < 200 && !raw.includes(text); i++) {
+        // eslint-disable-next-line no-await-in-loop
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      }
+
+      t.true(raw.includes(text), raw);
+      child.stdin.write(keys);
+    };
+
+    await when('Path to SQLite backup file: ', `${databasePath}\r`);
+    await when('IMAP/alias password: ', `${password}\r`);
+    t.is(await exited, 0, raw);
+    t.true(raw.includes('Conversion complete!'));
+    t.true(fs.existsSync(outputPath));
+    const screen = raw.slice(raw.indexOf('IMAP/alias password: ') + 21);
+    t.notRegex(screen.slice(0, screen.indexOf('Opening')), /[QZXJ]/);
+  }
+);

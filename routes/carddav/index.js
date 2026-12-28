@@ -5,12 +5,14 @@
 
 const { Buffer } = require('node:buffer');
 const { randomUUID } = require('node:crypto');
+const { setImmediate } = require('node:timers/promises');
 const Boom = require('@hapi/boom');
 const Router = require('@koa/router');
 const basicAuth = require('basic-auth');
 
 const AddressBooks = require('#models/address-books');
 const CardDAVFilterParser = require('#helpers/carddav-filter-parser');
+const _ = require('#helpers/lodash');
 const Contacts = require('#models/contacts');
 const config = require('#config');
 const env = require('#config/env');
@@ -27,6 +29,19 @@ const xmlHelpers = require('#helpers/carddav-xml');
 const { encodeXMLEntities } = xmlHelpers;
 
 // TODO: PROPPATCH
+
+//
+// The active contact with this vCard UID. A contact that was deleted and
+// added again has a soft-deleted row with the same UID, which is skipped here
+// in JS (the SQL builder has no `IS NULL`).
+//
+async function findContactByUid(ctx, addressBook, uid) {
+  const contacts = await Contacts.find(ctx.instance, ctx.state.session, {
+    address_book: addressBook._id,
+    uid
+  });
+  return contacts.find((contact) => !contact.deleted_at);
+}
 
 function vcf(id) {
   if (id.toLowerCase().endsWith('.vcf')) return '';
@@ -260,18 +275,12 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
       // from the stored contact_id. Fall back to UID-based lookup.
       if (!contactObj || contactObj.deleted_at) {
         const possibleUid = contact.replace(/\.vcf$/i, '');
-        const uidContact = await Contacts.findOne(
-          ctx.instance,
-          ctx.state.session,
-          {
-            address_book: addressBook._id,
-            uid: possibleUid
-          }
+        const uidContact = await findContactByUid(
+          ctx,
+          addressBook,
+          possibleUid
         );
-
-        if (uidContact && !uidContact.deleted_at) {
-          contactObj = uidContact;
-        }
+        if (uidContact) contactObj = uidContact;
       }
 
       // Return 404 for non-existent or soft-deleted contacts
@@ -310,18 +319,12 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
       // from the stored contact_id. Fall back to UID-based lookup.
       if (!contactObj || contactObj.deleted_at) {
         const possibleUid = contact.replace(/\.vcf$/i, '');
-        const uidContact = await Contacts.findOne(
-          ctx.instance,
-          ctx.state.session,
-          {
-            address_book: addressBook._id,
-            uid: possibleUid
-          }
+        const uidContact = await findContactByUid(
+          ctx,
+          addressBook,
+          possibleUid
         );
-
-        if (uidContact && !uidContact.deleted_at) {
-          contactObj = uidContact;
-        }
+        if (uidContact) contactObj = uidContact;
       }
 
       // Return 404 for non-existent or soft-deleted contacts
@@ -381,19 +384,7 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
       // Only perform UID fallback when the client is NOT sending If-None-Match: *
       // because that header signals explicit create-new intent (e.g. tsdav createVCard).
       if (!existingContact && vCard.UID && ifNoneMatch !== '*') {
-        const uidContact = await Contacts.findOne(
-          ctx.instance,
-          ctx.state.session,
-          {
-            address_book: addressBook._id,
-            uid: vCard.UID
-          }
-        );
-
-        // Only use UID match if it's not soft-deleted
-        if (uidContact && !uidContact.deleted_at) {
-          existingContact = uidContact;
-        }
+        existingContact = await findContactByUid(ctx, addressBook, vCard.UID);
       }
 
       // Clean up duplicate contacts with the same UID in this address book.
@@ -475,20 +466,7 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
         // Update existing contact
         existingContact.content = vCardContent;
         existingContact.etag = newEtag;
-        existingContact.fullName = vCard.FN || '';
-
-        // Update other extracted fields as needed
-        if (vCard.EMAIL) {
-          existingContact.emails = Array.isArray(vCard.EMAIL)
-            ? vCard.EMAIL.map((email) => ({ value: email, type: 'INTERNET' }))
-            : [{ value: vCard.EMAIL, type: 'INTERNET' }];
-        }
-
-        if (vCard.TEL) {
-          existingContact.phoneNumbers = Array.isArray(vCard.TEL)
-            ? vCard.TEL.map((tel) => ({ value: tel, type: 'CELL' }))
-            : [{ value: vCard.TEL, type: 'CELL' }];
-        }
+        Object.assign(existingContact, xmlHelpers.getContactFields(vCard));
 
         // db virtual helper
         existingContact.instance = ctx.instance;
@@ -562,21 +540,8 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
           uid: vCard.UID || randomUUID(),
           content: vCardContent,
           etag: newEtag,
-          fullName: vCard.FN || '',
           isGroup: vCard.KIND === 'group',
-          emails: vCard.EMAIL
-            ? Array.isArray(vCard.EMAIL)
-              ? vCard.EMAIL.map((email) => ({
-                  value: email,
-                  type: 'INTERNET'
-                }))
-              : [{ value: vCard.EMAIL, type: 'INTERNET' }]
-            : [],
-          phoneNumbers: vCard.TEL
-            ? Array.isArray(vCard.TEL)
-              ? vCard.TEL.map((tel) => ({ value: tel, type: 'CELL' }))
-              : [{ value: vCard.TEL, type: 'CELL' }]
-            : []
+          ...xmlHelpers.getContactFields(vCard)
         });
 
         // Update address book sync token
@@ -643,18 +608,12 @@ davRouter.all('/:user/addressbooks/:addressbook/*contact', async (ctx) => {
         // Try to find by UID — the contact_id in the URL often matches
         // or contains the vCard UID (with or without .vcf extension)
         const possibleUid = contact.replace(/\.vcf$/i, '');
-        const uidContact = await Contacts.findOne(
-          ctx.instance,
-          ctx.state.session,
-          {
-            address_book: addressBook._id,
-            uid: possibleUid
-          }
+        const uidContact = await findContactByUid(
+          ctx,
+          addressBook,
+          possibleUid
         );
-
-        if (uidContact && !uidContact.deleted_at) {
-          contactObj = uidContact;
-        }
+        if (uidContact) contactObj = uidContact;
       }
 
       // Return 404 for non-existent or already soft-deleted contacts
@@ -1504,25 +1463,22 @@ async function handleAddressbookQuery(ctx, xmlBody, addressBook) {
     // Parse the filter and convert to MongoDB query
     const filterQuery = filterParser.parseFilter(xmlBody);
 
-    // Build the base query using the actual model structure
-    // Note: address_book field is ObjectId reference to AddressBooks
-    const query = {
-      address_book: addressBook._id, // Use the ObjectId from the addressBook document
-      ...filterQuery
-    };
-
     // Log the generated query for debugging
-    ctx.logger.debug('Generated MongoDB query:', { query });
+    ctx.logger.debug('Generated MongoDB query:', { query: filterQuery });
 
-    // Execute the query using the actual Contacts model
-    const allContacts = await Contacts.find(
-      ctx.instance,
-      ctx.state.session,
-      query
-    );
+    const allContacts = await Contacts.find(ctx.instance, ctx.state.session, {
+      address_book: addressBook._id
+    });
 
-    // Filter out soft-deleted contacts
-    const contacts = allContacts.filter((c) => !c.deleted_at);
+    // Filter in memory, as the SQL builder supports neither $and, $or and
+    // $not nor a search in the emails and phone numbers of a contact
+    // (other requests get their turn between contacts, as each can be 1 MB)
+    const contacts = [];
+    for (const contact of allContacts) {
+      if (contact.deleted_at) continue;
+      if (filterParser.matches(contact, filterQuery)) contacts.push(contact);
+      await setImmediate();
+    }
 
     // Format contacts for response using actual model fields
     const formattedContacts = contacts.map((contact) => ({
@@ -1582,38 +1538,61 @@ async function handleAddressbookMultiget(ctx, xmlBody, addressBook) {
 
     //
     // Fetch contacts for the address book and filter by contact_id in memory.
-    // This approach is more reliable than using $in queries because:
-    // 1. It avoids potential issues with $in operator across WSP serialization
-    // 2. It handles case-insensitive matching for contact_ids
-    // 3. It works regardless of whether contact_ids are stored with or without .vcf
+    // This approach is more reliable than a query by contact_id because:
+    // 1. It handles case-insensitive matching for contact_ids
+    // 2. It works regardless of whether contact_ids are stored with or without .vcf
     //
-    // DAVx5 sends ~10 hrefs per multiget request (70 parallel requests for 696 contacts).
-    // Fetching all contacts for the address book and filtering in memory is efficient
-    // because the address book query is simple and the results are cached by SQLite.
+    // DAVx5 sends ~10 hrefs per multiget request (70 parallel requests for 696 contacts),
+    // so only the fields to match by are read of every contact, and the vCards
+    // (which can hold photos) only of the requested ones.
     //
-    const allContacts = await Contacts.find(ctx.instance, ctx.state.session, {
-      address_book: addressBook._id
-    });
+    const allContacts = await Contacts.find(
+      ctx.instance,
+      ctx.state.session,
+      { address_book: addressBook._id },
+      { contact_id: true, uid: true, deleted_at: true }
+    );
 
     // Build a Set of requested contact IDs for fast lookup (case-insensitive)
     const requestedIds = new Set(contactIds.map((id) => id.toLowerCase()));
 
-    // Also add versions with .vcf extension in case contacts are stored that way
     for (const id of contactIds) {
+      // Also add versions with .vcf extension in case contacts are stored that way
       requestedIds.add((id + '.vcf').toLowerCase());
+
+      // An href is percent-encoded, while a stored contact_id is decoded
+      try {
+        requestedIds.add(
+          decodeURIComponent(id)
+            .replace(/\.vcf$/i, '')
+            .toLowerCase()
+        );
+      } catch {
+        // (malformed encoding, so it is only looked up as it was sent)
+      }
     }
 
     // Filter to only requested contacts, excluding soft-deleted ones.
     // Also match by UID as a fallback — macOS Contacts may request
     // contacts using a URL whose filename matches the vCard UID rather
     // than the stored contact_id.
-    const contacts = allContacts.filter(
+    const matched = allContacts.filter(
       (c) =>
         !c.deleted_at &&
         (requestedIds.has(c.contact_id.toLowerCase()) ||
           requestedIds.has(c.contact_id.replace(/\.vcf$/i, '').toLowerCase()) ||
           requestedIds.has(c.uid.toLowerCase()))
     );
+
+    // (a statement takes a limited number of values)
+    const contacts = [];
+    for (const chunk of _.chunk(matched, 900)) {
+      contacts.push(
+        ...(await Contacts.find(ctx.instance, ctx.state.session, {
+          _id: { $in: chunk.map((c) => c._id) }
+        }))
+      );
+    }
 
     // Debug logging to help diagnose production issues
     if (contacts.length === 0 && contactIds.length > 0) {
@@ -1711,17 +1690,13 @@ async function handleSyncCollection(ctx, xmlBody, addressBook) {
       }
     );
 
-    // Separate non-deleted and deleted contacts, deduplicating by UID.
-    // When duplicates exist (same UID, different contact_id), report only
-    // the canonical (first) one to prevent clients from seeing phantoms.
+    // Separate non-deleted and deleted contacts. Every deleted one is
+    // reported, as a contact deleted and added again at another URL has two
+    // rows with its UID. When active duplicates exist (same UID, different
+    // contact_id), report only the canonical (first) one to prevent clients
+    // from seeing phantoms.
     const seenUids = new Set();
     for (const contact of allModifiedContacts) {
-      // Skip UID-duplicates (keep first occurrence)
-      if (contact.uid) {
-        if (seenUids.has(contact.uid)) continue;
-        seenUids.add(contact.uid);
-      }
-
       if (contact.deleted_at) {
         // Deleted contact - report with 404 status per RFC 6578 Section 3.5.2
         changes.push({
@@ -1731,6 +1706,12 @@ async function handleSyncCollection(ctx, xmlBody, addressBook) {
           deleted: true
         });
       } else {
+        // Skip UID-duplicates (keep first occurrence)
+        if (contact.uid) {
+          if (seenUids.has(contact.uid)) continue;
+          seenUids.add(contact.uid);
+        }
+
         // Active contact - report with 200 status and properties
         changes.push({
           href: `/dav/${ctx.params.user}/addressbooks/${addressbook}/${

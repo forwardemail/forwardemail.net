@@ -422,6 +422,80 @@ test.serial(
 );
 
 test.serial(
+  'a denylisted destination of one recipient does not fail the others',
+  async (t) => {
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        hits++;
+        res.end('OK');
+      });
+    });
+    await new Promise((resolve) => {
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    t.teardown(() => server.close());
+
+    const ctx = await setup(t);
+    // (with a port of its own, the domain's server gets mail that has no
+    //  other destination)
+    await Domains.updateOne(
+      { _id: ctx.domain._id },
+      { $set: { smtp_port: '25' } }
+    );
+    await t.context.aliasFactory
+      .withState({
+        name: 'ok',
+        user: ctx.admin._id,
+        domain: ctx.domain._id,
+        recipients: [`http://127.0.0.1:${server.address().port}/hook`]
+      })
+      .create();
+    await ctx.createAlias('denied', ['denied']);
+    const key = `denylist:${ctx.addr('denied')}`;
+    await t.context.client.set(key, 'true');
+    t.teardown(() => t.context.client.del(key));
+
+    // (it is deferred for the one it could not be delivered to)
+    const err = await t.throwsAsync(ctx.send(['ok', 'denied']));
+    t.is(err.responseCode, 421);
+    t.is(hits, 1);
+    t.is(ctx.received.size, 0);
+  }
+);
+
+test.serial(
+  'mail to a domain whose plan lapsed is deferred, not refused for good',
+  async (t) => {
+    const ctx = await setup(t);
+    await ctx.createAlias('ok', ['ok']);
+    await Users.findByIdAndUpdate(ctx.admin._id, {
+      $set: {
+        [config.userFields.planExpiresAt]: dayjs()
+          .subtract(60, 'days')
+          .toDate(),
+        [config.userFields.paymentReminderFollowUpSentAt]: new Date()
+      }
+    });
+    const err = await t.throwsAsync(ctx.send(['ok']));
+    t.is(err.responseCode, 421);
+    t.regex(err.message, /try again later/);
+    t.is(ctx.received.size, 0);
+
+    // (and arrives once it is paid for)
+    await Users.findByIdAndUpdate(ctx.admin._id, {
+      $set: {
+        [config.userFields.planExpiresAt]: dayjs().add(30, 'days').toDate()
+      }
+    });
+    await ctx.clearGreylist();
+    await ctx.send(['ok']);
+    t.is(ctx.received.get(ctx.addr('ok')), 1);
+  }
+);
+
+test.serial(
   'forwarding issue emails are only sent for a domain whose plan is paid for',
   async (t) => {
     const ctx = await setup(t, {

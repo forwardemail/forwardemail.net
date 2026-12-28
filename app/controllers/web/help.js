@@ -6,6 +6,7 @@
 const sanitize = require('sanitize-html');
 const isSANB = require('is-string-and-not-blank');
 const Boom = require('@hapi/boom');
+const cryptoRandomString = require('crypto-random-string');
 const nodemailer = require('nodemailer');
 const Axe = require('axe');
 const _ = require('#helpers/lodash');
@@ -48,18 +49,23 @@ async function help(ctx) {
 
     const user = ctx.state.user.toObject();
 
+    // (the subject has the reference in it, and an inquiry needs a subject)
+    const random = await cryptoRandomString.async(config.referenceOptions);
+    const reference = random.toUpperCase();
+    const emoji = ctx.state.emoji(user.plan === 'free' ? 'mega' : 'star');
+    const subject = `${emoji} ${
+      user.plan === 'free' ? '' : 'Premium Support: '
+    }${ctx.translate('YOUR_HELP_REQUEST')} #${reference}`;
+
     const inquiry = await Inquiries.create({
       user: user.id,
       sender_email: user.full_email,
+      reference,
+      subject,
       is_resolved: false
     });
 
     ctx.logger.debug('created inquiry', { inquiry });
-
-    const emoji = ctx.state.emoji(user.plan === 'free' ? 'mega' : 'star');
-    const subject = `${emoji} ${
-      user.plan === 'free' ? '' : 'Premium Support: '
-    }${ctx.translate('YOUR_HELP_REQUEST')} #${inquiry.reference}`;
 
     const { email, info } = await emailHelper({
       template: 'inquiry',
@@ -84,7 +90,6 @@ async function help(ctx) {
     }
 
     inquiry.original_message = body.message;
-    inquiry.subject = subject;
     inquiry.messages.push({
       raw,
       text: body.message

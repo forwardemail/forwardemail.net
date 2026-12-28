@@ -79,12 +79,11 @@ async function discoverDomainConnectUrl(domain, resolver) {
     });
     if (statusCode !== 200) return null;
     const data = await body.json();
-    if (!data.Answer || data.Answer.length === 0) return null;
+    // (the TXT record, type 16, comes after the CNAME it was found through)
+    const answer = data.Answer?.find((answer) => answer.type === 16);
+    if (!answer) return null;
     // TXT record value may be wrapped in quotes; strip trailing dots from DNS
-    const record = data.Answer[0].data
-      .replace(/"/g, '')
-      .replace(/\.$/, '')
-      .trim();
+    const record = answer.data.replace(/"/g, '').replace(/\.$/, '').trim();
     // The record is the hostname of the Domain Connect API
     // Per spec it should be a hostname (no protocol), but some providers include the full URL
     const apiBase = record.startsWith('http') ? record : `https://${record}`;

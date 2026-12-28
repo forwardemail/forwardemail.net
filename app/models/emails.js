@@ -80,6 +80,7 @@ const { reserveAliasMessage } = checkSmtpVelocity;
 const {
   enforceSmtpSendingLimits
 } = require('#helpers/get-smtp-sending-limits');
+const { isInternalMessage } = require('#helpers/smtp-reputation-recipients');
 const { getSmtpDayStart } = require('#helpers/get-smtp-day');
 const { isWithinGracePeriod } = require('#helpers/is-within-grace-period');
 
@@ -187,6 +188,9 @@ const Emails = new mongoose.Schema(
       default: false,
       index: true
     },
+    // only sent to the sender's own domains (see `isInternalMessage` in
+    // `helpers/smtp-reputation-recipients.js`)
+    is_internal: Boolean,
     // a delivery status notification for mail the user submitted (a bounce,
     // but not in response to inbound mail, see `helpers/process-email.js`)
     is_dsn: {
@@ -544,6 +548,15 @@ Emails.index({ user: 1, status: 1, created_at: -1 });
 // (so the per-message counts are answered from the index alone)
 Emails.index({ user: 1, is_bounce: 1, created_at: -1 });
 Emails.index({ domain: 1, is_bounce: 1, created_at: -1 });
+// (and those only sent to the sender's own domains, which are counted apart)
+Emails.index(
+  { user: 1, created_at: -1, is_internal: 1 },
+  { partialFilterExpression: { is_internal: true } }
+);
+Emails.index(
+  { domain: 1, created_at: -1, is_internal: 1 },
+  { partialFilterExpression: { is_internal: true } }
+);
 // (and for per-alias limits)
 Emails.index({ alias: 1, is_bounce: 1, created_at: -1 });
 // (and for the reputation job, messages scheduled for a day)
@@ -764,6 +777,11 @@ Emails.pre('validate', function (next) {
       // legacy data or timeout errors may lack this field
       .filter((e) => typeof e.recipient === 'string' && isEmail(e.recipient));
 
+    // (`envelope.to` keeps its case, and a recipient has one error at most)
+    for (const err of this.rejectedErrors) {
+      err.recipient = err.recipient.toLowerCase();
+    }
+
     // filter out any `accepted` from `rejectedErrors`
     this.rejectedErrors = this.rejectedErrors.filter(
       (err) => !this.accepted.includes(err.recipient.toLowerCase())
@@ -921,12 +939,10 @@ Emails.pre('save', function (next) {
         //
         // if lowest error code was >= 500 and none of the rejected errors had `response`
         // then consider this message to be "rejected" by our side without delivery attempts made
-        // (but "partially_sent" when Spam Scanner blocked the rest of a message some
-        // recipients already accepted on an earlier attempt)
+        // (but "partially_sent" when some recipients already accepted it)
         //
         if (
-          (this.accepted.length > 0 &&
-            this.rejectedErrors.some((err) => err.is_spam_scanner === true)) ||
+          this.accepted.length > 0 ||
           this.rejectedErrors.some(
             (err) => err.maxRetryDuration || typeof err.response === 'string'
           )
@@ -1426,6 +1442,13 @@ Emails.pre('save', async function (next) {
     //
     // (one time for the counts and the reservations, see `checkSmtpVelocity`)
     const now = new Date();
+    const isInternal = await isInternalMessage({
+      to: this.envelope?.to,
+      user,
+      domain,
+      Domains
+    });
+    if (isInternal) this.is_internal = true;
     const limits = await enforceSmtpSendingLimits({
       user,
       domain,
@@ -1433,6 +1456,7 @@ Emails.pre('save', async function (next) {
       Domains,
       Emails: EmailModel,
       client: redis,
+      isInternal,
       now
     });
 
@@ -1459,6 +1483,7 @@ Emails.pre('save', async function (next) {
         Users,
         Domains,
         client: redis,
+        isInternal,
         now
       });
       this.$locals.releaseRecipients = () => {
@@ -2023,6 +2048,12 @@ Emails.statics.queue = async function (
       throw Boom.badRequest(
         i18n.translateError('ALIAS_IS_NOT_ENABLED', locale)
       );
+
+    // alias must not be suspended from outbound SMTP
+    if (!isBounce && _.isDate(alias.smtp_suspended_sent_at))
+      throw Boom.forbidden(
+        `Alias is suspended from outbound SMTP access, contact us at ${config.supportEmail}`
+      );
   }
 
   // parse the date for SMTP queuing
@@ -2275,6 +2306,7 @@ Emails.statics.queue = async function (
     status,
     is_bounce: isBounce,
     is_dsn: isBounce && boolean(options?.is_dsn),
+    ...(options?.isInternal === true ? { is_internal: true } : {}),
     dsn: options?.dsn,
     rcptTo: options?.rcptTo,
     requireTLS: boolean(options?.requireTLS),

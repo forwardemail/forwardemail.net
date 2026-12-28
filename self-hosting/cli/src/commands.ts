@@ -17,7 +17,7 @@ import {
   systemRecords,
   type DnsRecord
 } from './records.ts';
-import { copyCerts, fixPermissions, letsEncrypt, selfSigned } from './tls.ts';
+import { APP_UID, copyCerts, fixPermissions, letsEncrypt, selfSigned } from './tls.ts';
 import { CliError, run } from './util.ts';
 
 const IMAGE = 'ghcr.io/forwardemail/forwardemail.net-selfhosted';
@@ -155,6 +155,8 @@ export async function init(opts: { dir?: string; version?: string }): Promise<vo
 // ---------------------------------------------------------------------------
 export async function up(opts: { dir?: string }): Promise<void> {
   const install = loadInstall(opts.dir);
+  // (an install made by an earlier version, whose app cannot read .env)
+  if (fs.statSync(path.join(install.dir, '.env')).uid !== APP_UID) fixPermissions(install.dir);
   const s = p.spinner();
   s.start('Starting the mail server (the first start takes a minute or two)');
   const res = await compose(install.dir, ['up', '-d', '--wait']);
@@ -202,7 +204,7 @@ type ProvisionResult = {
   ok: boolean;
   error?: string;
   web: { url: string; email: string; password: string | null };
-  mailbox: { address: string; password: string; imap: { host: string }; smtp: { host: string } };
+  mailbox: { address: string; password: string | null; imap: { host: string }; smtp: { host: string } };
   records: DnsRecord[];
 };
 
@@ -232,7 +234,7 @@ export async function provision(opts: { dir?: string; email: string; domain?: st
       `  password ${result.web.password ?? '(unchanged, the account existed)'}`,
       '',
       `Mailbox: ${result.mailbox.address}`,
-      `  password ${result.mailbox.password}   (IMAP and SMTP)`,
+      `  password ${result.mailbox.password ?? '(unchanged, the mailbox existed: use Generate Password in the web interface to change it)'}   (IMAP and SMTP)`,
       `  IMAP     ${result.mailbox.imap.host}:993  (TLS)`,
       `  SMTP     ${result.mailbox.smtp.host}:465  (TLS)`
     ].join('\n'),

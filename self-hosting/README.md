@@ -125,7 +125,7 @@ The `docker-compose-self-hosted.yml` file defines all the services required for 
 * **sqlite**: Encrypted SQLite mailbox server (`node sqlite.js`)
 * **sqlite\_worker**: Runs the mailbox backups, `VACUUM`s, and alias-password rotations (rekeys) queued by the `sqlite` server. Exactly one instance may run, and it must share the same mailbox bind mount as `sqlite` (`node sqlite-worker.js`)
 * **sqlite\_bree**: Scheduled job runner for the SQLite tier (`node sqlite-bree.js`)
-* **mongodb**: Database for storing user data (uses the `mongo:latest` image)
+* **mongodb**: Database for storing user data (uses the `mongo:9` image)
 * **redis**: In-memory data store (uses the `redis:latest` image)
 
 Every Forward Email service shares the same application Docker image and only differs by its entry point (the `command`), which keeps the architecture modular while simplifying maintenance; the `nginx`, `mongodb`, and `redis` services use their respective official upstream images.

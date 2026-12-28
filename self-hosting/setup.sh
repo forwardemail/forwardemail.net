@@ -9,6 +9,10 @@
 set -e          # Exit immediately if a command exits with a non-zero status
 set -o pipefail # Exit if any command in a pipeline fails
 
+# aws and certbot are snaps, whose directory is only added to PATH at the next
+# login on a host where snapd was just installed
+export PATH="$PATH:/snap/bin"
+
 DEBUG=${DEBUG:-false}
 
 REPO_FOLDER_NAME="forwardemail.net"
@@ -16,6 +20,7 @@ REPO_URL="https://github.com/forwardemail/forwardemail.net.git"
 
 MONGODB_DB_BACKUPS_DIR="mongo-backups"
 REDIS_DB_BACKUPS_DIR="redis-backups"
+REDIS_DB_DIR="redis-data"
 SQLITE_DB_DIR="sqlite-data"
 
 ENV_FILE_DEFAULTS=".env.defaults"
@@ -222,37 +227,46 @@ prompt_command() {
 
     read -rp "Press Enter to continue or Ctrl+C to cancel..."
 
-    if [ ! -e "$ROOT_DIR/$ENV_FILE" ]; then
-      echo "$ROOT_DIR/$ENV_FILE does not exist. Add .env and retry."
+    # (next to the checkout, which may not exist yet, i.e. /root/.env)
+    RESTORE_ENV_FILE="$(dirname "$ROOT_DIR")/$ENV_FILE"
+    if [ ! -e "$RESTORE_ENV_FILE" ]; then
+      echo "$RESTORE_ENV_FILE does not exist. Add .env and retry."
       exit 1
     fi
 
-    cp "$ROOT_DIR/$ENV_FILE" "$SELF_HOST_DIR/$ENV_FILE"
-    mkdir -p "$SELF_HOST_DIR/ssl"
-
-    export_from_env_file AWS_ACCESS_KEY_ID
-    export_from_env_file AWS_SECRET_ACCESS_KEY
-    export_from_env_file AWS_ENDPOINT_URL
-    export_from_env_file DOMAIN
-
-    set_aws_credentials
     update_dns_resolvers
     install_dependencies
     setup_firewall
     clone_repo
 
+    cp "$RESTORE_ENV_FILE" "$SELF_HOST_DIR/$ENV_FILE"
+    mkdir -p "$SELF_HOST_DIR/ssl"
+    create_db_directories
+
+    export_from_env_file AWS_ACCESS_KEY_ID
+    export_from_env_file AWS_SECRET_ACCESS_KEY
+    export_from_env_file AWS_ENDPOINT_URL optional
+    export_from_env_file DOMAIN
+
+    set_aws_credentials
+
     docker-compose -f "$DOCKER_COMPOSE_FILE" down
     generate_certificates
     update_ssl_paths
 
-    openssl genrsa -f4 -out "$SELF_HOST_DIR/ssl/dkim.key" 2048
+    # (the key of an existing install stays: its public half is in DNS)
+    if [[ ! -s "$SELF_HOST_DIR/ssl/dkim.key" ]]; then
+      openssl genrsa -f4 -out "$SELF_HOST_DIR/ssl/dkim.key" 2048
+      echo "⚠️  A new DKIM key was generated: $SELF_HOST_DIR/ssl/dkim.key"
+      echo "Update the DKIM record of this server in your DNS, or copy your previous dkim.key over it and restart the services."
+    fi
     update_env_file "DKIM_PRIVATE_KEY_PATH" "/app/ssl/dkim.key"
 
     # restore redis
     LATEST_REDIS_BACKUP=$(aws s3api list-objects-v2 --bucket forwardemail-selfhosted --prefix redis-backups/ \
       --query 'Contents | sort_by(@, &LastModified) | [-1].Key' --output text)
     aws s3 cp s3://forwardemail-selfhosted/"$LATEST_REDIS_BACKUP" /tmp/dump.rdb
-    mv /tmp/dump.rdb "$SELF_HOST_DIR"/redis-data/dump.rdb
+    mv /tmp/dump.rdb "$SELF_HOST_DIR/$REDIS_DB_DIR/dump.rdb"
 
     # restore mongo
     LATEST_MONGO_BACKUP=$(aws s3api list-objects-v2 --bucket forwardemail-selfhosted --prefix mongo-backups/ \
@@ -261,16 +275,26 @@ prompt_command() {
     tar -xzf /tmp/mongo-backup.tgz -C "$SELF_HOST_DIR"/mongo-backups/
     LATEST_MONGO_BACKUP_PATH=$(basename "$LATEST_MONGO_BACKUP" .tgz)
 
-    # restore sqlite
-    LATEST_SQLITE_BACKUP=$(aws s3api list-objects-v2 --bucket production-sqlite-storage \
-      --query 'Contents | sort_by(@, &LastModified) | [-1].Key' --output text)
-    aws s3 cp s3://production-sqlite-storage/"$LATEST_SQLITE_BACKUP" /tmp/
-    mkdir -p "$SELF_HOST_DIR/$SQLITE_DB_DIR"
-    mv /tmp/*sqlite* "$SELF_HOST_DIR/$SQLITE_DB_DIR/"
+    # restore sqlite (the bucket has one `<alias id>.sqlite` for each mailbox)
+    aws s3 cp s3://production-sqlite-storage/ "$SELF_HOST_DIR/$SQLITE_DB_DIR/" \
+      --recursive --exclude '*' --include '*.sqlite'
     fix_permissions
 
-    docker-compose -f "$DOCKER_COMPOSE_FILE" up -d
+    # the other services start once the database is restored: a job of theirs
+    # removes the mailboxes that have no alias in it
+    docker-compose -f "$DOCKER_COMPOSE_FILE" up -d mongodb redis
+    echo "Waiting for MongoDB to start..."
+    attempts=0
+    until docker exec mongodb mongosh --quiet --eval 'db.hello()' >/dev/null 2>&1; do
+      attempts=$((attempts + 1))
+      if [[ "$attempts" -ge 60 ]]; then
+        echo "❌ MongoDB did not start, see: docker logs mongodb"
+        exit 1
+      fi
+      sleep 2
+    done
     docker exec -i mongodb mongorestore --drop --dir /backups/"$LATEST_MONGO_BACKUP_PATH"
+    docker-compose -f "$DOCKER_COMPOSE_FILE" up -d
 
     echo "✅ Restore from backup complete..."
     ;;
@@ -293,11 +317,16 @@ prompt_command() {
   esac
 }
 
+# Exports a key of the .env file, which must have a value unless "optional"
 export_from_env_file() {
-  if ! grep -q "^$1=" "$SELF_HOST_DIR/$ENV_FILE"; then
+  local value
+  value=$(grep "^$1=" "$SELF_HOST_DIR/$ENV_FILE" | cut -d'=' -f2-) || true
+  if [[ -z "$value" && "$2" != "optional" ]]; then
     echo "Error: The following key is missing in $SELF_HOST_DIR/$ENV_FILE: $1"
-  else
-    export "$1"="$(grep "^$1=" "$ENV_FILE" | cut -d'=' -f2-)"
+    exit 1
+  fi
+  if [[ -n "$value" ]]; then
+    export "$1"="$value"
   fi
 }
 
@@ -565,6 +594,10 @@ renew_certificates() {
 
   cp /etc/letsencrypt/live/"$DOMAIN"*/* "$SELF_HOST_DIR/ssl"
   fix_permissions
+
+  # the services read the certificate only when they start
+  echo "Restarting services to use the new certificate..."
+  docker-compose -f "$DOCKER_COMPOSE_FILE" restart
 }
 
 # Generate various encryption keys
@@ -631,15 +664,17 @@ create_db_directories() {
   mkdir -p "$SELF_HOST_DIR/$SQLITE_DB_DIR"
   mkdir -p "$SELF_HOST_DIR/$MONGODB_DB_BACKUPS_DIR"
   mkdir -p "$SELF_HOST_DIR/$REDIS_DB_BACKUPS_DIR"
+  mkdir -p "$SELF_HOST_DIR/$REDIS_DB_DIR"
 }
 
 # The app containers run as the forwardemail user (uid and gid 999, see
-# Dockerfile-selfhosted), which must read the certificates and keys and
+# Dockerfile-selfhosted), which must read .env, the certificates and keys and
 # write the mailboxes
 APP_UID=999
 fix_permissions() {
   mkdir -p "$SELF_HOST_DIR/ssl" "$SELF_HOST_DIR/$SQLITE_DB_DIR"
-  chown -R "$APP_UID:$APP_UID" "$SELF_HOST_DIR/ssl" "$SELF_HOST_DIR/$SQLITE_DB_DIR"
+  chown -R "$APP_UID:$APP_UID" "$SELF_HOST_DIR/$ENV_FILE" "$SELF_HOST_DIR/ssl" "$SELF_HOST_DIR/$SQLITE_DB_DIR"
+  chmod 600 "$SELF_HOST_DIR/$ENV_FILE"
   chmod 700 "$SELF_HOST_DIR/ssl"
   find "$SELF_HOST_DIR/ssl" -type f -exec chmod 600 {} +
 }
@@ -686,7 +721,35 @@ setup_one_time_login() {
   fi
 }
 
+# Setup writes a new .env with new encryption keys, which cannot read what an
+# existing install has stored, so ask first and keep a copy of the old ones
+confirm_existing_install() {
+  if [[ ! -f "$SELF_HOST_DIR/$ENV_FILE" ]]; then
+    return
+  fi
+
+  echo "⚠️  Warning: $SELF_HOST_DIR/$ENV_FILE already exists."
+  echo "Running the initial setup again replaces it, and generates new encryption keys and a new DKIM key."
+  echo "Data that was encrypted with the current keys (e.g. the DKIM keys of your domains) can then no longer be read."
+  read -rp "Type yes to replace them (a copy is kept), or anything else to exit: " replace_install
+  if [[ "$replace_install" != "yes" ]]; then
+    echo "No changes made."
+    exit 1
+  fi
+
+  local suffix
+  suffix="backup-$(date +"%Y-%m-%d_%H-%M-%S")"
+  cp "$SELF_HOST_DIR/$ENV_FILE" "$SELF_HOST_DIR/$ENV_FILE.$suffix"
+  chmod 600 "$SELF_HOST_DIR/$ENV_FILE.$suffix"
+  echo "Saved a copy to $SELF_HOST_DIR/$ENV_FILE.$suffix"
+  if [[ -f "$SELF_HOST_DIR/ssl/dkim.key" ]]; then
+    cp -p "$SELF_HOST_DIR/ssl/dkim.key" "$SELF_HOST_DIR/ssl/dkim.key.$suffix"
+  fi
+}
+
 initial_setup() {
+  confirm_existing_install
+
   echo "Updating system to use Cloudflare DNS..."
   run_silent update_dns_resolvers
 

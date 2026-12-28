@@ -367,27 +367,31 @@ net.ipv4.tcp_max_syn_backlog = 65536
 
 ### 6. Restoring Encrypted Backups
 
+Run these on the database server as root (`sudo -i`), with the credentials that the playbook wrote: `set -a; . /etc/forwardemail-backups/mongodb.env; set +a` (`redis.env` for Redis). See [DISASTER\_RECOVERY.md](DISASTER_RECOVERY.md) for the whole procedure.
+
 #### MongoDB Restore
+
+`mongod` must be running. `--drop` replaces each collection that is in the backup.
 
 ```bash
 # Download and decrypt backup
 aws s3 cp s3://bucket/mongo/mongo-backup-2025-11-18T02:00:00Z.gz.gpg - \
   --endpoint-url="$AWS_ENDPOINT_URL" | \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase | \
-  mongorestore --archive --gzip
+  mongorestore --config /etc/forwardemail-backups/mongodump.yml --archive --gzip --drop
 
 # Or save to file first
 aws s3 cp s3://bucket/mongo/mongo-backup-2025-11-18T02:00:00Z.gz.gpg backup.gpg \
   --endpoint-url="$AWS_ENDPOINT_URL"
 gpg --decrypt --output backup.archive.gz backup.gpg
-mongorestore --archive=backup.archive.gz --gzip
+mongorestore --config /etc/forwardemail-backups/mongodump.yml --archive=backup.archive.gz --gzip --drop
 ```
 
 #### Redis Restore
 
 ```bash
-# Stop Redis
-sudo systemctl stop redis-server
+# Stop Redis (Valkey), which writes its own data to dump.rdb when it stops
+systemctl stop valkey-server
 
 # Download, decrypt, and restore
 aws s3 cp s3://bucket/redis/redis-backup-2025-11-18T02:30:00Z.rdb.gpg - \
@@ -395,10 +399,10 @@ aws s3 cp s3://bucket/redis/redis-backup-2025-11-18T02:30:00Z.rdb.gpg - \
   gpg --decrypt --batch --yes --passphrase-file /etc/forwardemail-backups/backup.passphrase > /var/lib/valkey/dump.rdb
 
 # Set ownership
-sudo chown redis:redis /var/lib/valkey/dump.rdb
+chown valkey:valkey /var/lib/valkey/dump.rdb
 
 # Start Redis
-sudo systemctl start redis-server
+systemctl start valkey-server
 ```
 
 
@@ -485,7 +489,7 @@ sudo systemctl start redis-backup.service
 
 ```bash
 # List MongoDB backups
-aws s3 ls s3://forwardemail-backups/mongodb/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
+aws s3 ls s3://forwardemail-backups/mongo/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
 
 # List Redis backups
 aws s3 ls s3://forwardemail-backups/redis/ --recursive --endpoint-url="$AWS_ENDPOINT_URL"
@@ -520,10 +524,10 @@ openssl x509 -in /etc/mongodb/ssl/mongodb.pem -text -noout
 
 ```bash
 # Check Redis logs
-sudo journalctl -u redis-server -n 50
+sudo journalctl -u valkey-server -n 50
 
 # Verify Redis configuration
-redis-server --test-memory 1024
+valkey-server --test-memory 1024
 
 # Check TLS configuration
 redis-cli --tls --cert "$SSL_CERT_PATH" --key "$SSL_KEY_PATH" --cacert "$SSL_CA_PATH" -p 6380 PING

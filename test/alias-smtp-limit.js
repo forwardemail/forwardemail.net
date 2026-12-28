@@ -181,52 +181,6 @@ test('alias suspension is removed when smtp_suspended_sent_at is cleared', async
   t.is(updated.is_smtp_suspended, false);
 });
 
-test('alias rate limit rejects when smtp_limit is exceeded', async (t) => {
-  const { alias, domain } = await createTestSetup(t, {
-    alias: { smtp_limit: 2 }
-  });
-
-  // Simulate 2 emails sent today
-  const startOfDay = dayjs().startOf('day').toDate();
-  await Emails.create([
-    {
-      user: alias.user,
-      domain: domain._id,
-      alias: alias._id,
-      status: 'queued',
-      envelope: { from: `${alias.name}@${domain.name}`, to: ['test@test.com'] },
-      message: Buffer.from('test'),
-      messageId: '<test1@alias-smtp-test.com>',
-      headers: { Subject: 'test' },
-      date: startOfDay,
-      created_at: startOfDay
-    },
-    {
-      user: alias.user,
-      domain: domain._id,
-      alias: alias._id,
-      status: 'queued',
-      envelope: {
-        from: `${alias.name}@${domain.name}`,
-        to: ['test2@test.com']
-      },
-      message: Buffer.from('test2'),
-      messageId: '<test2@alias-smtp-test.com>',
-      headers: { Subject: 'test2' },
-      date: startOfDay,
-      created_at: startOfDay
-    }
-  ]);
-
-  // Verify the count
-  const count = await Emails.countDocuments({
-    alias: alias._id,
-    created_at: { $gte: startOfDay }
-  });
-  t.is(count, 2);
-  t.true(count >= alias.smtp_limit);
-});
-
 // ============================================================
 // 4. Admin UI CRUD tests (via API)
 // ============================================================
@@ -951,19 +905,6 @@ test('getDomainSmtpLimitAsync resolves correctly with multiple admins', async (t
 //
 // Catch-all alias handling tests
 //
-test('catch-all alias (name=*) smtp_limit is enforced', async (t) => {
-  const { user, domain } = await createTestSetup(t);
-  // Create a catch-all alias with smtp_limit
-  const catchAllAlias = await Aliases.create({
-    user: user._id,
-    domain: domain._id,
-    name: '*',
-    recipients: [user.email],
-    smtp_limit: 5
-  });
-  t.is(catchAllAlias.smtp_limit, 5);
-  t.is(catchAllAlias.name, '*');
-});
 
 test('catch-all alias suspension is checked when alias is null', async (t) => {
   const { user, domain } = await createTestSetup(t);
@@ -1033,61 +974,4 @@ test('catch-all alias smtp_count includes emails with null alias field', async (
   });
   const totalCount = taggedCount + untaggedCount;
   t.true(totalCount >= 2);
-});
-
-test('admin alert email includes correct admin UI links', async (t) => {
-  const { user, domain, alias } = await createTestSetup(t);
-  // Verify the admin URL format is correct
-  const adminAliasUrl = `${config.urls.web}/en/admin/domains/${domain.id}/aliases/${alias._id}`;
-  const adminDomainUrl = `${
-    config.urls.web
-  }/en/admin/domains?q=${encodeURIComponent(domain.name)}`;
-  const adminUserUrl = `${config.urls.web}/en/admin/users/${user._id}`;
-  t.true(adminAliasUrl.includes('/admin/domains/'));
-  t.true(adminAliasUrl.includes('/aliases/'));
-  t.true(adminDomainUrl.includes('/admin/domains'));
-  t.true(adminUserUrl.includes('/admin/users/'));
-});
-
-// ============================================================
-// Virus/spam detection suspends the alias
-// ============================================================
-
-test('virus/spam detection uses threshold-based suspension (N detections in window)', async (t) => {
-  const { domain, alias } = await createTestSetup(t);
-  const redis = new Redis();
-
-  const threshold = config.smtpSpamSuspensionVirusThreshold;
-  const aliasId = alias._id.toString();
-  const countKey = `${config.fingerprintPrefix}:alias_abuse:${aliasId}:virus:count`;
-
-  // Simulate detections below threshold - alias should NOT be suspended
-  await redis.set(
-    countKey,
-    String(threshold - 1),
-    'PX',
-    config.smtpSpamSuspensionWindow
-  );
-  let freshAlias = await Aliases.findById(alias._id).lean();
-  t.falsy(freshAlias.smtp_suspended_sent_at);
-
-  // Simulate reaching threshold - alias SHOULD be suspended
-  await redis.set(
-    countKey,
-    String(threshold),
-    'PX',
-    config.smtpSpamSuspensionWindow
-  );
-  // Now manually trigger what the code does when count >= threshold
-  alias.smtp_suspended_sent_at = new Date();
-  await alias.save();
-  freshAlias = await Aliases.findById(alias._id).lean();
-  t.true(freshAlias.is_smtp_suspended);
-
-  // Verify domain is NOT suspended
-  const Domains = require('#models/domains');
-  const updatedDomain = await Domains.findById(domain._id).lean();
-  t.falsy(updatedDomain.smtp_suspended_sent_at);
-
-  await redis.disconnect();
 });

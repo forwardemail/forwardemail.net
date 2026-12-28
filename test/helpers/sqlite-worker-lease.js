@@ -3,16 +3,26 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const process = require('node:process');
+const { fork } = require('node:child_process');
+const { once } = require('node:events');
 const { setTimeout } = require('node:timers/promises');
 
 const Redis = require('@ladjs/redis');
 const sharedConfig = require('@ladjs/shared-config');
+const pWaitFor = require('p-wait-for');
 const test = require('ava');
+const { MongoMemoryServer } = require('mongodb-memory-server');
 
 // eslint-disable-next-line import/no-unassigned-import
 require('#config/mongoose');
 
+const config = require('#config');
 const logger = require('#helpers/logger');
+const { getBackupDedupKey } = require('#helpers/acquire-backup-dedup');
 const {
   LEASE_KEY,
   acquireWorkerLease,
@@ -105,5 +115,54 @@ test.serial(
     t.regex(reasons[0], /took the worker lease over/);
     // the loser never touches the new holder's lease
     t.is(await client.get(LEASE_KEY), 'second');
+  }
+);
+
+test.serial(
+  'a backup skipped for low memory can be asked for again',
+  async (t) => {
+    t.timeout(180_000);
+    const { client } = t.context;
+    const mongod = await MongoMemoryServer.create();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sqlite-worker-'));
+    const preload = path.join(dir, 'low-memory.js');
+    fs.writeFileSync(preload, `require('node:os').freemem = () => 0;`);
+    const worker = fork(
+      path.join(__dirname, '..', '..', 'sqlite-worker.js'),
+      [],
+      {
+        execArgv: ['--require', preload],
+        env: {
+          ...process.env,
+          NODE_ENV: 'test',
+          MONGO_URI: mongod.getUri('worker'),
+          LOGS_URI: mongod.getUri('worker_logs')
+        }
+      }
+    );
+    t.teardown(async () => {
+      worker.kill('SIGKILL');
+      await mongod.stop();
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+    const [message] = await once(worker, 'message');
+    t.is(message, 'ready');
+
+    const id = 'low-memory-alias';
+    const keys = [`backup_check:${id}`, getBackupDedupKey(id)];
+    for (const key of keys) await client.set(key, '1', 'PX', 60_000);
+    await client.publish(
+      `sqlite_backup_queue:${config.env}`,
+      JSON.stringify({
+        action: 'backup',
+        format: 'sqlite',
+        session: { user: { alias_id: id } }
+      })
+    );
+    await t.notThrowsAsync(
+      pWaitFor(async () => (await client.exists(keys)) === 0, {
+        timeout: 10_000
+      })
+    );
   }
 );

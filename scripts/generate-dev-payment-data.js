@@ -128,8 +128,9 @@ const createFakePayment = async () => {
     : 0;
 
   // Generate payment provider IDs based on method
-  let stripePaymentIntentId = null;
-  let paypalTransactionId = null;
+  // (not null: the unique indexes on them allow only one null)
+  let stripePaymentIntentId;
+  let paypalTransactionId;
 
   if (method === 'paypal') {
     paypalTransactionId = generatePaypalTransactionId();
@@ -147,7 +148,7 @@ const createFakePayment = async () => {
   if (['card', 'visa', 'mastercard', 'amex', 'discover'].includes(method)) {
     const cc = falso.randCreditCard();
     console.log({ cc });
-    last4 = cc.number.slice(-4);
+    last4 = cc.number.replace(/\D/g, '').slice(-4);
 
     const { untilEnd } = cc;
     const [month, year] = untilEnd.split('/');

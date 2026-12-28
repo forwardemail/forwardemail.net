@@ -10,7 +10,7 @@ its own.
 ## What this does and does not do
 
 * **It never sends mail.** `forward-email-client.js` exposes exactly
-  `listFolders`, `listMessages`, `getMessage`, `createDraft`, `moveMessage`, and
+  `listFolders`, `listAllMessages`, `getMessage`, `createDraft`, `moveMessage`, and
   `ensureFolder` - there is no send path. `process-inbox.js` writes a draft into
   the Drafts folder and stops; it sits there until a person opens it, edits it if
   needed, and sends it themselves.

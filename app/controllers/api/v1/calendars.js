@@ -493,7 +493,8 @@ async function remove(ctx) {
     ctx.instance,
     ctx.state.session,
     {
-      calendar: calendar._id
+      calendar: calendar._id,
+      deleted_at: { $exists: false }
     }
   );
 

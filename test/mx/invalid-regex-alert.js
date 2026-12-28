@@ -32,8 +32,12 @@ const Domains = require('#models/domains');
 const Users = require('#models/users');
 const config = require('#config');
 const getForwardingAddresses = require('#helpers/get-forwarding-addresses');
+const isExpiredOrNewlyCreated = require('#helpers/is-expired-or-newly-created');
 const { addToDenylist } = require('#helpers/on-data-mx');
 const encryptTxt = require('#controllers/web/encrypt');
+
+// (no lookups at the registries: they are not what is tested)
+isExpiredOrNewlyCreated.whois = async () => ({ found: false });
 
 const DOMAIN = 'invalid-regex.example';
 const PATTERN = '/<a href=https://phish.example>reset(/';

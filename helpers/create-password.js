@@ -62,8 +62,9 @@ async function createPassword(existingPassword, userInputs = []) {
       let message = phrases.INVALID_PASSWORD_STRENGTH;
       if (typeof feedback === 'object') {
         if (isSANB(feedback?.warning)) message += ` ${feedback.warning}.`;
-        if (isSANB(feedback?.suggestions))
-          message += ` ${feedback.suggestions}.`;
+        // (each one is a sentence of its own)
+        if (feedback?.suggestions?.length > 0)
+          message += ` ${feedback.suggestions.join(' ')}`;
       }
 
       message = message.replace('..', '.');

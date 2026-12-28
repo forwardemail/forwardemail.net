@@ -151,8 +151,8 @@ const convert = compile({
 // <https://www.mongodb.com/community/forums/t/is-in-operator-able-to-use-index/150459>
 const Logs = new mongoose.Schema({
   bounce_category: {
+    // (indexed below, first in compound indexes)
     type: String,
-    index: true,
     trim: true,
     lowercase: true,
     default: 'none'
@@ -231,9 +231,9 @@ const Logs = new mongoose.Schema({
     index: true
   },
   is_restricted: {
+    // (indexed below, first in a compound index)
     type: Boolean,
-    default: true,
-    index: true
+    default: true
   },
   is_dmarc_report: {
     type: Boolean,
@@ -264,8 +264,12 @@ Logs.plugin(mongooseCommonPlugin, {
   locale: false
 });
 
+//
+// NOTE: MongoDB allows 64 indexes on a collection (with the one on `_id`), so
+//       do not add one that another (non-partial) index already starts with
+//
+
 // index the domains array
-Logs.index({ domains: 1 });
 Logs.index({ domains: 1, created_at: 1 });
 
 // index the keywords array
@@ -325,9 +329,6 @@ Logs.index({
 
 // indices for my account > logs
 Logs.index({ 'meta.app.ip': 1 });
-Logs.index({ bounce_category: 1, domains: 1 }); // admin
-Logs.index({ bounce_category: 1, domains: 1, user: 1 }); // non-admin
-Logs.index({ bounce_category: 1, domains: 1, 'meta.app.hostname': 1 });
 Logs.index({ bounce_category: 1, domains: 1, 'meta.app.hostname': 1 });
 Logs.index({ bounce_category: 1, domains: 1, 'meta.app.ip': 1 });
 Logs.index({ bounce_category: 1, domains: 1, created_at: 1 }); // admin

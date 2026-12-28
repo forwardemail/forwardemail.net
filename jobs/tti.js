@@ -343,7 +343,7 @@ Forward Email
                   }
 
                   const signatures = Buffer.from(signResult.signatures, 'utf8');
-                  info = await config.email.transport.sendMail({
+                  info = await emailHelper.transport.sendMail({
                     envelope,
                     raw: Buffer.concat(
                       [signatures, newRaw],

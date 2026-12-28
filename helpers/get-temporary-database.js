@@ -41,6 +41,15 @@ const RELEASE_LOCK_SCRIPT =
 // and risk SQLITE_NOTADB on brand-new encrypted databases.
 const _tmpDbOpenInflight = new Map();
 
+// The inode of the file each handle was opened on: what is written to a
+// handle whose file was deleted is lost.
+const inodes = new WeakMap();
+
+function isSameFile(db) {
+  const stats = fs.statSync(db.name, { throwIfNoEntry: false });
+  return Boolean(stats) && stats.ino === inodes.get(db);
+}
+
 async function getTemporaryDatabase(session) {
   // if server is shutting down then don't bother getting database
   if (this.isClosing) throw new ServerShutdownError();
@@ -53,9 +62,11 @@ async function getTemporaryDatabase(session) {
   //
   if (this.temporaryDatabaseMap && this.temporaryDatabaseMap.has(cacheKey)) {
     const cached = this.temporaryDatabaseMap.get(cacheKey);
-    if (cached && cached.open) return cached;
+    if (cached && cached.open && isSameFile(cached)) return cached;
     // If the cached DB was closed externally, remove stale entry
-    this.temporaryDatabaseMap.delete(cacheKey);
+    // (one whose file was deleted, see jobs/cleanup-sqlite.js, is replaced
+    // below and not closed here, as a sync may still be using it)
+    if (!cached || !cached.open) this.temporaryDatabaseMap.delete(cacheKey);
   }
 
   //
@@ -214,6 +225,8 @@ async function openTemporaryDatabase(filePath, session) {
       }
     })();
   }
+
+  inodes.set(tmpDb, fs.statSync(filePath).ino);
 
   // Store in the LRU cache so subsequent calls reuse this connection
   if (this.temporaryDatabaseMap) {

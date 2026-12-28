@@ -14,6 +14,7 @@ const { randomUUID } = require('node:crypto');
 
 const dayjs = require('dayjs-with-plugins');
 const ms = require('ms');
+const sinon = require('sinon');
 const test = require('ava');
 const Redis = require('ioredis-mock');
 
@@ -21,7 +22,7 @@ const utils = require('../utils');
 
 const config = require('#config');
 const getForwardingConfiguration = require('#helpers/get-forwarding-configuration');
-const { Users } = require('#models');
+const { Aliases, Users } = require('#models');
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
@@ -184,3 +185,83 @@ test('a vanity domain forwards only for paid users who are not banned', async (t
     carol: []
   });
 });
+
+test('an alias with WKD lookup disabled has it disabled for its mail', async (t) => {
+  const { domain } = t.context;
+  const lookup = async () => {
+    const body = await getForwardingConfiguration({
+      verificationRecord: domain.verification_record,
+      username: 'orders',
+      client: new Redis()
+    });
+    return body.alias_has_wkd_disabled;
+  };
+
+  t.false(await lookup());
+  await Aliases.updateOne(
+    { domain: domain._id, name: 'orders' },
+    { $set: { has_wkd_disabled: true } }
+  );
+  t.true(await lookup());
+});
+
+test('a vacation responder replies until the end of its end date', async (t) => {
+  const { domain } = t.context;
+  await domain.constructor.updateOne(
+    { _id: domain._id },
+    { $set: { has_smtp: true } }
+  );
+  const lookup = async (startDate, endDate) => {
+    const alias = await Aliases.findOne({ domain: domain._id, name: 'orders' });
+    alias.vacation_responder = {
+      is_enabled: true,
+      start_date: startDate,
+      end_date: endDate,
+      subject: 'Away',
+      message: 'Away'
+    };
+    await alias.save();
+    const body = await getForwardingConfiguration({
+      verificationRecord: domain.verification_record,
+      username: 'orders',
+      client: new Redis()
+    });
+    return Boolean(body.vacation_responder);
+  };
+
+  const today = dayjs().startOf('day').toDate();
+  const yesterday = dayjs().subtract(1, 'day').startOf('day').toDate();
+  t.true(await lookup(yesterday, today));
+  // (an absence of one day)
+  t.true(await lookup(today, today));
+  t.false(await lookup(yesterday, yesterday));
+});
+
+test.serial(
+  'only the aliases that can match are read for a domain with a catch-all',
+  async (t) => {
+    const { domain } = t.context;
+    await Aliases.deleteOne({ domain: domain._id, name: /^\// });
+    await domain.constructor.updateOne(
+      { _id: domain._id },
+      { $set: { has_catchall: true, has_regex: false } }
+    );
+    const find = sinon.spy(Aliases, 'find');
+    t.teardown(() => find.restore());
+    t.deepEqual(await getMapping(domain, 'orders'), [
+      'orders:orders@example.net',
+      'catchall@example.net'
+    ]);
+    t.deepEqual(await getMapping(domain, 'someone-else'), [
+      'catchall@example.net'
+    ]);
+    const queries = find
+      .getCalls()
+      .map(({ args: [query] }) => query)
+      .filter((query) => String(query?.domain) === String(domain._id));
+    t.deepEqual(
+      queries.map((query) => query.name),
+      [{ $in: ['orders', '*'] }, { $in: ['someone-else', '*'] }]
+    );
+  }
+);

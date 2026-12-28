@@ -1644,7 +1644,7 @@ test.serial(
 );
 
 test.serial(
-  'CalDAV CREATE: recurring event with override queues invite for each instance',
+  'CalDAV CREATE: recurring event with override queues one invite with both',
   async (t) => {
     const uid = `caldav-recur-email-${Date.now()}`;
     const attendeeEmail = 'attendee-recur@example.com';
@@ -1685,9 +1685,8 @@ test.serial(
 
     await createEventViaCalDAV(t, uid, ics);
 
-    // Wait for at least one invite email to be queued
-    // The sendCalendarEmail processes each VEVENT, so we should get emails
-    // for both the master and the override
+    // Wait for the invite email to be queued
+    // (an attendee of both the master and the override gets one)
     await pWaitFor(
       async () => {
         const count = await Emails.countDocuments({
@@ -1706,6 +1705,65 @@ test.serial(
       .lean()
       .exec();
 
-    t.true(emails.length > 0, 'At least one invite email should be queued');
+    t.is(emails.length, 1);
+    t.deepEqual(emails[0].envelope.to, [attendeeEmail]);
+  }
+);
+
+//
+// Clients save an event again without a change (e.g. when an alarm was
+// dismissed): everyone invited was emailed each time, and each email counted
+// toward the organizer's outbound threshold
+//
+test.serial(
+  'CalDAV UPDATE: an event saved again as it was emails no one',
+  async (t) => {
+    const uid = `caldav-same-${Date.now()}`;
+    const ics = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Forward Email//CalDAV//EN',
+      'BEGIN:VEVENT',
+      `UID:${uid}`,
+      'DTSTAMP:20260214T100000Z',
+      'DTSTART:20300401T100000Z',
+      'DTEND:20300401T110000Z',
+      'SUMMARY:Planning',
+      'SEQUENCE:0',
+      `ORGANIZER:mailto:${t.context.username}`,
+      'ATTENDEE;PARTSTAT=NEEDS-ACTION;RSVP=TRUE:mailto:same@example.com',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ].join('\r\n');
+    const count = () => Emails.countDocuments({ alias: t.context.alias._id });
+    const waitFor = (n) =>
+      pWaitFor(async () => (await count()) >= n, { timeout: ms('60s') });
+
+    await createEventViaCalDAV(t, uid, ics);
+    await waitFor(1);
+    // (as it was, or with its alarm dismissed)
+    for (const same of [
+      ics,
+      ics.replace(
+        'DTSTAMP:20260214T100000Z',
+        'DTSTAMP:20260215T100000Z\r\nX-MOZ-LASTACK:20260215T100000Z'
+      ),
+      ics
+    ])
+      await createEventViaCalDAV(t, uid, same);
+
+    // a change made after them does email everyone, and is the second one
+    await createEventViaCalDAV(
+      t,
+      uid,
+      ics
+        .replace('SUMMARY:Planning', 'SUMMARY:Planning 2')
+        .replace('SEQUENCE:0', 'SEQUENCE:1')
+    );
+    await waitFor(2);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 2000);
+    });
+    t.is(await count(), 2);
   }
 );

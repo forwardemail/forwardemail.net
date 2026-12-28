@@ -569,3 +569,31 @@ test('deleting a free domain does not ask about the account', async (t) => {
   const text = await nextFlash(t);
   t.false(text.includes('Downgrade your account too?'));
 });
+
+//
+// Adding a mailbox to a domain that is still on the Free plan
+//
+for (const [plan, expected, unexpected] of [
+  ['team', 'at no extra cost', 'currently on the free plan'],
+  ['free', 'currently on the free plan', 'at no extra cost']
+])
+  test(`a mailbox for a free domain of a ${plan} account links to its plan`, async (t) => {
+    await setup(t, 'team');
+    if (plan === 'free')
+      await Users.updateOne({ _id: t.context.user._id }, { $set: { plan } });
+    const domain = await createDomain(t, 'free');
+    const res = await t.context.web
+      .post('/en/my-account/aliases')
+      .set('Accept', 'application/json')
+      .send({ domain: domain.name, name: 'hello' });
+    t.is(res.status, 200);
+    t.true(res.body.swal.html.includes(expected));
+    t.false(res.body.swal.html.includes(unexpected));
+    t.true(
+      res.body.swal.html.includes(
+        `href="/en/my-account/domains/${domain.name}/billing?plan=${
+          plan === 'free' ? 'enhanced_protection' : plan
+        }"`
+      )
+    );
+  });

@@ -721,49 +721,61 @@ test('prepareDaneTlsOptions overrides rejectUnauthorized to false', (t) => {
 //
 // Test 12: ignoreTLS stays false when DANE is enabled (RFC 7672 2.2)
 //
-// RFC 7672 Section 2.2: DANE clients MUST use TLS.
-// When daneEnabled=true, ignoreTLS must not be set even if there
-// was a prior TLS error.
+// RFC 7672 Section 2.2: DANE clients MUST use TLS, so a retry after a TLS or
+// socket error is not made in plaintext (as it is without DANE).
 //
-test('ignoreTLS stays false when DANE is enabled (RFC 7672 2.2)', (t) => {
-  // Simulate the logic from get-transporter.js
-  const daneEnabled = true;
-  const requireTLS = true;
-  const priorErr = new Error('ECONNRESET');
-  priorErr.code = 'ECONNRESET';
+test.serial(
+  'a retry after a TLS error is in plaintext only without DANE (RFC 7672 2.2)',
+  async (t) => {
+    const priorErr = new Error('ECONNRESET');
+    priorErr.code = 'ECONNRESET';
 
-  // This mirrors the logic in get-transporter.js
-  const ignoreTLS = Boolean(
-    !requireTLS && !daneEnabled && priorErr && priorErr.code === 'ECONNRESET'
-  );
+    const mxConnectPath = require.resolve('@forwardemail/mx-connect');
+    const helperPath = require.resolve('../../helpers/get-transporter');
+    const mxConnect = require('@forwardemail/mx-connect');
+    const cached = require.cache[helperPath];
+    let daneEnabled;
+    // (connected, as mx-connect answers for a host with TLSA records)
+    require.cache[mxConnectPath].exports = Object.assign(
+      (options, fn) =>
+        fn(null, {
+          host: IP_ADDRESS,
+          hostname: 'mx.example.com',
+          port: 25,
+          socket: new net.Socket(),
+          daneEnabled,
+          daneVerifier: daneEnabled ? () => undefined : undefined
+        }),
+      mxConnect
+    );
+    delete require.cache[helperPath];
+    t.teardown(() => {
+      require.cache[mxConnectPath].exports = mxConnect;
+      if (cached) require.cache[helperPath] = cached;
+      else delete require.cache[helperPath];
+    });
+    const getTransporter = require('../../helpers/get-transporter');
+    const options = {
+      target: 'example.com',
+      port: 25,
+      resolver: { resolve: async () => [IP_ADDRESS] },
+      logger: { debug() {}, info() {}, warn() {}, error() {}, fatal() {} },
+      cache: { get: async () => false, set: async () => false }
+    };
 
-  t.false(
-    ignoreTLS,
-    'ignoreTLS should be false when DANE is enabled, even with prior TLS error'
-  );
-});
+    daneEnabled = true;
+    const withDane = await getTransporter({ ...options }, priorErr);
+    t.false(withDane.ignoreTLS);
+    t.true(withDane.requireTLS);
+
+    daneEnabled = false;
+    const withoutDane = await getTransporter({ ...options }, priorErr);
+    t.true(withoutDane.ignoreTLS);
+  }
+);
 
 //
-// Test 13: ignoreTLS allowed when DANE is NOT enabled
-//
-test('ignoreTLS allowed when DANE is not enabled and prior error exists', (t) => {
-  const daneEnabled = false;
-  const requireTLS = false;
-  const priorErr = new Error('ECONNRESET');
-  priorErr.code = 'ECONNRESET';
-
-  const ignoreTLS = Boolean(
-    !requireTLS && !daneEnabled && priorErr && priorErr.code === 'ECONNRESET'
-  );
-
-  t.true(
-    ignoreTLS,
-    'ignoreTLS should be true when DANE is not enabled and there is a prior ECONNRESET'
-  );
-});
-
-//
-// Test 14: DANE verifier receives X509Certificate object with publicKey
+// Test 13: DANE verifier receives X509Certificate object with publicKey
 //
 // Verify that the wrapper converts the raw peer certificate to an
 // X509Certificate object so the verifier has access to .publicKey,

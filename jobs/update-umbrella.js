@@ -18,7 +18,6 @@ const Graceful = require('@ladjs/graceful');
 const Redis = require('@ladjs/redis');
 const Tangerine = require('tangerine');
 const dayjs = require('dayjs-with-plugins');
-const getDmarcRecord = require('mailauth/lib/dmarc/get-dmarc-record');
 const got = require('got');
 const isFQDN = require('is-fqdn');
 const isSANB = require('is-string-and-not-blank');
@@ -43,6 +42,7 @@ const {
 } = require('#helpers/create-family-resolver');
 const setupMongoose = require('#helpers/setup-mongoose');
 const emailHelper = require('#helpers/email');
+const { isTemporaryDnsError } = require('#helpers/is-retryable-error');
 const logger = require('#helpers/logger');
 
 const concurrency = os.cpus().length;
@@ -86,85 +86,26 @@ const resolver = new Tangerine({
   cache: new BoundedMap(10_000)
 });
 
-async function getSPFRecord(name, isRedirect = false) {
-  // <https://github.com/postalsys/mailauth/blob/01e199649ee913c65028f57e81c17823ef039646/lib/spf/spf-verify.js#L77-L94>
-  let responses = [];
-  let spfRecord;
-  let spfRr;
-  try {
-    responses = await resolver.resolveTxt(name);
-  } catch {
-    // if no DNS records found for SPF then it's not allowlisted
-    return true;
-  }
-
-  for (let row of responses) {
-    row = row.join('');
-    const parts = row.trim().split(/\s+/);
-
-    if (parts[0].toLowerCase() === 'v=spf1') {
-      if (spfRecord) {
-        // logger.warn(new Error('SPF failure'), { name });
-        return true;
-      }
-
-      spfRr = row;
-      spfRecord = parts.slice(1);
-
-      if (spfRr && /[^\u0020-\u007E]/.test(spfRr)) {
-        return true;
-        // logger.warn(new Error('Invalid characters in DNS response'), {
-        //   name
-        // });
-      }
-    }
-  }
-
-  if (!spfRecord || spfRecord.length === 0) return true;
-
-  //
-  // handle redirect=some-url.com
-  // (e.g. gmail.com has this, `dig gmail.com txt`)
-  // > "v=spf1 redirect=_spf.google.com"
-  //
-  for (const part of spfRecord) {
-    const indexOf = part.indexOf('redirect=');
-    // only allow 1 redirect lookup
-    if (!isRedirect && indexOf !== -1) {
-      const [str] = part
-        .slice(indexOf)
-        .replace('redirect=', '')
-        .trim()
-        .split(' ');
-      return getSPFRecord(str, true);
-    }
-  }
-
-  // some vendors such as apple.com still use ~all
-  if (!['-all', '~all'].includes(spfRecord[spfRecord.length - 1])) return true;
-
-  return false;
-}
-
 // criteria for allowlist:
 // - [X] must be within top 100K results from Umbrella Popularity List ("UPL")
 // - [X] must be within top 25K results from domains appearing in at least 4 of past 7 days of UPL's
 // - [X] must not be categorized as adult-content or malware by Cloudflare
 //       <https://radar.cloudflare.com/categorization-feedback/>
 // - [X] must have either A or MX records
-// - [X] must have either MX or A or DMARC record with p=reject or p=quarantine
-//       OR have an SPF record with -all or ~all qualifier
 // - [X} if criteria met, then cached for 7 days (job runs daily)
 
+// (throws when a lookup it needs got no answer, e.g. it timed out)
 async function isBadDomain(name, remember = true) {
   // check if adult content or malware domain
   if (badDomains.has(name)) return badDomains.get(name);
   let isBad = false;
-  let hasExchanges = false;
   let answer;
+  let temporaryError;
   try {
     answer = await resolver.resolve(name);
-  } catch {}
+  } catch (err) {
+    if (isTemporaryDnsError(err)) temporaryError = err;
+  }
 
   // cloudflare answers 0.0.0.0 for adult content or malware
   isBad = isBlockedAnswer(answer);
@@ -175,48 +116,13 @@ async function isBadDomain(name, remember = true) {
   if (!isBad && !hasARecords) {
     try {
       const exchanges = await resolver.resolveMx(name);
-      hasExchanges =
-        exchanges && Array.isArray(exchanges) && exchanges.length > 0;
-      if (!hasExchanges) isBad = true;
-    } catch {
+      if (!Array.isArray(exchanges) || exchanges.length === 0) isBad = true;
+    } catch (err) {
+      if (isTemporaryDnsError(err)) temporaryError = err;
       isBad = true;
     }
-  }
 
-  let dmarcRecord;
-  if (!isBad) {
-    // <https://github.com/postalsys/mailauth#dmarc>
-    // <https://github.com/postalsys/mailauth/pull/29>
-    // <https://github.com/postalsys/mailauth/issues/27>
-    try {
-      await resolver.resolveTxt(`_dmarc.${name}`, {
-        purgeCache: true
-      });
-      dmarcRecord = await getDmarcRecord(name, resolver.resolve);
-      // {
-      //   v: 'DMARC1',
-      //   p: 'none',
-      //   pct: 100,
-      //   rua: 'mailto:foo@bar.com',
-      //   sp: 'none',
-      //   aspf: 'r',
-      //   rr: 'v=DMARC1; p=none; pct=100; rua=mailto:foo@bar.com; sp=none; aspf=r;',
-      //   isOrgRecord: false
-      // }
-    } catch {}
-  }
-
-  // if no A record (or) no MX (or) DMARC record (or) if DMARC record `p` is not equal to `reject` then lookup SPF policy
-  // and if no SPF policy or if SPF policy does not have strict `-all` policy then set to isBad
-  if (
-    !isBad &&
-    !hasARecords &&
-    !hasExchanges &&
-    (!dmarcRecord ||
-      !dmarcRecord.p ||
-      !['reject', 'quarantine'].includes(dmarcRecord.p))
-  ) {
-    isBad = await getSPFRecord(name);
+    if (isBad && temporaryError) throw temporaryError;
   }
 
   if (isBad) logger.debug(`${name} was bad`, { hide_meta: true });
@@ -330,7 +236,8 @@ async function checkDate(date) {
       if (count >= REQUIRED_FREQUENCY) {
         // only add it to filtered domains if it passed checklist above
 
-        const isBad = await isBadDomain(domain);
+        // (nor is a domain added whose lookup got no answer)
+        const isBad = await isBadDomain(domain).catch(() => true);
         if (!isBad) filteredDomains.add(domain);
       }
     }
@@ -443,7 +350,14 @@ async function checkDate(date) {
         domains,
         async (domain) => {
           // results of this check are not kept for the rest of the run
-          if (await isBadDomain(domain, false)) {
+          let isBad = false;
+          try {
+            isBad = await isBadDomain(domain, false);
+          } catch {
+            // the lookup got no answer: the entry is kept until it expires
+          }
+
+          if (isBad) {
             badDomains.push(domain);
             p.del(`allowlist:${domain}`);
             return;

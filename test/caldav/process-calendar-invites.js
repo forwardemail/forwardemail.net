@@ -30,6 +30,7 @@ const utils = require('../utils');
 const CalendarInvites = require('#models/calendar-invites');
 const CalendarEvents = require('#models/calendar-events');
 const Calendars = require('#models/calendars');
+const getEventEnd = require('#helpers/get-event-end');
 const { processCalendarInvites } = require('#helpers/process-calendar-invites');
 
 // ─── Sample ICS Data ─────────────────────────────────────────────────────────
@@ -1340,4 +1341,748 @@ test('REQUEST - updates existing event and resurrects if soft-deleted', async (t
   t.truthy(updatePayload.ical, 'Should update ical');
 
   await CalendarInvites.deleteOne({ _id: invite._id });
+});
+
+// ─── Occurrences of a recurring event ────────────────────────────────────────
+
+const NEW_YORK = [
+  'BEGIN:VTIMEZONE',
+  'TZID:America/New_York',
+  'BEGIN:STANDARD',
+  'DTSTART:20241103T020000',
+  'TZOFFSETFROM:-0400',
+  'TZOFFSETTO:-0500',
+  'TZNAME:EST',
+  'END:STANDARD',
+  'END:VTIMEZONE'
+];
+
+// a calendar with an event per list of extra lines (all of the same series)
+function makeSeriesIcs(vevents, { method, timezone = NEW_YORK } = {}) {
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Example//EN',
+    ...(method ? [`METHOD:${method}`] : []),
+    ...timezone,
+    ...vevents.flatMap((lines) => [
+      'BEGIN:VEVENT',
+      'UID:recurring-event-uid',
+      'DTSTAMP:20250101T000000Z',
+      'ORGANIZER:mailto:organizer@example.com',
+      ...lines,
+      'END:VEVENT'
+    ]),
+    'END:VCALENDAR'
+  ].join('\r\n');
+}
+
+const NEW_YORK_MASTER = [
+  'DTSTART;TZID=America/New_York:20250101T100000',
+  'DTEND;TZID=America/New_York:20250101T110000',
+  'RRULE:FREQ=WEEKLY;COUNT=5',
+  'SEQUENCE:1',
+  'SUMMARY:Weekly',
+  'ATTENDEE;PARTSTAT=ACCEPTED:mailto:attendee@example.com',
+  'ATTENDEE;PARTSTAT=ACCEPTED:mailto:attendee2@example.com'
+];
+
+// process one invite against a stored event and return what is then stored
+async function processAgainst(t, ical, invite, props = {}) {
+  await seedInvite({ eventUid: 'recurring-event-uid', ...invite });
+  t.context.calendarEventsFind.resolves([
+    {
+      _id: new mongoose.Types.ObjectId(),
+      eventId: 'recurring-event-uid',
+      calendar: t.context.defaultCalendar._id,
+      ical,
+      deleted_at: null,
+      ...props
+    }
+  ]);
+  const username = invite.organizerEmail || 'organizer@example.com';
+  const ctx = createMockCtx(username);
+  ctx.state.user.alias_id = new mongoose.Types.ObjectId().toString();
+  ctx.logger.fatal = () => {};
+  const publishBuffer = sinon.stub().resolves();
+  const results = await processCalendarInvites(
+    { wsp: true, client: { publishBuffer, set: async () => null } },
+    ctx
+  );
+  t.is(results.processed, 1);
+  await CalendarInvites.deleteMany({ eventUid: 'recurring-event-uid' });
+  t.context.published = publishBuffer.args.map((args) => String(args[1]));
+  return t.context.updatedEvents.at(-1)?.update.$set.ical;
+}
+
+function getOccurrences(ical) {
+  const comp = new ICAL.Component(ICAL.parse(ical));
+  const master = comp
+    .getAllSubcomponents('vevent')
+    .find((v) => !v.hasProperty('recurrence-id'));
+  const iterator = new ICAL.Event(master).iterator();
+  const starts = [];
+  let next;
+  while ((next = iterator.next())) starts.push(next.toString().slice(0, 10));
+  return starts;
+}
+
+function getPartstats(ical, email) {
+  const comp = new ICAL.Component(ICAL.parse(ical));
+  return Object.fromEntries(
+    comp.getAllSubcomponents('vevent').map((v) => [
+      v.getFirstPropertyValue('recurrence-id')?.toString() || 'series',
+      v
+        .getAllProperties('attendee')
+        .find((a) => a.getFirstValue() === `mailto:${email}`)
+        .getParameter('partstat')
+    ])
+  );
+}
+
+test.serial(
+  'REQUEST for one occurrence is merged into the series',
+  async (t) => {
+    const override = [
+      'RECURRENCE-ID;TZID=America/New_York:20250115T100000',
+      'DTSTART;TZID=America/New_York:20250115T140000',
+      'DTEND;TZID=America/New_York:20250115T150000',
+      'SEQUENCE:1',
+      'SUMMARY:Moved'
+    ];
+    const invite = {
+      method: 'REQUEST',
+      response: 'NEEDS-ACTION',
+      organizerEmail: 'attendee@example.com',
+      sequence: 1,
+      rawIcs: makeSeriesIcs([override], { method: 'REQUEST' })
+    };
+    const stored = await processAgainst(
+      t,
+      makeSeriesIcs([NEW_YORK_MASTER]),
+      invite
+    );
+    t.true(stored.includes('RRULE:FREQ=WEEKLY;COUNT=5'));
+    t.true(stored.includes('SUMMARY:Weekly'));
+    t.true(stored.includes('SUMMARY:Moved'));
+    t.false(stored.includes('METHOD'));
+    t.is(stored.match(/BEGIN:VTIMEZONE/g).length, 1);
+
+    // the same occurrence again, named in UTC, replaces its override
+    const again = await processAgainst(t, stored, {
+      ...invite,
+      sequence: 2,
+      rawIcs: makeSeriesIcs(
+        [
+          [
+            'RECURRENCE-ID:20250115T150000Z',
+            'DTSTART:20250115T200000Z',
+            'SEQUENCE:2',
+            'SUMMARY:Moved again'
+          ]
+        ],
+        { method: 'REQUEST', timezone: [] }
+      )
+    });
+    t.is(again.match(/BEGIN:VEVENT/g).length, 2);
+    t.true(again.includes('SUMMARY:Moved again'));
+
+    // the time zone of the occurrence is kept with it
+    const zoned = await processAgainst(t, RECURRING_ICS, invite);
+    t.true(zoned.includes('RRULE'));
+    t.true(zoned.includes('BEGIN:VTIMEZONE'));
+
+    // a series that the user deleted is not brought back
+    const deleted = await processAgainst(
+      t,
+      makeSeriesIcs([NEW_YORK_MASTER]),
+      invite,
+      { deleted_at: new Date() }
+    );
+    t.false(deleted.includes('RRULE'));
+  }
+);
+
+test.serial(
+  'CANCEL of occurrences in a time zone removes them from the series',
+  async (t) => {
+    const stored = await processAgainst(t, makeSeriesIcs([NEW_YORK_MASTER]), {
+      method: 'CANCEL',
+      response: 'CANCELLED',
+      organizerEmail: 'attendee@example.com',
+      rawIcs: makeSeriesIcs(
+        [
+          ['RECURRENCE-ID;TZID=America/New_York:20250108T100000'],
+          ['RECURRENCE-ID;TZID=America/New_York:20250122T100000']
+        ],
+        { method: 'CANCEL' }
+      )
+    });
+    t.true(stored.includes('EXDATE;TZID=America/New_York:20250108T100000'));
+    t.deepEqual(getOccurrences(stored), [
+      '2025-01-01',
+      '2025-01-15',
+      '2025-01-29'
+    ]);
+    // (the notification has the event as it is now)
+    t.true(t.context.published.some((data) => data.includes('EXDATE')));
+  }
+);
+
+test.serial('CANCEL of an all-day occurrence writes a date', async (t) => {
+  const stored = await processAgainst(
+    t,
+    makeSeriesIcs([
+      ['DTSTART;VALUE=DATE:20250101', 'RRULE:FREQ=WEEKLY;COUNT=3']
+    ]),
+    {
+      method: 'CANCEL',
+      response: 'CANCELLED',
+      organizerEmail: 'attendee@example.com',
+      rawIcs: makeSeriesIcs([['RECURRENCE-ID;VALUE=DATE:20250108']], {
+        method: 'CANCEL'
+      })
+    }
+  );
+  t.true(stored.includes('EXDATE;VALUE=DATE:20250108'));
+  t.deepEqual(getOccurrences(stored), ['2025-01-01', '2025-01-15']);
+});
+
+test.serial(
+  'CANCEL of a series cancels its changed occurrences and notifies with the new data',
+  async (t) => {
+    const stored = await processAgainst(
+      t,
+      makeSeriesIcs([
+        [
+          'RECURRENCE-ID;TZID=America/New_York:20250108T100000',
+          'DTSTART;TZID=America/New_York:20250108T140000'
+        ],
+        NEW_YORK_MASTER
+      ]),
+      {
+        method: 'CANCEL',
+        response: 'CANCELLED',
+        organizerEmail: 'attendee@example.com',
+        rawIcs: makeSeriesIcs([[]], { method: 'CANCEL' })
+      }
+    );
+    t.is(stored.match(/STATUS:CANCELLED/g).length, 2);
+    t.true(
+      t.context.published.some((data) => data.includes('STATUS:CANCELLED'))
+    );
+  }
+);
+
+test.serial('ADD notifies with the added occurrence', async (t) => {
+  await processAgainst(t, RECURRING_ICS, {
+    method: 'ADD',
+    response: 'NEEDS-ACTION',
+    organizerEmail: 'attendee@example.com',
+    rawIcs: ADD_ICS
+  });
+  t.true(
+    t.context.published.some((data) => data.includes('Rescheduled Instance'))
+  );
+});
+
+test.serial(
+  'REPLY for one occurrence leaves the rest of the series as it is',
+  async (t) => {
+    const reply = (rid) => ({
+      method: 'REPLY',
+      response: 'DECLINED',
+      recurrenceId: rid,
+      rawIcs: makeSeriesIcs(
+        [[rid, 'ATTENDEE;PARTSTAT=DECLINED:mailto:attendee@example.com']],
+        { method: 'REPLY', timezone: [] }
+      )
+    });
+
+    // (without an override yet, and then with it, named in UTC)
+    for (const rid of [
+      'RECURRENCE-ID;TZID=America/New_York:20250115T100000',
+      'RECURRENCE-ID:20250115T150000Z'
+    ]) {
+      const stored = await processAgainst(
+        t,
+        makeSeriesIcs([NEW_YORK_MASTER]),
+        reply(rid)
+      );
+      t.deepEqual(getPartstats(stored, 'attendee@example.com'), {
+        series: 'ACCEPTED',
+        '2025-01-15T10:00:00': 'DECLINED'
+      });
+      t.deepEqual(getPartstats(stored, 'attendee2@example.com'), {
+        series: 'ACCEPTED',
+        '2025-01-15T10:00:00': 'ACCEPTED'
+      });
+      t.true(
+        stored.includes('RECURRENCE-ID;TZID=America/New_York:20250115T100000')
+      );
+      t.true(stored.includes('DTSTART;TZID=America/New_York:20250115T100000'));
+      t.true(stored.includes('DTEND;TZID=America/New_York:20250115T110000'));
+      t.is(stored.match(/RRULE/g).length, 1);
+      const again = await processAgainst(
+        t,
+        stored.replace('PARTSTAT=DECLINED', 'PARTSTAT=TENTATIVE'),
+        reply(rid)
+      );
+      t.is(again.match(/BEGIN:VEVENT/g).length, 2);
+      t.is(
+        getPartstats(again, 'attendee@example.com')['2025-01-15T10:00:00'],
+        'DECLINED'
+      );
+    }
+
+    // (an occurrence that the series does not have is not added)
+    t.context.updatedEvents = [];
+    t.is(
+      await processAgainst(
+        t,
+        makeSeriesIcs([NEW_YORK_MASTER]),
+        reply('RECURRENCE-ID;TZID=America/New_York:20250116T100000')
+      ),
+      undefined
+    );
+  }
+);
+
+// (these never return on their own: without a bound the test run hangs here)
+test.serial(
+  'REPLY for an occurrence of a series that never repeats does not block',
+  async (t) => {
+    for (const rule of [
+      'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30',
+      'FREQ=HOURLY;BYMONTH=2;BYMONTHDAY=30'
+    ]) {
+      const rid = 'RECURRENCE-ID;TZID=America/New_York:20250115T100000';
+      const started = Date.now();
+      const stored = await processAgainst(
+        t,
+        makeSeriesIcs([
+          [
+            'DTSTART;TZID=America/New_York:20250101T100000',
+            `RRULE:${rule}`,
+            'ATTENDEE;PARTSTAT=ACCEPTED:mailto:attendee@example.com'
+          ]
+        ]),
+        {
+          method: 'REPLY',
+          response: 'DECLINED',
+          recurrenceId: rid,
+          rawIcs: makeSeriesIcs(
+            [[rid, 'ATTENDEE;PARTSTAT=DECLINED:mailto:attendee@example.com']],
+            { method: 'REPLY' }
+          )
+        }
+      );
+      t.is(stored, undefined);
+      t.true(Date.now() - started < 5000);
+    }
+  }
+);
+
+test.serial(
+  'REPLY for one occurrence finds it however the series repeats',
+  async (t) => {
+    const timezone = [
+      'BEGIN:VTIMEZONE',
+      'TZID:Eastern',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:20070311T020000',
+      'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+      'TZOFFSETFROM:-0500',
+      'TZOFFSETTO:-0400',
+      'END:DAYLIGHT',
+      'BEGIN:STANDARD',
+      'DTSTART:20071104T020000',
+      'RRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+      'TZOFFSETFROM:-0400',
+      'TZOFFSETTO:-0500',
+      'END:STANDARD',
+      'END:VTIMEZONE'
+    ];
+    const zoned = 'DTSTART;TZID=Eastern:20250101T220000';
+    for (const [series, rid, found] of [
+      // (22:00 in New York is the next day in UTC, by the time of the season)
+      [[zoned, 'RRULE:FREQ=WEEKLY;BYDAY=WE'], ':20250703T020000Z', true],
+      [[zoned, 'RRULE:FREQ=WEEKLY;BYDAY=WE'], ':20250703T030000Z', false],
+      [
+        [zoned, 'RRULE:FREQ=DAILY;UNTIL=20250109T030000Z'],
+        ';TZID=Eastern:20250108T220000',
+        true
+      ],
+      [
+        [zoned, 'RRULE:FREQ=DAILY;UNTIL=20250109T025959Z'],
+        ';TZID=Eastern:20250108T220000',
+        false
+      ],
+      [
+        [zoned, 'RRULE:FREQ=DAILY', 'EXDATE;TZID=Eastern:20250108T220000'],
+        ';TZID=Eastern:20250108T220000',
+        false
+      ],
+      [
+        [zoned, 'RDATE;TZID=Eastern:20250211T090000'],
+        ':20250211T140000Z',
+        true
+      ],
+      [[zoned, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=5'], ':20250102T030000Z', true],
+      [
+        ['DTSTART;VALUE=DATE:20250101', 'RRULE:FREQ=WEEKLY;COUNT=3'],
+        ';VALUE=DATE:20250115',
+        true
+      ],
+      [
+        ['DTSTART;VALUE=DATE:20250101', 'RRULE:FREQ=WEEKLY;COUNT=3'],
+        ';VALUE=DATE:20250122',
+        false
+      ],
+      [
+        ['DTSTART:20250101T100000', 'RRULE:FREQ=DAILY;INTERVAL=2'],
+        ':20250105T100000',
+        true
+      ]
+    ]) {
+      t.context.updatedEvents = [];
+      const stored = await processAgainst(
+        t,
+        makeSeriesIcs([[...series, 'ATTENDEE:mailto:attendee@example.com']], {
+          timezone
+        }),
+        {
+          method: 'REPLY',
+          response: 'DECLINED',
+          recurrenceId: rid,
+          rawIcs: makeSeriesIcs(
+            [
+              [
+                `RECURRENCE-ID${rid}`,
+                'ATTENDEE;PARTSTAT=DECLINED:mailto:attendee@example.com'
+              ]
+            ],
+            { method: 'REPLY', timezone }
+          )
+        }
+      );
+      t.is(Boolean(stored), found, `${series.join(' ')} ${rid}`);
+      if (found) t.is(stored.match(/RECURRENCE-ID/g).length, 1);
+    }
+  }
+);
+
+test.serial(
+  'an invite with a time zone that never changes does not block',
+  async (t) => {
+    const makeInvite = (rules) =>
+      makeSeriesIcs([['DTSTART;TZID=Odd:20250701T100000']], {
+        method: 'REQUEST',
+        timezone: [
+          'BEGIN:VTIMEZONE',
+          'TZID:Odd',
+          ...rules.flatMap((rule) => [
+            'BEGIN:STANDARD',
+            'DTSTART:19700101T000000',
+            `RRULE:${rule}`,
+            'TZOFFSETFROM:+0100',
+            'TZOFFSETTO:+0200',
+            'END:STANDARD'
+          ]),
+          'END:VTIMEZONE'
+        ]
+      });
+    for (const rules of [
+      ['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'],
+      ['FREQ=SECONDLY'],
+      ['FREQ=WEEKLY;INTERVAL=2000000000'],
+      Array.from({ length: 200 }).fill('FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30')
+    ]) {
+      const ical = makeInvite(rules);
+      const started = Date.now();
+      const event = new CalendarEvents({
+        eventId: 'odd',
+        calendar: t.context.defaultCalendar._id,
+        ical
+      });
+      await event.validate().catch(() => {});
+      t.is(event.dtstart?.toISOString(), '2025-07-01T08:00:00.000Z');
+      t.true(Date.now() - started < 5000);
+      t.is(event.ical, ical);
+    }
+  }
+);
+
+// (all dates of a calendar, as a time-range query reads them)
+function readDates(ical) {
+  const comp = new ICAL.Component(ICAL.parse(ical));
+  return comp
+    .getAllSubcomponents('vevent')
+    .map((vevent) => [
+      vevent.getFirstPropertyValue('dtstart').toJSDate(),
+      getEventEnd(vevent).toJSDate()
+    ]);
+}
+
+function makeZone(tzid, observances) {
+  return [
+    'BEGIN:VTIMEZONE',
+    ...(tzid ? [`TZID:${tzid}`] : []),
+    ...observances.flatMap(([type, dtstart, rule, from, to]) => [
+      `BEGIN:${type}`,
+      `DTSTART:${dtstart}`,
+      ...(rule ? [`RRULE:${rule}`] : []),
+      `TZOFFSETFROM:${from}`,
+      `TZOFFSETTO:${to}`,
+      `END:${type}`
+    ]),
+    'END:VTIMEZONE'
+  ];
+}
+
+const EASTERN_ZONE = makeZone('Eastern', [
+  [
+    'DAYLIGHT',
+    '20070311T020000',
+    'FREQ=YEARLY;BYMONTH=3;BYDAY=2SU',
+    '-0500',
+    '-0400'
+  ],
+  [
+    'STANDARD',
+    '20071104T020000',
+    'FREQ=YEARLY;BYMONTH=11;BYDAY=1SU',
+    '-0400',
+    '-0500'
+  ]
+]);
+
+test('the time zones of an event take a bounded time for all of its dates', (t) => {
+  const many = (length, make) => Array.from({ length }, (_, i) => make(i));
+  const zone = (length, rule, from = '+0100', to = '+0200') =>
+    makeZone(
+      'Odd',
+      many(length, () => ['STANDARD', '20250101T000000', rule, from, to])
+    );
+  const events = (length, date) =>
+    many(length, (i) => [`DTSTART;TZID=Odd:${date(i)}`]);
+
+  for (const [name, timezone, masters] of [
+    [
+      'quick rules of a zone that never changes',
+      zone(400, 'FREQ=YEARLY;UNTIL=20400101;BYDAY=MO;BYMONTHDAY=30;BYMONTH=2'),
+      events(400, () => '20260701T100000')
+    ],
+    [
+      'later years',
+      zone(400, 'FREQ=DAILY;COUNT=2'),
+      events(800, (i) => `${2040 + i * 6}0701T100000`)
+    ],
+    [
+      'changes at one time',
+      zone(500, 'FREQ=SECONDLY;COUNT=20', '+1400', '-1200'),
+      events(800, () => '20241231T050000')
+    ],
+    [
+      'a start that cannot be read',
+      [
+        ...zone(400, 'FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30').slice(0, -1),
+        ...makeZone(null, [['STANDARD', '', null, '+0100', '+0200']]).slice(1)
+      ],
+      events(800, () => '20260701T100000')
+    ],
+    [
+      'long durations',
+      [],
+      many(400, () => ['DTSTART:20260701T100000Z', 'DURATION:P99999999D'])
+    ],
+    [
+      'a duration without end',
+      [],
+      [['DTSTART:20260701T100000Z', `DURATION:P${'9'.repeat(400)}D`]]
+    ]
+  ]) {
+    const ical = makeSeriesIcs(masters, { timezone });
+    const started = Date.now();
+    t.is(readDates(ical).length, masters.length);
+    const elapsed = Date.now() - started;
+    t.true(elapsed < 3000, `${name} took ${elapsed}ms`);
+  }
+});
+
+test('an ordinary time zone and duration give exact dates', (t) => {
+  const starts = [];
+  // (years apart, back and forth, and next to the changes)
+  for (const [local, utc] of [
+    ['20260701T100000', '2026-07-01T14:00:00.000Z'],
+    ['20450115T100000', '2045-01-15T15:00:00.000Z'],
+    ['20980701T100000', '2098-07-01T14:00:00.000Z'],
+    ['20260308T015900', '2026-03-08T06:59:00.000Z'],
+    ['20260308T030000', '2026-03-08T07:00:00.000Z'],
+    ['20261101T005900', '2026-11-01T04:59:00.000Z'],
+    ['20261101T020000', '2026-11-01T07:00:00.000Z'],
+    ['20000101T100000', '2000-01-01T10:00:00.000Z']
+  ])
+    starts.push([[`DTSTART;TZID=Eastern:${local}`], utc]);
+  t.deepEqual(
+    readDates(
+      makeSeriesIcs(
+        starts.map(([lines]) => lines),
+        { timezone: EASTERN_ZONE }
+      )
+    ).map(([start]) => start.toISOString()),
+    starts.map(([, utc]) => utc)
+  );
+
+  for (const days of [1, 999, 1001, 36_524, 146_097, 400_000, -40_000]) {
+    const [[start, end]] = readDates(
+      makeSeriesIcs([
+        [
+          'DTSTART:20240229T233000Z',
+          `DURATION:${days < 0 ? '-' : ''}P${Math.abs(days)}DT45M`
+        ]
+      ])
+    );
+    t.is(end - start, days * 86_400_000 + Math.sign(days) * 45 * 60_000);
+  }
+});
+
+// (as Outlook writes them: both start in 1601)
+const OUTLOOK_ZONE = [
+  [
+    'STANDARD',
+    '16010101T020000',
+    'FREQ=YEARLY;BYDAY=1SU;BYMONTH=11',
+    '-0400',
+    '-0500'
+  ],
+  [
+    'DAYLIGHT',
+    '16010101T020000',
+    'FREQ=YEARLY;BYDAY=2SU;BYMONTH=3',
+    '-0500',
+    '-0400'
+  ]
+];
+
+// (how many occurrences of rules ical.js looks for)
+function countOccurrences(fn) {
+  const { next } = ICAL.RecurIterator.prototype;
+  let count = 0;
+  ICAL.RecurIterator.prototype.next = function (...args) {
+    count++;
+    return next.apply(this, args);
+  };
+
+  try {
+    fn();
+  } finally {
+    ICAL.RecurIterator.prototype.next = next;
+  }
+
+  return count;
+}
+
+test('Outlook time zones give exact dates with little work', (t) => {
+  const read = (locals, zones = 1) =>
+    readDates(
+      makeSeriesIcs(
+        locals.flatMap((local) =>
+          Array.from({ length: zones }, (_, i) => [
+            `DTSTART;TZID=Eastern ${i}:${local}`
+          ])
+        ),
+        {
+          timezone: Array.from({ length: zones }, (_, i) =>
+            makeZone(`Eastern ${i}`, OUTLOOK_ZONE)
+          ).flat()
+        }
+      )
+    ).map(([start]) => start.toISOString());
+
+  const count = countOccurrences(() => {
+    t.deepEqual(read(['20270111T100000', '20270712T100000']), [
+      '2027-01-11T15:00:00.000Z',
+      '2027-07-12T14:00:00.000Z'
+    ]);
+  });
+  t.true(count < 200, `${count} occurrences`);
+
+  t.deepEqual(
+    read([
+      '19700101T100000',
+      '19690712T100000',
+      '19000712T100000',
+      '20270111T100000'
+    ]),
+    [
+      '1970-01-01T15:00:00.000Z',
+      '1969-07-12T14:00:00.000Z',
+      '1900-07-12T14:00:00.000Z',
+      '2027-01-11T15:00:00.000Z'
+    ]
+  );
+
+  // (many in one object)
+  t.deepEqual(
+    [...new Set(read(['20270111T100000', '20450712T100000'], 30))],
+    ['2027-01-11T15:00:00.000Z', '2045-07-12T14:00:00.000Z']
+  );
+});
+
+test('a time zone with endless rules always stops at the same point', (t) => {
+  const endless = [
+    'DAYLIGHT',
+    '19700101T000000',
+    'FREQ=SECONDLY',
+    '+0100',
+    '+0200'
+  ];
+  const standard = ['STANDARD', '19700101T000000', null, '+0200', '+0100'];
+  const ical = makeSeriesIcs([['DTSTART;TZID=Odd:20260701T100000']], {
+    timezone: makeZone('Odd', [standard, endless])
+  });
+  const counts = Array.from({ length: 3 }, () =>
+    countOccurrences(() => {
+      // (its standard offset)
+      t.is(readDates(ical)[0][0].toISOString(), '2026-07-01T09:00:00.000Z');
+    })
+  );
+  t.true(counts[0] > 1000);
+  t.is(new Set(counts).size, 1);
+});
+
+test('a time zone that cannot be read does not fail the dates of a calendar', (t) => {
+  const dates = readDates(
+    makeSeriesIcs(
+      [
+        ['DTSTART;TZID=Odd:20260701T100000'],
+        ['DTSTART;TZID=Eastern:20260701T100000'],
+        ['DTSTART:20260701T100000Z']
+      ],
+      {
+        timezone: [
+          ...makeZone(null, []),
+          ...makeZone('Odd', [
+            [
+              'STANDARD',
+              '20250101T000000',
+              'FREQ=DAILY;BYYEARDAY=1',
+              '+0100',
+              '+0200'
+            ]
+          ]),
+          ...EASTERN_ZONE
+        ]
+      }
+    )
+  );
+  t.deepEqual(
+    dates.map(([start]) => start.toISOString()),
+    [
+      '2026-07-01T08:00:00.000Z',
+      '2026-07-01T14:00:00.000Z',
+      '2026-07-01T10:00:00.000Z'
+    ]
+  );
 });

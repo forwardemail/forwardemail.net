@@ -68,6 +68,17 @@ test('GET otp/login > successful', async (t) => {
   );
 });
 
+test('the fields of the two-factor pages have their labels', async (t) => {
+  for (const path of [config.loginOtpRoute, `${config.otpRoutePrefix}/keys`]) {
+    const res = await t.context.web
+      .get(`/en${path}`)
+      .set('Accept', 'text/html');
+    t.is(res.status, 200, `${path}`);
+    const main = res.text.slice(res.text.indexOf('id="input-text"'));
+    t.regex(main, /^[^<]*<label for="input-text">/, `${path}`);
+  }
+});
+
 test('a session that owes its second factor is shown nothing of the account', async (t) => {
   const { web, user } = t.context;
   const name = `Name ${crypto.randomUUID()}`;
@@ -245,6 +256,14 @@ test('POST otp/setup > successful', async (t) => {
 
   t.is(res.status, 200);
   t.true(res.text.includes('Scan this QR code'));
+
+  // (its scripts are allowed to run, as on a page shown with a GET)
+  const [, nonce] = res.headers['content-security-policy'].match(
+    /script-src[^;]*'nonce-([a-f\d]+)'/
+  );
+  const scripts = res.text.match(/<script\b[^>]*>/g);
+  t.true(scripts.length > 0);
+  for (const script of scripts) t.true(script.includes(`nonce="${nonce}"`));
 });
 
 test('POST otp/setup > the token field is not filled as a username', async (t) => {

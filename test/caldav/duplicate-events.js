@@ -444,3 +444,12 @@ test('delete-path: all duplicates should be soft-deleted', (t) => {
     );
   }
 });
+
+test('deduplicateCalendarEvents: keeps an eventId that is in two calendars', (t) => {
+  const events = [
+    { eventId: 'same', calendar: 'a', updated_at: '2026-01-01T00:00:00Z' },
+    { eventId: 'same', calendar: 'b', updated_at: '2026-01-02T00:00:00Z' },
+    { eventId: 'same', calendar: 'b', updated_at: '2026-01-03T00:00:00Z' }
+  ];
+  t.deepEqual(deduplicateCalendarEvents(events), [events[0], events[2]]);
+});

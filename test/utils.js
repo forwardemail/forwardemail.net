@@ -19,6 +19,7 @@ const BaseFactory = require('@zainundin/mongoose-factory').default;
 const Redis = require('ioredis-mock');
 const Web = require('@ladjs/web');
 const falso = require('@ngneat/falso');
+const ip = require('ip');
 const mongoose = require('mongoose');
 const ms = require('ms');
 const pWaitFor = require('p-wait-for');
@@ -599,6 +600,11 @@ async function createAccountWithRetry(options, attempts = 6) {
 
 exports.tsdav = { ...tsdav, createAccount: createAccountWithRetry };
 
+// Another address of this machine, for a second mail server on the same port as
+// one at `ip.address()` (macOS has 127.0.0.1 alone, not all of 127.0.0.0/8)
+exports.OTHER_IP_ADDRESS =
+  ip.address() === '127.0.0.1' ? '127.0.0.2' : '127.0.0.1';
+
 // Rendered pages embed rev-hashed asset filenames (e.g.
 // favicon-32x32-e8ecadcbfb.png) and their subresource-integrity hashes, both a
 // product of the local `gulp build` that differ between build environments
@@ -610,7 +616,7 @@ exports.tsdav = { ...tsdav, createAccount: createAccountWithRetry };
 exports.normalizeBuildHashes = (html) =>
   html
     .replace(
-      /-[\da-f]{10}(\.(?:png|svg|jpe?g|ico|webp|css|js|woff2?|mp4|webm))/g,
+      /-[\da-f]{10}(\.(?:png|svg|jpe?g|ico|webp|css|js|woff2?|mp4|webm|vtt))/g,
       '-HASH$1'
     )
     .replace(/(integrity="sha\d{3}-)[^"]+"/g, '$1HASH"');

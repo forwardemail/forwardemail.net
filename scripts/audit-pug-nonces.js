@@ -38,7 +38,7 @@ function walk(dir) {
  */
 function isInsideComment(lines, lineIdx) {
   const line = lines[lineIdx];
-  const indent = line.search(/\S/);
+  let indent = line.search(/\S/);
   if (indent < 0) return false;
 
   for (let i = lineIdx - 1; i >= 0; i--) {
@@ -50,6 +50,8 @@ function isInsideComment(lines, lineIdx) {
       if (prev.trimStart().startsWith('//-')) return true;
       // If it's not a comment, check further up (it might be nested)
       if (prevIndent === 0) return false;
+      // (from here on only a line indented less than this one is an ancestor)
+      indent = prevIndent;
     }
   }
 

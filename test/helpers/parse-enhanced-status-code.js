@@ -147,3 +147,23 @@ test('parses rate limiting response', (t) => {
     '4.7.28'
   );
 });
+
+test('does not read an IP address as an enhanced status code', (t) => {
+  t.is(
+    parseEnhancedStatusCode({
+      message: 'connect ECONNREFUSED 5.9.10.11:25',
+      responseCode: 421
+    }),
+    '4.0.0'
+  );
+  t.is(parseEnhancedStatusCode('550 Access denied for 2.58.1.9', 550), '5.0.0');
+  t.is(parseEnhancedStatusCode('550 5.9.10.11 is blocked', 550), '5.0.0');
+  t.is(parseEnhancedStatusCode('host 192.5.6.7 said no', 421), '4.0.0');
+  // (a code next to one, or at the end of a sentence, still is)
+  t.is(
+    parseEnhancedStatusCode('host 5.9.10.11 said: 550 5.1.1 User unknown'),
+    '5.1.1'
+  );
+  t.is(parseEnhancedStatusCode('Rejected (4.7.1).'), '4.7.1');
+  t.is(parseEnhancedStatusCode('Rejected with 5.7.1.'), '5.7.1');
+});

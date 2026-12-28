@@ -23,7 +23,7 @@ const DENYLIST_SUBJECT =
   'Your domain <span class="notranslate">%s</span> sent <span class="notranslate">%s</span> content';
 
 const DENYLIST_MESSAGE = `
-<p>We detected that <strong class="notranslate">%s</span> was sending <span class="notranslate">%s</span>. In order to protect our server's IP reputation, we had to block it &ndash; and therefore we added it to our denylist.</p>
+<p>We detected that <strong class="notranslate">%s</strong> was sending <span class="notranslate">%s</span>. In order to protect our server's IP reputation, we had to block it &ndash; and therefore we added it to our denylist.</p>
 <p>If this looks suspicious or is a false positive, then please contact us by responding to this message.  You should also check to ensure that you have a DMARC policy with "p=reject" (not "p=none") and are signing your outbound messages with a DKIM signature (e.g. using our SMTP servers).</p>
 `.trim();
 
@@ -183,11 +183,11 @@ module.exports = {
   RESTRICTED_ALIAS_DETECTED_SUBJECT:
     '<span class="notranslate">%s</span> has restricted alias name(s) detected',
   RESTRICTED_ALIAS_DETECTED_MESSAGE:
-    '<div>The following alias names were detected on <strong class="notranslate text-monospace">%s</span> to be listed in restricted alias names and already existed.  You may wish to manually remove them, edit the names, and/or notify the alias owner to change their alias name:</div><ul class="notranslate"><li>%s</li></ul>',
+    '<div>The following alias names were detected on <strong class="notranslate text-monospace">%s</strong> to be listed in restricted alias names and already existed.  You may wish to manually remove them, edit the names, and/or notify the alias owner to change their alias name:</div><ul class="notranslate"><li>%s</li></ul>',
   INVALID_LOCAL_PART:
     '<span class="notranslate">%s</span> is not a valid UTF-8 local part for an alias name',
   INVALID_REGEX_PATTERN:
-    'The regex alias <span class="notranslate">%s</span> has an invalid pattern: <span class="notranslate">%s</span>. Please note that Perl-style operators like negative lookahead (?!) and lookbehind (?<!) are not supported.',
+    'The regex alias <span class="notranslate">%s</span> has an invalid pattern: <span class="notranslate">%s</span>. Please note that Perl-style operators like negative lookahead (?!) and lookbehind (?&lt;!) are not supported.',
   INVALID_REGEX_ALIAS_SUBJECT:
     'Invalid regex pattern detected for alias on <span class="notranslate">%s</span>',
   INVALID_REGEX_ALIAS_MESSAGE:
@@ -203,7 +203,7 @@ module.exports = {
   PENDING_RECIPIENT_INVISIBLE_UNICODE:
     'Pending recipient cannot contain invisible Unicode characters',
   RECIPIENT_MATCHES_EMAIL:
-    '<p>You must edit the "Recipients" for these aliases to ensure they forward to a proper destination:</p><ul class="notranslate"><li>%s<li></ul><p><strong>IMPORTANT NOTE:</strong> You must ensure that you check the checkbox for "Active" once complete to re-enable the aliases on the Edit Alias screen.</p>',
+    '<p>You must edit the "Recipients" for these aliases to ensure they forward to a proper destination:</p><ul class="notranslate"><li>%s</li></ul><p><strong>IMPORTANT NOTE:</strong> You must ensure that you check the checkbox for "Active" once complete to re-enable the aliases on the Edit Alias screen.</p>',
   LINK_EXPIRED_OR_INVALID:
     'Link has expired, already been claimed, or is no longer active.',
   RATE_LIMITED: 'You have been rate limited, please try again later.',
@@ -213,6 +213,16 @@ module.exports = {
     'You have reached your daily outbound SMTP threshold.',
   SMTP_THRESHOLD_REACHED_MESSAGE:
     'You have reached your daily outbound SMTP threshold. We defer further messages today with a 421 error until your threshold resets at midnight UTC. Outbound SMTP is unlimited, and your daily threshold grows as you build a clean sending history. <a href="%s">Learn more</a>.',
+
+  // (which threshold it was, added to the message above)
+  SMTP_THRESHOLD_REACHED_USER:
+    'You sent <span class="notranslate">%s</span> of <span class="notranslate">%s</span> messages today. Mail to your own domains is not counted.',
+  SMTP_THRESHOLD_REACHED_INTERNAL:
+    'You sent <span class="notranslate">%s</span> of <span class="notranslate">%s</span> messages to your own domains today. They are counted apart, so you can still send to others.',
+  SMTP_THRESHOLD_REACHED_DOMAIN:
+    'The domain <strong class="notranslate">%s</strong> sent <span class="notranslate">%s</span> of <span class="notranslate">%s</span> messages today. A domain that is new to sending starts with a lower threshold, which grows as it sends.',
+  SMTP_THRESHOLD_REACHED_ACCOUNT:
+    'All domains and members of the account of <strong class="notranslate">%s</strong> sent <span class="notranslate">%s</span> of <span class="notranslate">%s</span> messages together today.',
 
   ALIAS_MUST_NOT_MATCH_RECIPIENT:
     'Alias forwarding recipients cannot be equal to <strong class="notranslate">%s</strong> &ndash; otherwise recursive forwarding would occur.  Please change or remove the forwarding recipient of <strong class="notranslate">%s</strong> to continue.',
@@ -870,8 +880,9 @@ module.exports = {
   AUTO_RENEW_ENABLED:
     'You have successfully subscribed and enabled auto-renew.',
   ACCOUNT_BANNED: 'Your account has been banned.',
-  DOMAIN_SUSPENDED:
-    'Your domain has been suspended from outbound SMTP access due to spam or bounce detection.',
+  DOMAIN_SUSPENDED: 'Your domain has been suspended from outbound SMTP access.',
+  SPAM_REJECTED_NOT_SENT:
+    'Not sent, because the mail server of another recipient refused this message as spam.',
   DOMAIN_IS_ADMIN_SUSPENDED:
     '<p class="text-center text-danger">Your domain <span class="notranslate">%s</span> has been suspended from outbound SMTP access by an admin.</p>',
   DOMAIN_SUSPENSION_REMOVED:
@@ -997,7 +1008,7 @@ module.exports = {
   BILLING_CYCLE_UPDATED_SUBJECT:
     'Your subscription billing cycle was accurately updated',
   BILLING_CYCLE_UPDATED_BODY:
-    '<p class="text-center">This is an automated email regarding your subscription.</p><p class="text-center">Your next payment will be on <span class="notranslate">%s</span> instead of <span class="notranslate">%s</span>.</p><p class="text-center">This is most likely due to free credit being awarded to you.</p><p class="text-center"><strong>You do not need to take any action &ndash; thank you!</strong><p class="text-center mb-0"><a href="%s" class="btn btn-md btn-dark notranslate">Manage Billing</a></p>',
+    '<p class="text-center">This is an automated email regarding your subscription.</p><p class="text-center">Your next payment will be on <span class="notranslate">%s</span> instead of <span class="notranslate">%s</span>.</p><p class="text-center">This is most likely due to free credit being awarded to you.</p><p class="text-center"><strong>You do not need to take any action &ndash; thank you!</strong></p><p class="text-center mb-0"><a href="%s" class="btn btn-md btn-dark notranslate">Manage Billing</a></p>',
   SUBSCRIPTION_ACTIVATED_SUBJECT:
     'Your subscription has been successfully activated',
   SUBSCRIPTION_ACTIVATED_BODY:

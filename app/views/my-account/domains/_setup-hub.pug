@@ -32,6 +32,7 @@
           if hubOneClick && !hubFree
             form.domain-connect-form(
               action=l("/domain-connect"),
+              data-text=domainConnectText,
               method="POST",
               data-verify-url=l(`${hubBase}/verify-records`)
             )

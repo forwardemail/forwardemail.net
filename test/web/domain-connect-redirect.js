@@ -94,7 +94,7 @@ test.beforeEach(async (t) => {
   agent
     .get('https://dns.google')
     .intercept({ path: /^\/resolve/, method: 'GET' })
-    .reply(200, { Answer: [{ data: `"${PROVIDER}"` }] })
+    .reply(200, { Answer: [{ type: 16, data: `"${PROVIDER}"` }] })
     .persist();
   setGlobalDispatcher(agent);
 });
@@ -222,4 +222,30 @@ test('stops reading provider settings that never end', async (t) => {
   t.falsy(res.body.applyUrl);
   // (what was read, and what was in flight when the connection was closed)
   t.true(sent < 16 * 1024 * 1024, `${sent} bytes were sent`);
+});
+
+test('finds the provider of a record that is reached through a CNAME', async (t) => {
+  await spoofA(t, 'dash.cloudflare.com', '104.16.123.96');
+  settings = {
+    urlSyncUX: 'https://dash.cloudflare.com/domainconnect',
+    urlAPI: `https://${PROVIDER}`
+  };
+  const agent = new MockAgent();
+  agent
+    .get('https://dns.google')
+    .intercept({ path: /^\/resolve/, method: 'GET' })
+    .reply(200, {
+      Answer: [
+        { type: 5, data: '_domainconnect.localhost.' },
+        { type: 16, data: `"${PROVIDER}"` }
+      ]
+    });
+  setGlobalDispatcher(agent);
+  const res = await connect(t);
+  t.is(res.status, 200);
+  t.true(
+    `${res.body.applyUrl}`.startsWith(
+      'https://dash.cloudflare.com/domainconnect'
+    )
+  );
 });

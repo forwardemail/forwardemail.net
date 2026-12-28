@@ -9,6 +9,7 @@
 // bounded number of TZIDs, and each zone is only worked out once.
 //
 
+const ICAL = require('ical.js');
 const test = require('ava');
 
 const {
@@ -49,4 +50,33 @@ test('the VTIMEZONEs an ordinary event needs are still added', (t) => {
   t.true(out.includes('TZID:America/New_York'));
   t.true(out.includes('TZID:Europe/Berlin'));
   t.true(out.includes('BEGIN:DAYLIGHT'));
+});
+
+test('a generated VTIMEZONE gives the right time in later years', (t) => {
+  const toUTC = (tzid, local) => {
+    const comp = new ICAL.Component(ICAL.parse(ensureVTimezones(ics([tzid]))));
+    const zone = new ICAL.Timezone(comp.getFirstSubcomponent('vtimezone'));
+    const time = ICAL.Time.fromDateTimeString(local);
+    time.zone = zone;
+    return time.toJSDate().toISOString();
+  };
+
+  for (const [tzid, local, expected] of [
+    ['America/New_York', '2026-07-15T12:00:00', '2026-07-15T16:00:00.000Z'],
+    ['America/New_York', '2030-01-15T12:00:00', '2030-01-15T17:00:00.000Z'],
+    ['Europe/Berlin', '2026-07-15T12:00:00', '2026-07-15T10:00:00.000Z'],
+    ['Europe/Berlin', '2027-12-15T12:00:00', '2027-12-15T11:00:00.000Z'],
+    ['Australia/Sydney', '2026-07-15T12:00:00', '2026-07-15T02:00:00.000Z'],
+    ['Australia/Sydney', '2027-01-15T12:00:00', '2027-01-15T01:00:00.000Z'],
+    // (no weekday of a month tells when Ramadan is)
+    ['Africa/Casablanca', '2026-03-01T12:00:00', '2026-03-01T12:00:00.000Z'],
+    ['Africa/Casablanca', '2026-07-15T12:00:00', '2026-07-15T11:00:00.000Z']
+  ])
+    t.is(toUTC(tzid, local), expected, `${tzid} ${local}`);
+});
+
+test('a transition is given in the local time before it', (t) => {
+  const out = ensureVTimezones(ics(['America/New_York']));
+  t.true(out.includes('DTSTART:20250309T020000\r\nRRULE:FREQ=YEARLY'));
+  t.true(out.includes('DTSTART:20251102T020000\r\nRRULE:FREQ=YEARLY'));
 });

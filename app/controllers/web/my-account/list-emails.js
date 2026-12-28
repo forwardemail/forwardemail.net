@@ -22,6 +22,7 @@ const {
   getUserSmtpLimitAcrossDomainsAsync
 } = require('#helpers/get-domain-smtp-limit');
 const {
+  countSmtpMessages,
   getSmtpEffectiveLimit,
   getSmtpSendingLimits
 } = require('#helpers/get-smtp-sending-limits');
@@ -41,6 +42,9 @@ const { Domains, Emails, Aliases, Users } = require('#models');
 
 // Cap count at 10,000 like list-logs to improve performance
 const MAX_COUNT_LIMIT = 10_000;
+
+// (a search is compared with every header of these emails)
+const MAX_SEARCH_LENGTH = 500;
 const EMAIL_SORT_FIELDS = new Set([
   'id',
   'created_at',
@@ -135,9 +139,8 @@ async function listEmails(ctx, next) {
         : limits.isExempt
         ? await getSenderSmtpLimitAsync(alias.domain, alias.user, Users)
         : getSmtpEffectiveLimit(limits);
-      count = await Emails.countDocuments({
+      count = await countSmtpMessages(Emails, {
         user: alias.user._id,
-        is_bounce: { $ne: true },
         created_at: { $gte: startOfDay }
       });
       ctx.state.dailySMTPLimit = max;
@@ -168,9 +171,8 @@ async function listEmails(ctx, next) {
         user: ctx.state.user._id,
         domain: { $nin: userDomains }
       }),
-      Emails.countDocuments({
+      countSmtpMessages(Emails, {
         user: ctx.state.user._id,
-        is_bounce: { $ne: true },
         created_at: { $gte: startOfDay }
       }),
       // (the same as `/v1/emails/limit`)
@@ -358,6 +360,9 @@ async function listEmails(ctx, next) {
   // For search queries: fetch emails and do comprehensive search in memory
   if (isSANB(ctx.query.q)) {
     const searchQuery = ctx.query.q.trim();
+    if (searchQuery.length > MAX_SEARCH_LENGTH)
+      throw Boom.badRequest('Invalid search query');
+
     const searchRegex = new RegExp(_.escapeRegExp(searchQuery), 'i');
 
     // Use the full query (includes $or or $and with proper access control)

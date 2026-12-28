@@ -131,10 +131,17 @@ const CalendarInvites = new mongoose.Schema(
     //
 
     // Full raw ICS data for methods that need the complete calendar object
-    // Not stored for REPLY (only PARTSTAT is needed)
+    // Not stored for REPLY (only PARTSTAT is needed), unless it is for
+    // occurrences of a recurring event
     rawIcs: {
       type: String,
       maxlength: 100_000
+    },
+
+    // RECURRENCE-ID when the message is for an occurrence of a recurring
+    // event, not for the series
+    recurrenceId: {
+      type: String
     },
 
     // SEQUENCE number from the iTIP message

@@ -1282,6 +1282,10 @@ async function backup(payload) {
   let tmp;
   let backup;
   let err;
+  // (outside of the try block so they are always closed: a leaked handle
+  // keeps -wal/-shm files alive, which a later rekey waits for)
+  let db;
+  let backupDb;
 
   //
   // Look up domain to check for custom S3 configuration
@@ -1542,7 +1546,7 @@ async function backup(payload) {
     //
     //       so instead we use the VACUUM INTO command with the `tmp` path
     //
-    const db = await getDatabase(
+    db = await getDatabase(
       instance,
       // alias
       {
@@ -1617,7 +1621,7 @@ async function backup(payload) {
         //  newlyCreated, customDbFilePath — pass `tmp` as the custom
         //  path so the BACKUP file is verified, not the live database)
         //
-        const backupDb = await getDatabase(
+        backupDb = await getDatabase(
           instance,
           // alias
           {
@@ -1713,17 +1717,22 @@ async function backup(payload) {
             // TODO: if we do any of the above todo's then we should mirror it for EML export too
             //
 
-            const content = await getStream(value);
+            // ('binary' keeps the bytes of a message that is not UTF-8)
+            const content = await getStream(value, { encoding: 'binary' });
+            const sender =
+              message.mimeTree?.parsedHeader?.from?.find(
+                (obj) => typeof obj.address === 'string' && isEmail(obj.address)
+              )?.address || 'MAILER-DAEMON';
             // (waits for the archive to read the stream before writing more)
             await throttle.write(
               stream,
-              formatMboxMessage(
-                message.mimeTree?.parsedHeader?.from?.find(
-                  (obj) =>
-                    typeof obj.address === 'string' && isEmail(obj.address)
-                )?.address || 'MAILER-DAEMON',
-                new Date(message.hdate),
-                content
+              Buffer.from(
+                formatMboxMessage(
+                  Buffer.from(sender).toString('binary'),
+                  new Date(message.hdate),
+                  content
+                ),
+                'binary'
               )
             );
           }
@@ -1970,6 +1979,17 @@ async function backup(payload) {
     );
 
     logger.fatal(err, { payload });
+  }
+
+  // always close handles in case of errors
+  for (const handle of [backupDb, db]) {
+    if (handle && handle.open) {
+      try {
+        await closeDatabase(handle);
+      } catch (closeErr) {
+        logger.fatal(closeErr, { payload });
+      }
+    }
   }
 
   //
@@ -2475,6 +2495,7 @@ async function clone(payload, redis = client) {
     //
     const { hasRoom } = await getCloneQuota(
       user.alias_id,
+      cloneId,
       user.domain_id,
       user.locale
     );

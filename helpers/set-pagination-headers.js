@@ -58,8 +58,8 @@ function setPaginationHeaders(
   if (size > currentPage)
     links.push(`<${getLink(ctx, currentPage + 1)}>; rel="next"`);
   links.push(
-    `<${getLink(ctx, size || 1)})>; rel="last"`,
-    `<${getLink(ctx, 1)})>; rel="first"`
+    `<${getLink(ctx, size || 1)}>; rel="last"`,
+    `<${getLink(ctx, 1)}>; rel="first"`
   );
   ctx.set('Link', links.join(', '));
 }

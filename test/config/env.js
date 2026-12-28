@@ -38,3 +38,31 @@ test('reads trusted passthrough hosts as a list of whole names', (t) => {
   ]);
   t.deepEqual(passthroughHosts(''), []);
 });
+
+test('passes the Redis password to each server as it was set', (t) => {
+  // (the characters that `openssl rand | openssl base64` puts in one)
+  const password = 'ab/cd+ef==';
+  for (const file of ['ansible/playbooks/templates/env', '.env.defaults']) {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        `const env = require('@ladjs/env')({ path: ${JSON.stringify(
+          file
+        )}, errorOnMissing: false });
+        process.stdout.write(JSON.stringify(env));`
+      ],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { PATH: process.env.PATH, REDIS_PASSWORD: password }
+      }
+    );
+    const passwords = Object.entries(JSON.parse(result.stdout)).filter(
+      ([key]) => key.endsWith('_REDIS_PASSWORD')
+    );
+    t.true(passwords.length >= 3);
+    for (const [key, value] of passwords)
+      t.is(value, password, `${key} in ${file}`);
+  }
+});

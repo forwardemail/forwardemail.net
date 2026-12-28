@@ -1273,6 +1273,22 @@ test.serial(
 );
 
 test.serial(
+  'a header with many carriage returns is read quickly',
+  async (t) => {
+    // (the first scan of a worker loads its models)
+    await spamScanner.analyzeArf(Buffer.from(gibberish()));
+    const started = Date.now();
+    t.is(
+      await spamScanner.analyzeArf(
+        Buffer.from(`${'Content-Type:;\r'.repeat(30_000)}\r\n\r\nbody\r\n`)
+      ),
+      null
+    );
+    t.true(Date.now() - started < 5000);
+  }
+);
+
+test.serial(
   'reads no report that is not one, nor learns a report of headers only',
   async (t) => {
     await spamScanner.reset();

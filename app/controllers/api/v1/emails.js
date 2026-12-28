@@ -23,6 +23,7 @@ const {
   getUserSmtpLimitAcrossDomainsAsync
 } = require('#helpers/get-domain-smtp-limit');
 const {
+  countSmtpMessages,
   getSmtpEffectiveLimit,
   getSmtpSendingLimits
 } = require('#helpers/get-smtp-sending-limits');
@@ -183,9 +184,8 @@ async function limit(ctx) {
     const max = await getSenderSmtpLimitAsync(domain, user, Users);
 
     // Count is per-user (prevents bypass via alias/domain deletion)
-    const count = await Emails.countDocuments({
+    const count = await countSmtpMessages(Emails, {
       user: user._id,
-      is_bounce: { $ne: true },
       created_at: { $gte: startOfDay }
     });
     ctx.body = { count, limit: max };
@@ -201,9 +201,8 @@ async function limit(ctx) {
     Users
   );
 
-  const count = await Emails.countDocuments({
+  const count = await countSmtpMessages(Emails, {
     user: ctx.state.user._id,
-    is_bounce: { $ne: true },
     created_at: { $gte: startOfDay }
   });
   ctx.body = { count, limit: max };
@@ -334,6 +333,7 @@ async function create(ctx) {
               : undefined,
             domain: ctx.state.user.domain_id,
             user: ctx.state.user.alias_user_id,
+            dsn: message?.dsn,
             remoteAddress: ctx.ip
           },
           ctx.state.user.locale

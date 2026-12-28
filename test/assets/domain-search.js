@@ -64,3 +64,59 @@ test('domain-search renders API error messages as text instead of HTML', async (
   t.is(results.textContent.trim(), payload);
   t.true(results.innerHTML.includes('&lt;script&gt;'));
 });
+
+for (const type of ['suggestions', 'single', 'bulk']) {
+  test(`domain-search stops when the connection is lost (${type})`, async (t) => {
+    const dom = new JSDOM(`
+      <form id="form-domain-search"><input id="domain-search-input" value="example" /></form>
+      <div id="domain-search-results"></div>
+      <div id="domain-search-loading"></div>
+      <span id="domain-search-status"></span>
+      <button id="domain-search-btn" type="submit"></button>
+    `);
+    const { document, window } = dom.window;
+    vm.runInNewContext(
+      source,
+      {
+        document,
+        window,
+        require: () => async (body, path) => {
+          if (type !== 'suggestions' && path === '/domain-suggestions')
+            return {
+              body: {
+                type,
+                domains:
+                  type === 'single'
+                    ? ['a.example']
+                    : Array.from({ length: 60 }, (_, i) => `${i}.example`)
+              }
+            };
+          // (the second batch is the one that fails)
+          if (path.endsWith('/bulk') && body.domains.length === 50)
+            return { body: { results: [] } };
+          throw new Error('Network lost');
+        }
+      },
+      { filename: 'assets/js/domain-search.js' }
+    );
+    document.dispatchEvent(new window.Event('DOMContentLoaded'));
+    document
+      .querySelector('#form-domain-search')
+      .dispatchEvent(
+        new window.Event('submit', { bubbles: true, cancelable: true })
+      );
+    t.true(document.querySelector('#domain-search-btn').disabled);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    t.false(document.querySelector('#domain-search-btn').disabled);
+    t.is(
+      document.querySelector('#domain-search-loading').style.display,
+      'none'
+    );
+    t.is(
+      document.querySelector('#domain-search-results .alert').textContent,
+      'Network lost'
+    );
+  });
+}

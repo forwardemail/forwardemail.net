@@ -131,3 +131,16 @@ test('IMAP updates are read from the journal by mailbox and modseq', async (t) =
   t.is(explain.executionStats.totalKeysExamined, 5);
   t.is(explain.executionStats.totalDocsExamined, 5);
 });
+
+//
+// MongoDB allows 64 indexes on a collection, and every log insert maintains
+// each of them.
+//
+test('logs declare no index twice and leave room for another', (t) => {
+  const keys = models.Logs.schema
+    .indexes()
+    .map(([fields]) => JSON.stringify(fields));
+  t.is(new Set(keys).size, keys.length);
+  // (with the index on `_id`)
+  t.true(keys.length + 1 < 64, `${keys.length + 1} indexes`);
+});

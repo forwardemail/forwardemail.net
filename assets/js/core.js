@@ -586,6 +586,8 @@ window.addEventListener(
     $body.on('submit', 'form.domain-connect-form', async function (ev) {
       ev.preventDefault();
       const $form = $(this);
+      // (translated, see app/views/my-account/domains/_domain-connect-text.pug)
+      const text = $form.data('text');
       const $btn = $form.find('button[type="submit"]');
       $btn.prop('disabled', true).addClass('disabled');
       const spinner = new Spinner($);
@@ -605,9 +607,7 @@ window.addEventListener(
           .send(body);
         spinner.hide();
         if (!response.ok || !response.body || !response.body.applyUrl) {
-          const msg =
-            (response.body && response.body.message) ||
-            'An error occurred. Please try again.';
+          const msg = (response.body && response.body.message) || text.error;
           Swal.fire(window._types.error, msg, 'error');
           return;
         }
@@ -615,19 +615,22 @@ window.addEventListener(
         // Open the provider's apply page in a new tab (an https page, which
         // gets no handle on this one: it could send it somewhere else)
         if (!/^https:\/\//i.test(response.body.applyUrl))
-          throw new Error('An error occurred. Please try again.');
+          throw new Error(text.error);
         window.open(response.body.applyUrl, '_blank', 'noopener');
+        // (a browser can block the tab, as the click was a while ago by now,
+        // and does not say so: the dialog has a link to the same page)
+        const $link = $('<a target="_blank" rel="noopener noreferrer"></a>')
+          .attr('href', response.body.applyUrl)
+          .text(text.link);
         // Show a modal telling the user to verify after applying DNS changes
         await Swal.fire({
-          title: 'DNS Setup In Progress',
-          html:
-            'A new tab has been opened to apply your DNS records.' +
-            '<br><br>' +
-            'Once you have confirmed the DNS changes on that page, ' +
-            'close this dialog and click the green ' +
-            '<strong>Verify</strong> button on this page.',
+          title: text.title,
+          html: $('<div></div>')
+            .append($('<p></p>').text(text.opened))
+            .append($('<p></p>').append($link))
+            .append($('<p></p>').html(text.verify)),
           icon: 'info',
-          confirmButtonText: 'Close',
+          confirmButtonText: text.close,
           allowOutsideClick: false
         });
         // from the list of domains, continue on the page of the domain,
@@ -1297,6 +1300,9 @@ window.addEventListener(
 
           const response = await sendRequest({}, '/auth/webauthn/challenge');
 
+          // Check if any errors occurred
+          if (response.err) throw response.err;
+
           // Prepare a message if the body is not accurate
           if (
             typeof response.body !== 'object' ||
@@ -1338,6 +1344,9 @@ window.addEventListener(
 
           // send post request to /auth/webauthn
           const webauthnResponse = await sendRequest(body, '/auth/webauthn/ok');
+
+          // Check if any errors occurred
+          if (webauthnResponse.err) throw webauthnResponse.err;
 
           if (
             typeof webauthnResponse.body !== 'object' ||
@@ -1779,66 +1788,6 @@ window.addEventListener(
     window.addEventListener(
       'resize',
       setViewportProperty(document.documentElement)
-    );
-
-    function handleBulkReply() {
-      const checkboxes = $('#table-inquiries input[type="checkbox"]:checked');
-      const ids = checkboxes
-        .map(function () {
-          return $(this).val();
-        })
-        .get();
-
-      if (ids.length === 0) {
-        Swal.fire(window._types.error, 'No inquiries selected.', 'error');
-        return;
-      }
-
-      if (ids.length === 1) {
-        const { origin, pathname } = window.location;
-        const redirectUrl = `${origin}${pathname}/${ids[0]}`;
-        window.location.href = redirectUrl;
-        return;
-      }
-
-      $('#bulk-reply-modal').modal('show');
-    }
-
-    async function handleSubmitBulkReply() {
-      const checkboxes = $('#table-inquiries input[type="checkbox"]:checked');
-      const ids = checkboxes
-        .map(function () {
-          return $(this).val();
-        })
-        .get();
-
-      const message = $('#textarea-bulk-reply-message').val();
-
-      try {
-        spinner.show();
-
-        const url = `${window.location.pathname}/bulk`;
-        const response = await sendRequest({ ids, message }, url);
-
-        if (response.err) {
-          throw response.err;
-        }
-
-        spinner.hide();
-
-        location.reload(true);
-      } catch (err) {
-        console.error(err);
-        spinner.hide();
-        Swal.fire(window._types.error, err.message, 'error');
-      }
-    }
-
-    $('#table-inquiries').on('click', '#bulk-reply-button', handleBulkReply);
-    $('#table-inquiries').on(
-      'click',
-      '#submit-bulk-reply',
-      handleSubmitBulkReply
     );
   },
   false

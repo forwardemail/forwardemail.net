@@ -16,6 +16,7 @@ const Domains = require('#models/domains');
 const config = require('#config');
 const env = require('#config/env');
 const logger = require('#helpers/logger');
+const { isTemporaryDnsError } = require('#helpers/is-retryable-error');
 const i18n = require('#helpers/i18n');
 const { encrypt, decrypt } = require('#helpers/encrypt-decrypt');
 const parseRootDomain = require('#helpers/parse-root-domain');
@@ -210,11 +211,19 @@ async function getSettings(name, resolver, locale = i18n.config.defaultLocale) {
       if (isBase64(port)) {
         try {
           port = decrypt(
-            Buffer.from(port, 'base64').toString('hex'),
+            Buffer.from(port, 'base64').toString('utf8'),
             env.TXT_ENCRYPTION_KEY
           );
         } catch (err) {
           logger.debug(err);
+          try {
+            port = decrypt(
+              Buffer.from(port, 'base64').toString('hex'),
+              env.TXT_ENCRYPTION_KEY
+            );
+          } catch (err) {
+            logger.debug(err);
+          }
         }
       }
     }
@@ -245,7 +254,10 @@ async function getSettings(name, resolver, locale = i18n.config.defaultLocale) {
     // superagent inside of the smtp-server will retry on 408 error code
     // therefore if it is a DNS error, then send that retry code
     // otherwise send a bad request error with the error
-    if (err.code && HTTP_RETRY_ERROR_CODES.has(err.code))
+    if (
+      (err.code && HTTP_RETRY_ERROR_CODES.has(err.code)) ||
+      isTemporaryDnsError(err)
+    )
       throw Boom.clientTimeout(err);
     throw Boom.badRequest(err);
   }

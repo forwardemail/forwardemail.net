@@ -854,7 +854,8 @@ object[fields.displayName] = {
   type: String,
   required: true,
   trim: true,
-  maxlength: 70,
+  // (it is the email address of a user without a name)
+  maxlength: 254,
   validate(value) {
     return isNameValue(value) || isEmail(value);
   }

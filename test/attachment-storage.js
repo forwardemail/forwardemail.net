@@ -4,10 +4,21 @@ const zlib = require('node:zlib');
 
 const Database = require('better-sqlite3-multiple-ciphers');
 const getStream = require('get-stream');
+const mongoose = require('mongoose');
+const sinon = require('sinon');
 const test = require('ava');
 
+// (the connections the models are made on)
+// eslint-disable-next-line import/no-unassigned-import
+require('#config/mongoose');
+
+const Aliases = require('#models/aliases');
 const AttachmentStorage = require('#helpers/attachment-storage');
 const Attachments = require('#models/attachments');
+const Mailboxes = require('#models/mailboxes');
+const Threads = require('#models/threads');
+const onAppend = require('#helpers/imap/on-append');
+const storeNodeBodies = require('#helpers/store-node-bodies');
 const { decoder, encoder } = require('#helpers/encoder-decoder');
 
 class SQLite {}
@@ -374,3 +385,86 @@ test('rejects an invalid attachment reference count before storage', async (t) =
   t.is(error.message, 'Invalid magic');
   t.is(db.prepare('SELECT count(*) AS count FROM Attachments').get().count, 0);
 });
+
+for (const [title, isSecondStored] of [
+  ['while its UID is taken', true],
+  ['while its second attachment is stored', false]
+])
+  test.serial(
+    `an APPEND that fails ${title} releases its bodies`,
+    async (t) => {
+      const { db, instance, session, storage } = t.context;
+      const id = new mongoose.Types.ObjectId();
+      const sandbox = sinon.createSandbox();
+      t.teardown(() => sandbox.restore());
+      sandbox.stub(Aliases, 'isOverQuota').resolves({
+        storageUsed: 0,
+        isOverQuota: false,
+        maxQuotaPerAlias: 1e9
+      });
+      sandbox.stub(Mailboxes, 'findOne').resolves({ _id: id, path: 'INBOX' });
+      const update = sandbox.stub(Mailboxes, 'findByIdAndUpdate');
+      const busy = new Error('database is locked');
+      busy.code = 'SQLITE_BUSY';
+      if (isSecondStored) update.rejects(busy);
+      else update.resolves({ _id: id, path: 'INBOX' });
+      sandbox.stub(Threads, 'getThreadId').resolves(id);
+
+      const nodes = [
+        createNode('ATT00001', Buffer.from('first'), 5),
+        createNode('ATT00002', Buffer.from('second'), 5)
+      ];
+      // (a body that cannot be stored)
+      if (!isSecondStored) nodes[1].body = null;
+      let stored = 0;
+      const create = storage.create.bind(storage);
+      storage.create = async (...args) => {
+        // (still being stored when the UID could not be taken)
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+        const attachment = await create(...args);
+        stored++;
+        return attachment;
+      };
+
+      const log = () => {};
+      Object.assign(instance, {
+        attachmentStorage: storage,
+        client: {},
+        logger: { debug: log, info: log, warn: log, error: log, fatal: log },
+        async refreshSession() {},
+        prepareMessage: async () => ({
+          id,
+          mimeTree: { parsedHeader: {} },
+          size: 10,
+          headers: []
+        }),
+        indexer: {
+          getMaildata: () => ({ magic: 5, nodes, attachments: [] }),
+          storeNodeBodies: storeNodeBodies.bind({ attachmentStorage: storage })
+        }
+      });
+      Object.assign(session.user, {
+        alias_id: id.toString(),
+        domain_id: id.toString(),
+        username: 'user@example.com',
+        locale: 'en'
+      });
+
+      const err = await new Promise((resolve) => {
+        onAppend.call(
+          instance,
+          'INBOX',
+          [],
+          new Date(),
+          Buffer.from('Subject: test\r\n\r\ntest'),
+          { ...session, retries: 0 },
+          resolve
+        );
+      });
+      t.truthy(err);
+      t.is(stored, isSecondStored ? 2 : 1);
+      t.is(db.prepare('SELECT COUNT(*) FROM Attachments').pluck().get(), 0);
+    }
+  );

@@ -236,6 +236,9 @@ async function testS3Connection(ctx) {
         break;
       }
 
+      // (a HEAD response has no body to read a code from, so the SDK names the
+      //  error after its status)
+      case '403':
       case 'AccessDenied':
       case 'Forbidden':
       case 'AllAccessDisabled': {

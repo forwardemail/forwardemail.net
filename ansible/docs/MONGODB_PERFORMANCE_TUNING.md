@@ -9,7 +9,7 @@ The `mongo.yml` and `logs.yml` playbooks automatically configures the following 
 
 ### Sysctl Parameters
 
-All sysctl parameters are configured in `/etc/sysctl.d/99-mongodb.conf` and applied automatically.
+All sysctl parameters are configured in `/etc/sysctl.d/99-zz-mongodb.conf` and applied automatically.
 
 #### vm.swappiness = 1
 

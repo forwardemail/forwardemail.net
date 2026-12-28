@@ -278,23 +278,18 @@ async function createScript(ctx) {
   }
 
   // Create new script
-  let script = await SieveScripts.create({
+  // (the model deactivates the other scripts when this one is active)
+  const script = await SieveScripts.create({
     alias: alias._id,
     user: user._id,
     domain: domain._id,
     name,
     content,
     description: description || '',
-    is_active: false,
+    is_active: Boolean(activate),
     created_by: 'api',
     last_modified_by: 'api'
   });
-
-  // Activate if requested
-  if (activate) {
-    await SieveScripts.activateScript(alias._id, script.name);
-    script = await SieveScripts.findById(script._id).lean().exec();
-  }
 
   ctx.body = {
     object: 'sieve_script',
@@ -390,14 +385,13 @@ async function updateScript(ctx) {
     existingScript.description = description;
   }
 
-  existingScript.last_modified_by = 'api';
-  let script = await existingScript.save();
-
-  // Activate if requested
+  // (the model deactivates the other scripts when this one is activated)
   if (activate) {
-    await SieveScripts.activateScript(alias._id, script.name);
-    script = await SieveScripts.findById(script._id).lean().exec();
+    existingScript.is_active = true;
   }
+
+  existingScript.last_modified_by = 'api';
+  const script = await existingScript.save();
 
   ctx.body = {
     object: 'sieve_script',
@@ -477,20 +471,22 @@ async function activateScript(ctx) {
   }
 
   // Support lookup by ID or name
-  let scriptName = scriptId;
+  const query = { alias: alias._id };
   if (mongoose.isObjectIdOrHexString(scriptId)) {
-    const existingScript = await SieveScripts.findOne({
-      alias: alias._id,
-      _id: scriptId
-    });
-    if (!existingScript) {
-      throw Boom.notFound(ctx.translateError('SIEVE_SCRIPT_NOT_FOUND'));
-    }
-
-    scriptName = existingScript.name;
+    query._id = scriptId;
+  } else {
+    query.name = scriptId;
   }
 
-  const script = await SieveScripts.activateScript(alias._id, scriptName);
+  const existingScript = await SieveScripts.findOne(query);
+  if (!existingScript) {
+    throw Boom.notFound(ctx.translateError('SIEVE_SCRIPT_NOT_FOUND'));
+  }
+
+  const script = await SieveScripts.activateScript(
+    alias._id,
+    existingScript.name
+  );
 
   ctx.body = {
     object: 'sieve_script',

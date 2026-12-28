@@ -197,10 +197,11 @@ nav.navbar(class=navbarClasses.join(" "), aria-label=t("Main menu"))
 
     - const isUbuntu = (domain && domain.name && config.ubuntuTeamMapping && Object.keys(config.ubuntuTeamMapping).includes(domain.name)) || ["/ubuntu", "/kubuntu", "/lubuntu", "/edubuntu", "/ubuntu-studio"].includes(ctx.pathWithoutLocale);
     - const isDomainSpecificUpgrade = domain && domain.name ? ctx.pathWithoutLocale === `/my-account/domains/${punycode.toASCII(domain.name)}/billing` : false;
-    if user && user.plan === 'free' && !domain && Array.isArray(domains)
-      - const filteredDomains = domains.filter((domain) => domain.plan === "free" && !domain.is_global && domain.group === "admin");
-      if filteredDomains.length > 0
-        - domain = filteredDomains[0];
+    //- the domain the Upgrade buttons are for: that of the page, or the first one a free account has
+    - const upgradeDomain = !domain && user && user.plan === "free" && Array.isArray(domains) ? domains.find((d) => d.plan === "free" && !d.is_global && d.group === "admin") : domain;
+    //- (partials share this scope: the forms and links of public pages fill in that domain too, but account pages must not take it for the one they are about)
+    if !ctx.pathWithoutLocale.startsWith('/my-account')
+      - domain = upgradeDomain;
     if user && user.plan === 'free' && ctx.pathWithoutLocale !== config.verifyRoute && ctx.pathWithoutLocale !== '/my-account/domains/new' && !ctx.pathWithoutLocale.startsWith('/my-account/billing') && !isDomainSpecificUpgrade
       ul.list-inline.ml-auto.mr-3.d-inline-block.d-lg-none.mb-0
         //- Site Search
@@ -220,7 +221,7 @@ nav.navbar(class=navbarClasses.join(" "), aria-label=t("Main menu"))
         if !isUbuntu
           li.list-inline-item
             a.btn.btn-sm.btn-danger(
-              href=domain && domain.name ? l(`/my-account/domains/${punycode.toASCII(domain.name)}/billing?plan=enhanced_protection`) : l("/my-account/billing/upgrade?plan=enhanced_protection")
+              href=upgradeDomain && upgradeDomain.name ? l(`/my-account/domains/${punycode.toASCII(upgradeDomain.name)}/billing?plan=enhanced_protection`) : l("/my-account/billing/upgrade?plan=enhanced_protection")
             )
               = t("Upgrade")
     else if user
@@ -331,7 +332,7 @@ nav.navbar(class=navbarClasses.join(" "), aria-label=t("Main menu"))
         if !isUbuntu && user && user.plan === 'free' && ctx.pathWithoutLocale !== config.verifyRoute && ctx.pathWithoutLocale !== '/my-account/domains/new' && !ctx.pathWithoutLocale.startsWith('/my-account/billing') && !isDomainSpecificUpgrade && ctx.pathWithoutLocale !== '/denylist'
           li.nav-item.mr-md-3.d-none.d-md-inline-block
             a.btn.btn-danger.d-block.text-left(
-              href=domain && domain.name ? l(`/my-account/domains/${punycode.toASCII(domain.name)}/billing?plan=enhanced_protection`) : l("/my-account/billing/upgrade?plan=enhanced_protection")
+              href=upgradeDomain && upgradeDomain.name ? l(`/my-account/domains/${punycode.toASCII(upgradeDomain.name)}/billing?plan=enhanced_protection`) : l("/my-account/billing/upgrade?plan=enhanced_protection")
             )
               = t("Upgrade")
 

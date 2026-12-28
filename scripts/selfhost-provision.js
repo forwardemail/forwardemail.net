@@ -11,8 +11,9 @@
 // install the admin approves their own domains) and a mailbox on it with a
 // generated IMAP/SMTP password. Then it prints the domain's DNS records.
 //
-// It can be run again: what exists already is kept, and a mailbox that exists
-// gets a new password (its others keep working).
+// It can be run again: what exists already is kept, including a mailbox's
+// password, which encrypts the mailbox (change it in the web interface, which
+// also re-encrypts the mailbox).
 //
 // Usage (in the app container, e.g. through `forwardemail-selfhost provision`):
 //
@@ -158,7 +159,12 @@ async function ensureMailbox(user, domain) {
     alias.has_imap = true;
   }
 
-  const password = await alias.createToken('selfhost-provision');
+  // (the mailbox is encrypted with its password, so another one added here
+  // would sign in but could not open it)
+  const password =
+    alias.tokens.length > 0
+      ? null
+      : await alias.createToken('selfhost-provision');
   await alias.save();
   return { alias, password, created };
 }
@@ -201,7 +207,12 @@ async function ensureMailbox(user, domain) {
         `  password: ${user.password || '(unchanged, the account existed)'}`
       );
       console.log(`\nMailbox: ${result.mailbox.address}`);
-      console.log(`  password: ${mailbox.password}  (IMAP and SMTP)`);
+      console.log(
+        `  password: ${
+          mailbox.password ||
+          '(unchanged, the mailbox existed: use Generate Password in the web interface to change it)'
+        }  (IMAP and SMTP)`
+      );
       console.log(
         `  IMAP ${result.mailbox.imap.host}:993 and SMTP ${result.mailbox.smtp.host}:465, both TLS`
       );

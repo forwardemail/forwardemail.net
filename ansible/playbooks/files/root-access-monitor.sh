@@ -18,6 +18,7 @@ set -o pipefail
 HOSTNAME="$(hostname)"
 HOST_IP="$(hostname -I | awk '{print $1}')"
 TIMESTAMP="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+CHECK_TIME="$(date +%s)"
 AUTH_LOG="/var/log/auth.log"
 SUDO_LOG="/var/log/sudo.log"
 MONITOR_LOG="/var/log/root-access-monitor.log"
@@ -78,7 +79,7 @@ record_alert_sent() {
 is_authorized_root_user() {
     local user="$1"
     if [ -f "$AUTHORIZED_ROOT_USERS_FILE" ]; then
-        grep -qF "$user" "$AUTHORIZED_ROOT_USERS_FILE" 2>/dev/null && return 0
+        grep -qxF "$user" "$AUTHORIZED_ROOT_USERS_FILE" 2>/dev/null && return 0
     fi
     return 1
 }
@@ -87,7 +88,7 @@ is_authorized_root_user() {
 is_authorized_sudo_user() {
     local user="$1"
     if [ -f "$AUTHORIZED_SUDO_USERS_FILE" ]; then
-        grep -qF "$user" "$AUTHORIZED_SUDO_USERS_FILE" 2>/dev/null && return 0
+        grep -qxF "$user" "$AUTHORIZED_SUDO_USERS_FILE" 2>/dev/null && return 0
     fi
     return 1
 }
@@ -110,66 +111,46 @@ get_last_check() {
 
 # Update last check timestamp
 update_last_check() {
-    date +%s > "$LAST_CHECK_FILE"
+    echo "$CHECK_TIME" > "$LAST_CHECK_FILE"
 }
 
-# Get recent sudo commands since last check
-get_recent_sudo_commands() {
+# Get the log entries of a program since last check
+# (up to the time this run started, where the next one continues, so that no
+#  entry is skipped and none is read twice)
+get_new_entries() {
     local last_check=$(get_last_check)
-    local current_time=$(date +%s)
-    
+
     if [ "$last_check" -eq 0 ]; then
         # First run - check last 10 minutes
-        last_check=$((current_time - 600))
+        last_check=$((CHECK_TIME - 600))
     fi
-    
-    if [ -f "$AUTH_LOG" ]; then
-        # Convert timestamp to date format for grep
-        local start_date=$(date -d "@$last_check" '+%b %_d %H:%M:%S' 2>/dev/null || date '+%b %_d %H:%M:%S')
-        
-        # Get entries since last check
-        awk -v start="$start_date" '
-            BEGIN { found=0 }
-            $0 ~ start { found=1 }
-            found && /sudo:/ && /COMMAND=/ && !/pm2 jlist/ {
-                for(i=1;i<=NF;i++) {
-                    if($i ~ /^USER=/) {
-                        user=$i;
-                        sub(/USER=/, "", user);
-                    }
-                    if($i ~ /^COMMAND=/) {
-                        cmd="";
-                        for(j=i;j<=NF;j++) cmd=cmd" "$j;
-                        print $1, $2, $3, user, cmd;
-                        break;
-                    }
+
+    journalctl --no-pager -q -o short --since "@$last_check" --until "@$CHECK_TIME" \
+        -t "$1" 2>/dev/null
+}
+
+# Get recent sudo commands since last check: the time, the user who ran sudo
+# (not USER=, the user it ran the command as) and the command
+# (not those of root, who gains nothing by it: the PM2 health check runs
+#  `sudo -u deploy` every few minutes)
+get_recent_sudo_commands() {
+    get_new_entries sudo | awk '
+        /COMMAND=/ && $6 != "root" {
+            for(i=7;i<=NF;i++) {
+                if($i ~ /^COMMAND=/) {
+                    cmd="";
+                    for(j=i;j<=NF;j++) cmd=cmd" "$j;
+                    print $1, $2, $3, $6, cmd;
+                    break;
                 }
             }
-        ' "$AUTH_LOG" 2>/dev/null
-    fi
+        }
+    '
 }
 
 # Get recent su to root attempts since last check
 get_su_to_root() {
-    local last_check=$(get_last_check)
-    local current_time=$(date +%s)
-    
-    if [ "$last_check" -eq 0 ]; then
-        # First run - check last 10 minutes
-        last_check=$((current_time - 600))
-    fi
-    
-    if [ -f "$AUTH_LOG" ]; then
-        # Convert timestamp to date format for grep
-        local start_date=$(date -d "@$last_check" '+%b %_d %H:%M:%S' 2>/dev/null || date '+%b %_d %H:%M:%S')
-        
-        # Get entries since last check
-        awk -v start="$start_date" '
-            BEGIN { found=0 }
-            $0 ~ start { found=1 }
-            found && /su\[.*\].*session opened for user root/ { print }
-        ' "$AUTH_LOG" 2>/dev/null
-    fi
+    get_new_entries su | grep "session opened for user root"
 }
 
 # Get console root logins
@@ -402,8 +383,8 @@ main() {
         # Process each new su attempt
         while IFS= read -r recent_su; do
             if [ -n "$recent_su" ]; then
-                # Extract user who performed su
-                su_user=$(echo "$recent_su" | grep -oP 'by \K[^ ]+' 2>/dev/null | head -1 || true)
+                # Extract user who performed su, as in "by bob(uid=1000)"
+                su_user=$(echo "$recent_su" | grep -oP 'by \K([^ (]+|\([^ ]+)' 2>/dev/null | head -1 || true)
 
                 if [ -n "$su_user" ]; then
                     log_message "Su to root detected by user: $su_user"

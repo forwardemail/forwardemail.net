@@ -1070,7 +1070,9 @@ async function updateDomainDailyCounts(
       $match: {
         created_at: { $gte: start, $lt: end },
         status: { $in: DELIVERED_STATUSES },
-        is_bounce: { $ne: true }
+        is_bounce: { $ne: true },
+        // (as in `aggregateDailyCounts`)
+        is_internal: { $ne: true }
       }
     },
     { $group: { _id: '$domain', count: { $sum: 1 } } }

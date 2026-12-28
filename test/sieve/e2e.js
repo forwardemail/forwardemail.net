@@ -15,7 +15,15 @@
  * Sieve implementations, adapted for Forward Email's architecture.
  */
 
-/* eslint-disable ava/no-ignored-test-files */
+const process = require('node:process');
+const { generateKeyPairSync } = require('node:crypto');
+
+// every message that is delivered is ARC sealed, which needs a signing key
+// (CI has one in its secrets; any key does for what is checked here)
+if (!process.env.DKIM_PRIVATE_KEY_VALUE && !process.env.DKIM_PRIVATE_KEY_PATH)
+  process.env.DKIM_PRIVATE_KEY_VALUE = generateKeyPairSync('rsa', {
+    modulusLength: 2048
+  }).privateKey.export({ type: 'pkcs1', format: 'pem' });
 
 const { ImapFlow } = require('imapflow');
 const dayjs = require('dayjs-with-plugins');
@@ -49,6 +57,14 @@ import('get-port').then((object) => {
 
 // Test configuration
 const TEST_TIMEOUT = ms('60s');
+const SENDER_DOMAINS = [
+  'example.com',
+  'gmail.com',
+  'yahoo.com',
+  'company.com',
+  'bounce.company.com',
+  'anydomain.com'
+];
 
 // Helper to wait for message processing
 function delay(milliseconds) {
@@ -216,6 +232,45 @@ async function createTestSetup(t, sieveScript, aliasOptions = {}) {
     )
   );
 
+  // Spoof the domains the messages are sent from (they pass SPF, and are
+  // not looked up in the DNS of the machine the tests run on)
+  for (const name of SENDER_DOMAINS) {
+    map.set(
+      `a:${name}`,
+      resolver.spoofPacket(name, 'A', [IP_ADDRESS], true, ms('5m'))
+    );
+    map.set(
+      `mx:${name}`,
+      resolver.spoofPacket(
+        name,
+        'MX',
+        [{ exchange: IP_ADDRESS, priority: 0 }],
+        true,
+        ms('5m')
+      )
+    );
+    map.set(
+      `txt:${name}`,
+      resolver.spoofPacket(
+        name,
+        'TXT',
+        [`v=spf1 ip4:${IP_ADDRESS} -all`],
+        true,
+        ms('5m')
+      )
+    );
+    map.set(
+      `txt:_dmarc.${name}`,
+      resolver.spoofPacket(
+        `_dmarc.${name}`,
+        'TXT',
+        ['v=DMARC1; p=none;'],
+        true,
+        ms('5m')
+      )
+    );
+  }
+
   // Store spoofed DNS cache
   await resolver.options.cache.mset(map);
 
@@ -260,6 +315,9 @@ async function createTestSetup(t, sieveScript, aliasOptions = {}) {
       throw err;
     }
   }
+
+  // (see `checkMailbox`)
+  t.context.aliasId = alias.id;
 
   return { user, domain, alias, password };
 }
@@ -306,6 +364,10 @@ async function checkMailbox(t, options) {
     includeSource = false
   } = options;
 
+  // (a sign-in moves mail from the temporary mailbox once per 30 seconds, see
+  // on-auth.js, and these are closer together)
+  await t.context.client.del(`sync_dedup:${t.context.aliasId}`);
+
   const client = new ImapFlow({
     host: ip.address(),
     port: t.context.imapPort,
@@ -322,8 +384,21 @@ async function checkMailbox(t, options) {
   try {
     await client.connect();
 
-    // Select the mailbox
-    const box = await client.mailboxOpen(mailbox || 'INBOX');
+    // Select the mailbox, once it has the message (signing in moves mail from
+    // the temporary mailbox in the background, which can create the folder)
+    let box;
+    await pWaitFor(
+      async () => {
+        try {
+          box = await client.mailboxOpen(mailbox || 'INBOX');
+          return !expectedCount || box.exists >= expectedCount;
+        } catch (err) {
+          if (err.serverResponseCode === 'NONEXISTENT') return false;
+          throw err;
+        }
+      },
+      { interval: 250, timeout: ms('15s') }
+    );
 
     const result = {
       exists: box.exists,
@@ -485,12 +560,6 @@ fileinto :create "NewFolder/SubFolder";
     await delay(2000);
 
     // Check that mailbox was created and message is there
-    const mailboxes = await listMailboxes(t, { email, password });
-    t.true(
-      mailboxes.some((m) => m.includes('NewFolder')),
-      'NewFolder should be created'
-    );
-
     const newFolder = await checkMailbox(t, {
       email,
       password,
@@ -499,6 +568,12 @@ fileinto :create "NewFolder/SubFolder";
     });
 
     t.is(newFolder.exists, 1);
+
+    const mailboxes = await listMailboxes(t, { email, password });
+    t.true(
+      mailboxes.some((m) => m.includes('NewFolder')),
+      'NewFolder should be created'
+    );
   }
 );
 
@@ -1113,7 +1188,7 @@ test.serial('envelope - matches envelope sender', async (t) => {
 
   const sieveScript = `
 require ["fileinto", "envelope"];
-if envelope :domain :is "from" "bounce.example.com" {
+if envelope :domain :is "from" "bounce.company.com" {
   fileinto "Bounces";
 }
 `;
@@ -1124,7 +1199,7 @@ if envelope :domain :is "from" "bounce.example.com" {
   // Send message with envelope from bounce domain
   // Note: nodemailer uses 'from' for envelope by default
   await sendMessage(t, {
-    from: 'bounce@bounce.example.com',
+    from: 'bounce@bounce.company.com',
     to: email,
     subject: 'Bounce notification',
     text: 'This is a bounce message'
@@ -1614,15 +1689,22 @@ if duplicate {
   // Wait for message processing
   await delay(2000);
 
-  // Duplicate should be in Duplicates folder
+  // The duplicate is filed into the Duplicates folder, which is created for
+  // it, but a message the mailbox already has is not stored a second time
   const duplicates = await checkMailbox(t, {
     email,
     password,
-    mailbox: 'Duplicates',
+    mailbox: 'Duplicates'
+  });
+  t.is(duplicates.exists, 0);
+
+  const inbox2 = await checkMailbox(t, {
+    email,
+    password,
+    mailbox: 'INBOX',
     expectedCount: 1
   });
-
-  t.is(duplicates.exists, 1);
+  t.is(inbox2.exists, 1);
 });
 
 // ============================================================================
@@ -1634,7 +1716,7 @@ test.serial('size - filters based on message size', async (t) => {
 
   const sieveScript = `
 require ["fileinto"];
-if size :over 1K {
+if size :over 10K {
   fileinto "Large";
 } else {
   fileinto "Small";
@@ -1666,7 +1748,7 @@ if size :over 1K {
   t.is(small.exists, 1);
 
   // Send large message
-  const largeBody = 'X'.repeat(2000); // 2KB body
+  const largeBody = 'X'.repeat(20_000); // 20KB body
   await sendMessage(t, {
     from: 'sender@example.com',
     to: email,
@@ -2261,7 +2343,7 @@ test.serial('redirect - forwards message to another address', async (t) => {
   const email = `${alias.name}@${domain.name}`;
 
   // Create second alias
-  const { salt, hash } = await require('#helpers/create-password')('password2');
+  const { salt, hash } = await createPassword('Str0ngP4ssw0rdAbc456');
   await t.context.aliasFactory
     .withState({
       name: 'redirect-target',
@@ -2279,11 +2361,14 @@ if header :contains "Subject" "forward-me" {
 }
 `;
 
-  await SieveScripts.findOneAndUpdate(
-    { alias: alias._id },
-    { content: sieveScript, is_active: true },
-    { upsert: true }
-  );
+  await SieveScripts.create({
+    alias: alias._id,
+    user: user._id,
+    domain: domain._id,
+    name: 'test-script',
+    content: sieveScript,
+    is_active: true
+  });
 
   // Send a message to be redirected
   await sendMessage(t, {
@@ -2313,7 +2398,7 @@ if header :contains "Subject" "forward-me" {
 test.serial('redirect with :copy - forwards and keeps original', async (t) => {
   t.timeout(TEST_TIMEOUT);
 
-  const { alias, domain, password } = await createTestSetup(t, null);
+  const { alias, domain, password, user } = await createTestSetup(t, null);
   const email = `${alias.name}@${domain.name}`;
 
   const sieveScript = `
@@ -2323,11 +2408,14 @@ if header :contains "Subject" "copy-forward" {
 }
 `;
 
-  await SieveScripts.findOneAndUpdate(
-    { alias: alias._id },
-    { content: sieveScript, is_active: true },
-    { upsert: true }
-  );
+  await SieveScripts.create({
+    alias: alias._id,
+    user: user._id,
+    domain: domain._id,
+    name: 'test-script',
+    content: sieveScript,
+    is_active: true
+  });
 
   // Send a message
   await sendMessage(t, {
@@ -2409,6 +2497,10 @@ if mailboxexists "INBOX" {
 
   const { alias, domain, password } = await createTestSetup(t, sieveScript);
   const email = `${alias.name}@${domain.name}`;
+
+  // (mailboxes are only looked up while the mailbox is open, which signing
+  // in does)
+  await checkMailbox(t, { email, password, mailbox: 'INBOX' });
 
   // Send a message
   await sendMessage(t, {
@@ -3145,14 +3237,16 @@ if header :contains "subject" ["lottery", "winner", "urgent transfer"] {
   const { alias, domain, password } = await createTestSetup(t, sieveScript);
   const email = `${alias.name}@${domain.name}`;
 
-  // Send spam message - this should be rejected
-  // Note: The reject action may not result in the message being stored at all
-  await sendMessage(t, {
-    from: 'spammer@example.com',
-    to: email,
-    subject: 'You are a lottery winner!',
-    text: 'Claim your prize'
-  });
+  // Send spam message - this is rejected with the reason of the script
+  await t.throwsAsync(
+    sendMessage(t, {
+      from: 'spammer@example.com',
+      to: email,
+      subject: 'You are a lottery winner!',
+      text: 'Claim your prize'
+    }),
+    { message: /550 5\.1\.1 Message rejected due to spam content\./ }
+  );
 
   // Wait for message processing
   await delay(2000);
@@ -3298,7 +3392,7 @@ test.serial('require ["fileinto", "size"] - size is a core test', async (t) => {
   const sieveScript = `
 require ["fileinto", "size"];
 
-if size :under 500 {
+if size :under 10K {
     fileinto "Small";
 }
 `;
@@ -3381,7 +3475,7 @@ foreverypart {
     const email = `${alias.name}@${domain.name}`;
 
     await sendMessage(t, {
-      from: `sender@${domain.name}`,
+      from: 'sender@company.com',
       to: email,
       subject: 'RFC 5703 replacement test',
       text: 'Original plain text',

@@ -43,26 +43,25 @@ export async function checkMx(domain) {
 
 // The state the running app last wrote, and what starts it automatically
 export function getStatus(config) {
-  let status;
+  let status = {};
   try {
     status = JSON.parse(
       fs.readFileSync(path.join(config.directory, 'status.json'), 'utf8')
     );
-  } catch {
-    status = {};
-  }
+  } catch {}
 
-  // (an app that has just started holds the lock before it writes its state)
-  if (!isAlive(status.pid)) {
-    try {
-      const pid = Number(
-        fs.readFileSync(path.join(config.directory, `${APP_NAME}.lock`), 'utf8')
-      );
-      if (isAlive(pid)) status = { pid, state: 'starting' };
-    } catch {}
-  }
+  // The running app holds the lock. (The state of one that has ended names a
+  // process number that may belong to another program by now.)
+  let pid;
+  try {
+    pid = Number(
+      fs.readFileSync(path.join(config.directory, `${APP_NAME}.lock`), 'utf8')
+    );
+  } catch {}
 
-  const running = isAlive(status.pid);
+  const running = isAlive(pid);
+  // (it holds the lock before it first writes its state)
+  if (running && status.pid !== pid) status = { pid, state: 'starting' };
   return {
     ...status,
     running,
@@ -71,14 +70,18 @@ export function getStatus(config) {
   };
 }
 
-// Starts the app in the background (as the service managers do)
-export function startBackground(config) {
-  const program = service.getProgram('user');
-  const child = spawn(
-    program.file,
-    [...program.args, 'run', '--quiet', '--config', config.file],
-    { detached: true, stdio: 'ignore', windowsHide: true }
-  );
+// Starts the app in the background (as the service managers do), with the
+// command line it is given, if any
+export function startBackground(
+  config,
+  args = ['run', '--quiet', '--config', config.file],
+  program = service.getProgram('user')
+) {
+  const child = spawn(program.file, [...program.args, ...args], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true
+  });
   child.unref();
   return child.pid;
 }
@@ -151,9 +154,16 @@ export async function waitUntilStopped(config, timeout = 20_000) {
 }
 
 // Sets the app up to start automatically, and starts it now (cron would
-// only do so at its next run; the others start it themselves)
-export function install(config, options) {
-  const result = service.install(config, options);
+// only do so at its next run; the others start it themselves). A copy that
+// already runs is stopped first: it has the old settings and version, and
+// a second copy would leave at once.
+export async function install(config, options) {
+  const result = await service.install(config, {
+    ...options,
+    async beforeStart() {
+      if (stopRunning(config)) await waitUntilStopped(config);
+    }
+  });
   if (result.manager === 'cron') startBackground(config);
   return result;
 }

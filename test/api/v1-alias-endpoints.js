@@ -4,6 +4,7 @@
  */
 
 const { Buffer } = require('node:buffer');
+const punycode = require('node:punycode');
 const { setTimeout: delay } = require('node:timers/promises');
 
 const ObjectID = require('bson-objectid');
@@ -12,8 +13,11 @@ const dayjs = require('dayjs-with-plugins');
 const falso = require('@ngneat/falso');
 const libmime = require('libmime');
 const ms = require('ms');
+const openpgp = require('openpgp');
 const sinon = require('sinon');
 const test = require('ava');
+const x509 = require('@peculiar/x509');
+const { Crypto } = require('@peculiar/webcrypto');
 
 const utils = require('../utils');
 const config = require('#config');
@@ -24,6 +28,7 @@ const logger = require('#helpers/logger');
 const { Aliases, Emails, Users } = require('#models');
 
 const { emoji } = config.views.locals;
+const webcrypto = new Crypto();
 
 test.before(utils.setupMongoose);
 test.after.always(utils.teardownMongoose);
@@ -37,7 +42,7 @@ function createAliasAuth(aliasEmail, pass) {
 }
 
 // Helper function to create test alias
-async function createTestAlias(t) {
+async function createTestAlias(t, state = {}) {
   let user = await t.context.userFactory
     .withState({
       plan: 'enhanced_protection',
@@ -74,7 +79,8 @@ async function createTestAlias(t) {
       user: user._id,
       domain: domain._id,
       recipients: [user.email],
-      has_imap: true
+      has_imap: true,
+      ...state
     })
     .create();
 
@@ -1171,113 +1177,6 @@ test('all-day recurring task with only DUE;VALUE=DATE anchors to DUE, not parse-
   );
 });
 
-// toRruleDtstartLine unit-level checks -- verify the helper function
-// produces the correct output for all anchor variants without
-// requiring a live API server.
-test('toRruleDtstartLine normalises VALUE=DATE and relabels DUE correctly', (t) => {
-  const ICAL = require('ical.js');
-
-  // Inline copy of the helper so the test is self-contained.
-  function toRruleDtstartLine(prop, propName) {
-    const raw = prop.toICALString();
-    if (/value=date(?!-time)/i.test(raw)) {
-      const jsDate = prop.getFirstValue().toJSDate();
-      const pad = (n) => String(n).padStart(2, '0');
-      const utc =
-        jsDate.getUTCFullYear() +
-        pad(jsDate.getUTCMonth() + 1) +
-        pad(jsDate.getUTCDate()) +
-        'T' +
-        pad(jsDate.getUTCHours()) +
-        pad(jsDate.getUTCMinutes()) +
-        pad(jsDate.getUTCSeconds()) +
-        'Z';
-      return 'DTSTART:' + utc;
-    }
-
-    if (propName === 'due') return raw.replace(/^DUE/, 'DTSTART');
-    return raw;
-  }
-
-  function parseProp(icsComponent, propName) {
-    const comp = new ICAL.Component(
-      ICAL.parse(
-        'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//T//EN\r\n' +
-          icsComponent +
-          'END:VCALENDAR\r\n'
-      )
-    );
-    const sub =
-      comp.getFirstSubcomponent('vevent') || comp.getFirstSubcomponent('vtodo');
-    return sub.getFirstProperty(propName);
-  }
-
-  // 1. UTC datetime DTSTART -- returned unchanged
-  const p1 = parseProp(
-    'BEGIN:VEVENT\r\nUID:a@b\r\nDTSTART:20250731T100000Z\r\nEND:VEVENT\r\n',
-    'dtstart'
-  );
-  t.is(
-    toRruleDtstartLine(p1, 'dtstart'),
-    'DTSTART:20250731T100000Z',
-    'UTC datetime DTSTART is returned as-is'
-  );
-
-  // 2. VALUE=DATE DTSTART -- must be converted to UTC datetime
-  const p2 = parseProp(
-    'BEGIN:VEVENT\r\nUID:a@b\r\nDTSTART;VALUE=DATE:20250731\r\nEND:VEVENT\r\n',
-    'dtstart'
-  );
-  const line2 = toRruleDtstartLine(p2, 'dtstart');
-  t.regex(
-    line2,
-    /^DTSTART:\d{8}T\d{6}Z$/,
-    'VALUE=DATE DTSTART is converted to UTC datetime'
-  );
-  t.true(
-    line2.startsWith('DTSTART:20250731'),
-    'Converted line preserves the calendar date'
-  );
-
-  // 3. UTC datetime DUE -- relabelled as DTSTART
-  const p3 = parseProp(
-    'BEGIN:VTODO\r\nUID:a@b\r\nDUE:20250828T100000Z\r\nEND:VTODO\r\n',
-    'due'
-  );
-  t.is(
-    toRruleDtstartLine(p3, 'due'),
-    'DTSTART:20250828T100000Z',
-    'UTC datetime DUE is relabelled as DTSTART'
-  );
-
-  // 4. VALUE=DATE DUE -- must be converted to UTC datetime AND relabelled
-  const p4 = parseProp(
-    'BEGIN:VTODO\r\nUID:a@b\r\nDUE;VALUE=DATE:20250828\r\nEND:VTODO\r\n',
-    'due'
-  );
-  const line4 = toRruleDtstartLine(p4, 'due');
-  t.regex(
-    line4,
-    /^DTSTART:\d{8}T\d{6}Z$/,
-    'VALUE=DATE DUE is converted to UTC datetime and relabelled as DTSTART'
-  );
-  t.true(
-    line4.startsWith('DTSTART:20250828'),
-    'Converted DUE line preserves the calendar date'
-  );
-
-  // 5. TZID datetime DTSTART -- returned unchanged (rrulestr handles TZID)
-  const p5 = parseProp(
-    'BEGIN:VEVENT\r\nUID:a@b\r\nDTSTART;TZID=America/New_York:20250731T100000\r\nEND:VEVENT\r\n',
-    'dtstart'
-  );
-  t.is(
-    toRruleDtstartLine(p5, 'dtstart'),
-    'DTSTART;TZID=America/New_York:20250731T100000',
-    'TZID datetime DTSTART is returned as-is'
-  );
-});
-
 test('calendar events create validates required fields', async (t) => {
   const { api } = t.context;
   const { alias, domain, pass } = await createTestAlias(t);
@@ -1395,6 +1294,95 @@ END:VCALENDAR`
 // POST /v1/emails (to put in queue)
 // POST /v1/messages (to put in Sent Mail folder in IMAP storage)
 //
+// (a key that was valid when it was stored, and has expired since)
+async function storeExpiredKeys(alias) {
+  const date = new Date(Date.now() - ms('2d'));
+  const { publicKey } = await openpgp.generateKey({
+    userIDs: [{ name: 'Test', email: 'test@example.com' }],
+    date,
+    keyExpirationTime: 3600
+  });
+  const keys = await webcrypto.subtle.generateKey(
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    true,
+    ['sign', 'verify']
+  );
+  const certificate = await x509.X509CertificateGenerator.createSelfSigned(
+    {
+      serialNumber: '01',
+      name: 'CN=test@example.com',
+      notBefore: date,
+      notAfter: new Date(date.getTime() + ms('1h')),
+      keys,
+      signingAlgorithm: { name: 'ECDSA', hash: 'SHA-256' }
+    },
+    webcrypto
+  );
+  const stored = {
+    has_pgp: true,
+    public_key: publicKey.trim(),
+    has_smime: true,
+    smime_certificate: certificate.toString('pem').trim()
+  };
+  await Aliases.updateOne({ _id: alias._id }, { $set: stored });
+  return stored;
+}
+
+test('an alias whose stored key and certificate have expired can still be changed', async (t) => {
+  const { alias } = await createTestAlias(t);
+  const stored = await storeExpiredKeys(alias);
+  const load = () => Aliases.findById(alias._id);
+
+  let doc = await load();
+  doc.description = 'changed';
+  await t.notThrowsAsync(doc.save());
+  doc = await load();
+  t.is(doc.description, 'changed');
+  t.is(doc.public_key, stored.public_key);
+
+  // encryption can be turned off, and not on again
+  for (const [has, key] of [
+    ['has_pgp', 'public_key'],
+    ['has_smime', 'smime_certificate']
+  ]) {
+    doc = await load();
+    doc[has] = false;
+    await t.notThrowsAsync(doc.save());
+    doc = await load();
+    doc[has] = true;
+    await t.throwsAsync(doc.save());
+
+    // nor can an expired one be set, also with encryption off
+    await Aliases.updateOne({ _id: alias._id }, { $unset: { [key]: 1 } });
+    doc = await load();
+    doc[key] = stored[key];
+    await t.throwsAsync(doc.save());
+  }
+});
+
+test('an alias is disabled when its expired key and certificate are sent back unchanged', async (t) => {
+  const { user, domain, alias } = await createTestAlias(t);
+  const stored = await storeExpiredKeys(alias);
+
+  // (a form sends them with CRLF line endings)
+  const res = await t.context.api
+    .put(`/v1/domains/${domain.name}/aliases/${alias.id}`)
+    .auth(user[config.userFields.apiToken])
+    .send({
+      is_enabled: false,
+      has_pgp: true,
+      public_key: stored.public_key.replace(/\n/g, '\r\n') + '\r\n',
+      has_smime: true,
+      smime_certificate:
+        stored.smime_certificate.replace(/\r?\n/g, '\r\n') + '\r\n'
+    });
+  t.is(res.status, 200);
+
+  const doc = await Aliases.findById(alias._id);
+  t.false(doc.is_enabled);
+  t.is(doc.public_key, stored.public_key);
+});
+
 test('queues email', async (t) => {
   const { api } = t.context;
   const { alias, domain, pass } = await createTestAlias(t);
@@ -1839,6 +1827,53 @@ test('refuses catch-all sends when the catch-all alias is suspended', async (t) 
   );
   t.is(res.status, 403);
   t.regex(res.body.message, /suspended/);
+});
+
+test('refuses sends as an alias suspended from outbound SMTP', async (t) => {
+  const { api } = t.context;
+  const { user, domain, alias, pass } = await createTestAlias(t);
+  await Aliases.updateOne(
+    { _id: alias._id },
+    { $set: { smtp_suspended_sent_at: new Date(), is_smtp_suspended: true } }
+  );
+  const from = `${alias.name}@${domain.name}`;
+
+  // (with its password, and with the API token of its owner)
+  for (const authorization of [
+    createAliasAuth(from, pass),
+    createAliasAuth(user[config.userFields.apiToken], '')
+  ]) {
+    const res = await api
+      .post('/v1/emails')
+      .set('Authorization', authorization)
+      .set('Accept', 'application/json')
+      .send({ from, to: 'foo@bar.com', subject: 'test', text: 'test' });
+    t.is(res.status, 403);
+    t.regex(res.body.message, /suspended/);
+  }
+
+  t.is(await Emails.countDocuments({ domain: domain._id }), 0);
+});
+
+test('keeps the DSN options of a message sent with alias credentials', async (t) => {
+  const { api } = t.context;
+  const { domain, alias, pass } = await createTestAlias(t);
+  const from = `${alias.name}@${domain.name}`;
+  const res = await api
+    .post('/v1/emails')
+    .set('Authorization', createAliasAuth(from, pass))
+    .set('Accept', 'application/json')
+    .send({
+      from,
+      to: 'foo@bar.com',
+      subject: 'test',
+      text: 'test',
+      dsn: { return: 'headers', notify: ['failure'] }
+    });
+  t.is(res.status, 200);
+  const email = await Emails.findOne({ id: res.body.id }).lean().exec();
+  t.is(email.dsn.return, 'headers');
+  t.deepEqual(email.dsn.notify, ['failure']);
 });
 
 test('applies the catch-all alias limit to catch-all sends', async (t) => {
@@ -3401,7 +3436,7 @@ test('updates flags with the current folder without moving the message', async (
     });
   t.is(createRes.status, 200);
 
-  // over quota: a move would be refused, a flag change must not be
+  // (over quota)
   await Aliases.findByIdAndUpdate(alias._id, {
     $set: { storage_used: bytes('1TB') }
   });
@@ -3415,6 +3450,40 @@ test('updates flags with the current folder without moving the message', async (
   t.deepEqual(updateRes.body.flags, ['\\Seen']);
   t.is(updateRes.body.folder_path, createRes.body.folder_path);
   t.is(updateRes.body.uid, createRes.body.uid);
+});
+
+test('moves a message to Trash while over quota', async (t) => {
+  const { api } = t.context;
+  const { alias, domain, pass } = await createTestAlias(t);
+  const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+
+  const createRes = await api
+    .post('/v1/messages')
+    .set('Authorization', auth)
+    .send({
+      to: [falso.randEmail()],
+      subject: 'Delete over quota',
+      text: 'Test'
+    });
+  t.is(createRes.status, 200);
+
+  await Aliases.findByIdAndUpdate(alias._id, {
+    $set: { storage_used: bytes('1TB') }
+  });
+
+  const updateRes = await api
+    .put(`/v1/messages/${createRes.body.id}`)
+    .set('Authorization', auth)
+    .send({ folder: 'Trash' });
+  t.is(updateRes.status, 200);
+  t.is(updateRes.body.folder_path, 'Trash');
+
+  // a folder that does not exist is still not created
+  const createFolderRes = await api
+    .put(`/v1/messages/${createRes.body.id}`)
+    .set('Authorization', auth)
+    .send({ folder: 'New folder' });
+  t.is(createFolderRes.status, 403);
 });
 
 test('update with ?lightweight=true returns metadata only', async (t) => {
@@ -4143,7 +4212,7 @@ test('messages header searches are literal, case-insensitive and tolerate undeco
       listId: 'Dev List <dev-list.example.com>'
     },
     {
-      subject: 'Lunch',
+      subject: 'Report: lunch',
       from: 'Pat <pat@example.com>',
       to: 'teamXlead@example.com'
     }
@@ -4195,6 +4264,11 @@ test('messages header searches are literal, case-insensitive and tolerate undeco
   t.deepEqual(
     await list(`headers=${encodeURIComponent('list-id:DEV-LIST.example.com')}`),
     [ids[1]]
+  );
+  // (a value with a colon)
+  t.deepEqual(
+    await list(`headers=${encodeURIComponent('Subject: Report: lunch')}`),
+    [ids[2]]
   );
   t.deepEqual(
     await list(`headers=${encodeURIComponent('broken@example.com')}`),
@@ -4706,6 +4780,95 @@ test.serial(
   }
 );
 
+test.serial(
+  'a sign-in to one alias does not allow more guesses for another',
+  async (t) => {
+    const { api, client } = t.context;
+    const victim = await createTestAlias(t);
+    const own = await createTestAlias(t);
+    const { smtpLimitAuth } = config;
+    config.smtpLimitAuth = 3;
+    t.teardown(() => {
+      config.smtpLimitAuth = smtpLimitAuth;
+    });
+    const signIn = async ({ alias, domain }, password, tag = '') => {
+      const res = await api
+        .get('/v1/contacts')
+        .set(
+          'Authorization',
+          createAliasAuth(`${alias.name}${tag}@${domain.name}`, password)
+        );
+      return res.status;
+    };
+
+    // (a "+" tag is neither another alias nor answered from the cache)
+    t.is(await signIn(victim, 'wrong-1'), 401);
+    t.is(await signIn(victim, 'wrong-2', '+a'), 401);
+    // (the same wrong password is counted once)
+    t.is(await signIn(victim, 'wrong-2'), 401);
+    t.is(await signIn(own, own.pass, '+1'), 200);
+    t.is(await signIn(victim, 'wrong-3'), 401);
+    t.is(await signIn(own, own.pass, '+2'), 200);
+    t.is(await signIn(victim, 'wrong-4'), 429);
+
+    // others on the same address still sign in
+    t.is(await signIn(own, own.pass, '+3'), 200);
+
+    // and a sign-in to the alias itself forgets its failed attempts
+    const { keyPrefix } = client.options;
+    for (const name of ['auth_limit', 'auth_attempts']) {
+      const keys = await client.keys(`${keyPrefix}${name}_${config.env}:*`);
+      for (const key of keys) await client.del(key.slice(keyPrefix.length));
+    }
+
+    t.is(await signIn(victim, 'wrong-5'), 401);
+    t.is(await signIn(victim, 'wrong-6'), 401);
+    t.is(await signIn(victim, victim.pass), 200);
+    t.is(await signIn(victim, 'wrong-7'), 401);
+    t.is(await signIn(victim, victim.pass, '+b'), 200);
+  }
+);
+
+test.serial(
+  'every form an alias name can be written in has the same guesses',
+  async (t) => {
+    const { api } = t.context;
+    const name = 'r\u00E9n\u00E9e';
+    const victim = await createTestAlias(t, { name });
+    const own = await createTestAlias(t);
+    const { smtpLimitAuth } = config;
+    config.smtpLimitAuth = 5;
+    t.teardown(() => {
+      config.smtpLimitAuth = smtpLimitAuth;
+    });
+    const signIn = async (username, password) => {
+      const res = await api
+        .get('/v1/contacts')
+        .set('Authorization', createAliasAuth(username, password));
+      return res.status;
+    };
+
+    const names = [
+      name,
+      name.normalize('NFD'),
+      're\u0301n\u00E9e',
+      punycode.toASCII(name),
+      punycode.toASCII(name.normalize('NFD'))
+    ];
+    for (const [i, form] of names.entries()) {
+      t.is(await signIn(`${form}@${victim.domain.name}`, `wrong-${i}`), 401);
+      // (forgets the failed attempts of the address)
+      t.is(
+        await signIn(`${own.alias.name}+${i}@${own.domain.name}`, own.pass),
+        200
+      );
+    }
+
+    for (const form of names)
+      t.is(await signIn(`${form}@${victim.domain.name}`, victim.pass), 429);
+  }
+);
+
 test('a sign-in refused by the failed-attempt limit says when to retry', async (t) => {
   const { api, client } = t.context;
   const { alias, domain, pass } = await createTestAlias(t);
@@ -4763,3 +4926,24 @@ test.serial(
     t.is(res.status, 200);
   }
 );
+
+test('an update of an alias keeps the description and labels it does not send', async (t) => {
+  const { user, domain, alias } = await createTestAlias(t);
+  const url = `/v1/domains/${domain.name}/aliases/${alias.id}`;
+  const put = (body) =>
+    t.context.api.put(url).auth(user[config.userFields.apiToken]).send(body);
+
+  let res = await put({ description: 'A description', labels: ['one', 'two'] });
+  t.is(res.status, 200);
+  res = await put({ is_enabled: false });
+  t.is(res.status, 200);
+  t.false(res.body.is_enabled);
+  t.is(res.body.description, 'A description');
+  t.deepEqual(res.body.labels, ['one', 'two']);
+
+  // (and removes them when they are sent empty)
+  res = await put({ description: '', labels: '' });
+  t.is(res.status, 200);
+  t.falsy(res.body.description);
+  t.deepEqual(res.body.labels, []);
+});

@@ -327,6 +327,15 @@ async function onConnect(session, fn) {
   // perform meaningful rate-limiting, denylist, or allowlist checks, so we
   // simply accept the connection and let subsequent handlers deal with it.
   if (!session.remoteAddress) return fn();
+
+  //
+  // A server that listens on IPv6 too sees an IPv4 client of ManageSieve or
+  // POP3 as "::ffff:192.0.2.1", which matches no address, hostname or list
+  // below (the SMTP and IMAP servers remove the prefix themselves)
+  //
+  const address = getIpBucket(session.remoteAddress);
+  if (isIP(address) === 4) session.remoteAddress = address;
+
   const isPOP = this.server instanceof POP3Server;
   const isIMAP = this.server instanceof IMAPServer;
 

@@ -355,6 +355,7 @@ Automated PM2 process health monitoring for Node.js applications:
 
 * ✅ **Process inventory** - Reports status and uptime for every managed process
 * 🔴 **Errored and stopped detection** - Fails the health invocation when a process is unhealthy
+* 🔁 **Starts them again** - Restarts an errored or stopped process and brings back a saved one that is not listed, then says in the alert how that went
 * ⏰ **Saved-state drift detection** - Detects missing or unexpected managed processes
 * 📧 **Email and SMS notifications** - PM2 startup and health failures use the centralized direct-MX email path plus optional eligible SMS
 * ⏱️ **Scheduled checks** - Runs every 10 minutes through a systemd timer

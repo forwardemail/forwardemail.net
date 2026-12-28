@@ -48,24 +48,30 @@ function quoteICSFilenames(ics) {
   // characters that are not valid in unquoted paramtext (spaces, commas, etc.)
   // (the value is matched first and checked after, as a pattern requiring
   // a space or comma inside it backtracked over long unquoted values)
-  const quoted = unfolded.replace(
-    /filename=(?!")([^;:\r\n]*)/gi,
-    (match, val) => (/[\s,]/.test(val) ? `FILENAME="${val.trim()}"` : match)
+  const lines = unfolded.split(/\r?\n/).map((line) =>
+    // (only in the parameters, up to the first colon outside quotes: what
+    // follows it is the value of the property, e.g. the text of the event)
+    line.replace(/^(?:[^":]+|"[^"]*")*/, (params) =>
+      params.replace(/;filename=(?!")([^;:]*)/gi, (match, val) =>
+        /[\s,]/.test(val) ? `;FILENAME="${val.trim()}"` : match
+      )
+    )
   );
   // Re-fold lines longer than 75 octets per RFC 5545
-  const lines = quoted.split(/\r?\n/);
   const folded = [];
   for (const line of lines) {
-    if (line.length <= 75) {
-      folded.push(line);
-    } else {
-      folded.push(line.slice(0, 75));
-      let rest = line.slice(75);
-      while (rest.length > 0) {
-        folded.push(' ' + rest.slice(0, 74));
-        rest = rest.slice(74);
-      }
+    let rest = line;
+    let prefix = '';
+    while (prefix.length + rest.length > 75) {
+      let end = 75 - prefix.length;
+      // (not between the two halves of a character such as an emoji)
+      if (/[\uD800-\uDBFF]/.test(rest[end - 1])) end--;
+      folded.push(prefix + rest.slice(0, end));
+      rest = rest.slice(end);
+      prefix = ' ';
     }
+
+    folded.push(prefix + rest);
   }
 
   return folded.join('\r\n');

@@ -17,6 +17,7 @@ const { spawn } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
 const path = require('node:path');
 const process = require('node:process');
+const { Worker } = require('node:worker_threads');
 
 const Redis = require('ioredis');
 const mongoose = require('mongoose');
@@ -275,5 +276,148 @@ test.serial(
     const retried = await taken('deferred');
     t.true(retried < LIMIT * 2, `${retried} deferred`);
     t.is(await taken('waiting'), 0);
+  }
+);
+
+//
+// The job as smtp-bree.js runs it (a worker), with a `processEmail` that locks
+// an email and takes `sendMs` to send it, and a time limit of `timeoutMs`
+//
+const WORKER = `
+const { workerData } = require('node:worker_threads');
+const { createRequire } = require('node:module');
+
+const { job, sendMs, timeoutMs } = workerData.test;
+const requireFrom = createRequire(job);
+const stub = (id, exports) => {
+  const filename = requireFrom.resolve(id);
+  requireFrom.cache[filename] = { id: filename, filename, loaded: true, exports };
+};
+
+requireFrom('#config/env');
+requireFrom('#config/mongoose');
+
+const pTimeout = requireFrom('p-timeout');
+stub('p-timeout', Object.assign(
+  (promise, ms) => pTimeout(promise, ms === 120000 ? timeoutMs : ms),
+  pTimeout
+));
+stub('#helpers/process-email', Object.assign(async ({ email }) => {
+  const Emails = requireFrom('#models/emails');
+  const locked = await Emails.collection.findOneAndUpdate(
+    { _id: email._id, is_locked: false },
+    {
+      $set: { is_locked: true, locked_by: requireFrom('ip').address() },
+      $inc: { attempts: 1 }
+    }
+  );
+  if (!(locked?.value ?? locked)?._id) return;
+  await new Promise((resolve) => setTimeout(resolve, sendMs));
+  await Emails.collection.updateOne(
+    { _id: email._id },
+    { $set: { status: 'sent', is_locked: false } }
+  );
+}, requireFrom('#helpers/process-email')));
+requireFrom(job);
+`;
+
+async function runWorker(t, conn, options) {
+  const { name } = conn;
+  const worker = new Worker(WORKER, {
+    eval: true,
+    env: {
+      ...process.env,
+      NODE_ENV: 'test',
+      AXE_SILENT: 'true',
+      MONGO_URI: mongod.getUri(name),
+      LOGS_URI: mongod.getUri(`${name}_logs`)
+    },
+    workerData: {
+      test: { job: path.join(ROOT, 'jobs', 'send-emails.js'), ...options }
+    }
+  });
+  t.teardown(() => worker.terminate());
+  return worker;
+}
+
+async function waitForEmail(emails, query) {
+  const end = Date.now() + ms('2m');
+  while (Date.now() < end) {
+    const email = await emails.findOne(query);
+    if (email) return email;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 100);
+    });
+  }
+}
+
+test.serial(
+  'an email that takes longer than the time limit is not sent a second time',
+  async (t) => {
+    const { conn, insert } = await setup(t);
+    const emails = conn.db.collection('emails');
+    await insert(1);
+    // (two cycles of the job start while it is being sent)
+    await runWorker(t, conn, { sendMs: ms('14s'), timeoutMs: ms('1s') });
+    const timedOut = await waitForEmail(emails, {
+      'rejectedErrors.name': 'TimeoutError'
+    });
+    t.truthy(timedOut, 'the time limit was not reached');
+    t.true(timedOut.is_locked);
+    const sent = await waitForEmail(emails, { status: 'sent' });
+    t.is(sent.attempts, 1);
+  }
+);
+
+test.serial(
+  'emails being sent finish before the job ends when it is cancelled',
+  async (t) => {
+    const { conn, insert } = await setup(t);
+    const emails = conn.db.collection('emails');
+    await insert(1);
+    const worker = await runWorker(t, conn, {
+      sendMs: ms('9s'),
+      timeoutMs: ms('2m')
+    });
+    t.truthy(await waitForEmail(emails, { is_locked: true }));
+    const done = new Promise((resolve) => {
+      worker.on('message', (message) => {
+        if (message === 'done') resolve();
+      });
+    });
+    const start = Date.now();
+    worker.postMessage('cancel');
+    await done;
+    // (within what smtp-bree.js waits)
+    t.true(Date.now() - start < ms('25s'));
+    const email = await emails.findOne({});
+    t.is(email.status, 'sent');
+    t.is(email.attempts, 1);
+  }
+);
+
+test.serial(
+  'emails past the time limit finish too before the job ends',
+  async (t) => {
+    const { conn, insert } = await setup(t);
+    const emails = conn.db.collection('emails');
+    await insert(1);
+    const worker = await runWorker(t, conn, {
+      sendMs: ms('9s'),
+      timeoutMs: ms('1s')
+    });
+    t.truthy(
+      await waitForEmail(emails, { 'rejectedErrors.name': 'TimeoutError' })
+    );
+    const done = new Promise((resolve) => {
+      worker.on('message', (message) => {
+        if (message === 'done') resolve();
+      });
+    });
+    worker.postMessage('cancel');
+    await done;
+    const email = await emails.findOne({});
+    t.is(email.status, 'sent');
+    t.is(email.attempts, 1);
   }
 );

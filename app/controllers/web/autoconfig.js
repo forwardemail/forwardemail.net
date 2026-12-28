@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const rawBody = require('raw-body');
+
+const _ = require('#helpers/lodash');
 const env = require('#config/env');
 
 // Escape XML special characters to prevent injection in autodiscover responses
@@ -118,18 +121,23 @@ async function autodiscover(ctx) {
   // Try to extract email from the POST body (Outlook sends XML)
   let email = '';
   try {
-    const body =
-      typeof ctx.request.body === 'string'
-        ? ctx.request.body
-        : JSON.stringify(ctx.request.body || '');
+    // (the body parser of the website leaves an XML body unread)
+    const body = ctx.request.is('xml', 'text/xml')
+      ? await rawBody(ctx.req, { encoding: 'utf8', limit: '10kb' })
+      : JSON.stringify(ctx.request.body || '');
     // Extract email from <EMailAddress>user@example.com</EMailAddress>
     const match = /<emailaddress>([^<]+)<\/emailaddress>/i.exec(body);
     if (match) {
-      email = escapeXml(match[1]);
+      email = escapeXml(_.unescape(match[1]));
     }
   } catch (err) {
     ctx.logger.debug(err);
+    // (the rest of a body over the limit is dropped)
+    ctx.req.resume();
   }
+
+  // (left out when the address is not known: Outlook has no placeholder for it)
+  const loginName = email ? `<LoginName>${email}</LoginName>` : '';
 
   ctx.type = 'application/xml';
   ctx.body = `<?xml version="1.0" encoding="UTF-8"?>
@@ -145,7 +153,7 @@ async function autodiscover(ctx) {
         <SSL>${imapSSL}</SSL>
         <SPA>off</SPA>
         <AuthRequired>on</AuthRequired>
-        <LoginName>${email || '%EMAILADDRESS%'}</LoginName>
+        ${loginName}
       </Protocol>
       <Protocol>
         <Type>POP3</Type>
@@ -154,7 +162,7 @@ async function autodiscover(ctx) {
         <SSL>${pop3SSL}</SSL>
         <SPA>off</SPA>
         <AuthRequired>on</AuthRequired>
-        <LoginName>${email || '%EMAILADDRESS%'}</LoginName>
+        ${loginName}
       </Protocol>
       <Protocol>
         <Type>SMTP</Type>
@@ -163,7 +171,7 @@ async function autodiscover(ctx) {
         <SSL>${smtpSSL}</SSL>
         <SPA>off</SPA>
         <AuthRequired>on</AuthRequired>
-        <LoginName>${email || '%EMAILADDRESS%'}</LoginName>
+        ${loginName}
       </Protocol>
     </Account>
   </Response>

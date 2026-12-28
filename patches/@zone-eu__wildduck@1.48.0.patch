@@ -16,6 +16,82 @@ index 950da6943e34ce6514f9bce1ac157f61f3a9f0f8..736abe2e24c39b3a2a57854e93105d5e
              path = path.toString();
          } else {
              path = Buffer.from(path, 'binary').toString();
+diff --git a/imap-core/lib/commands/search.js b/imap-core/lib/commands/search.js
+index 1bdabb0452405d76bccb353518b52833e7609c37..587eeb504dea8464419a676c5d5143ede397decb 100644
+--- a/imap-core/lib/commands/search.js
++++ b/imap-core/lib/commands/search.js
+@@ -19,16 +19,9 @@ module.exports = {
+ 
+         let isUid = (command.command || '').toString().toUpperCase() === 'UID SEARCH' ? true : false;
+ 
+-        let terms = [];
+-        let getTerms = elements => {
+-            elements.forEach(element => {
+-                if (Array.isArray(element)) {
+-                    return getTerms(element);
+-                }
+-                terms.push(element.value);
+-            });
+-        };
+-        getTerms([].concat(command.attributes || []));
++        // (a list in parentheses stays a list: it is one search key)
++        let getTerms = elements => elements.map(element => (Array.isArray(element) ? getTerms(element) : element.value));
++        let terms = getTerms([].concat(command.attributes || []));
+ 
+         let parsed;
+ 
+@@ -168,6 +161,22 @@ function parseQueryTerms(terms, uidList) {
+         }
+ 
+         let term = terms[pos++];
++
++        // a list in parentheses is one search key, of keys that all have to match
++        if (Array.isArray(term)) {
++            let outer = { terms, pos };
++            terms = term;
++            pos = 0;
++            let group = [];
++            let entry;
++            while (typeof (entry = getTerm(level + 1)) !== 'undefined') {
++                group = group.concat(entry);
++            }
++            terms = outer.terms;
++            pos = outer.pos;
++            return group;
++        }
++
+         let termType = imapTools.searchSchema[term.toLowerCase()];
+         let termCount = termType && termType.length;
+         let curTerm = [term.toLowerCase()];
+@@ -193,6 +202,8 @@ function parseQueryTerms(terms, uidList) {
+             for (let i = 0, len = termCount; i < len; i++) {
+                 if (termType[i] === 'expression') {
+                     curTerm.push(getTerm(level + 1));
++                } else if (Array.isArray(terms[pos])) {
++                    throw new Error('Invalid argument for ' + term.toUpperCase());
+                 } else if (termType[i] === 'sequence') {
+                     if (!imapTools.validateSequence(terms[pos])) {
+                         throw new Error('Invalid sequence set for ' + term.toUpperCase());
+@@ -232,14 +243,11 @@ function parseQueryTerms(terms, uidList) {
+ 
+         switch (response.key) {
+             case 'not':
+-                // make sure not is not an array, instead return several 'not' expressions
+-                response = [].concat(curTerm[1] || []).map(val => ({
+-                    key: 'not',
+-                    value: val
+-                }));
+-
+-                if (response.length === 1) {
+-                    response = response[0];
++                // several expressions (a list, or NEW) are negated as one: NOT (A B)
++                // is not (NOT A) (NOT B)
++                response.value = [].concat(curTerm[1] || []);
++                if (response.value.length === 1) {
++                    response.value = response.value[0];
+                 }
+ 
+                 break;
 diff --git a/imap-core/lib/handler/imap-compiler.js b/imap-core/lib/handler/imap-compiler.js
 index 8ad1dce5ed51fe1d57ff0f868b20d559e4a3d533..577bafc1b7c0d0febd8ab5715ae7dfc47ff5195c 100644
 --- a/imap-core/lib/handler/imap-compiler.js

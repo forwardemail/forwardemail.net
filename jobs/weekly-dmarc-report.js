@@ -249,7 +249,7 @@ async function getDmarcStats(domainIds, startDate, endDate) {
  * Uses Redis SETNX (SET if Not eXists) to prevent race conditions
  *
  * @param {string} userId - User ID
- * @returns {boolean} True if lock was acquired (report not yet sent), false otherwise
+ * @returns {string|null} Redis key if lock was acquired (report not yet sent), null otherwise
  */
 async function acquireReportLock(userId) {
   const weekKey = dayjs().startOf('week').format('YYYY-WW');
@@ -260,8 +260,8 @@ async function acquireReportLock(userId) {
   // all check, find no key, and then all send emails
   const result = await redis.set(redisKey, '1', 'EX', REDIS_KEY_TTL, 'NX');
 
-  // Returns 'OK' if the key was set (we acquired the lock), null if key already existed
-  return result === 'OK';
+  // Result is 'OK' if the key was set (we acquired the lock), null if key already existed
+  return result === 'OK' ? redisKey : null;
 }
 
 /**
@@ -300,11 +300,12 @@ function formatReportPeriod(startDate, endDate, locale = 'en') {
 async function processUser(user, endDate) {
   if (isCancelled) return;
 
+  let lockKey;
   try {
     // FIX: Use atomic SETNX to prevent duplicate emails from race conditions
     // This atomically checks AND sets the lock in one operation
-    const lockAcquired = await acquireReportLock(user._id.toString());
-    if (!lockAcquired) {
+    lockKey = await acquireReportLock(user._id.toString());
+    if (!lockKey) {
       logger.debug('DMARC report already sent this week (lock not acquired)', {
         userId: user._id,
         email: user.email
@@ -334,6 +335,12 @@ async function processUser(user, endDate) {
 
     // Get DMARC statistics
     const stats = await getDmarcStats(domainIds, startDate, endDate);
+
+    // (the statistics are partial, so the next run sends the report)
+    if (isCancelled) {
+      await redis.del(lockKey);
+      return;
+    }
 
     // Skip if no DMARC reports received
     if (stats.totalReports === 0) {
@@ -444,7 +451,16 @@ async function processUser(user, endDate) {
       domainsCount: domainsWithStats.length
     });
   } catch (err) {
+    // (a user who unsubscribed from all emails is not tried again this week)
+    if (err.noRecipients) return;
     logger.error(err, { userId: user._id });
+    // (not sent, so the next run tries again)
+    if (lockKey)
+      try {
+        await redis.del(lockKey);
+      } catch (err) {
+        logger.error(err, { userId: user._id });
+      }
   }
 }
 

@@ -51,6 +51,7 @@ const i18n = require('#helpers/i18n');
 const isEmail = require('#helpers/is-email');
 const davApnsSubscribe = require('#helpers/dav-apns-subscribe');
 const getApnTopic = require('#helpers/get-apn-topic');
+const getEventEnd = require('#helpers/get-event-end');
 const { sendApnCalendar } = require('#helpers/send-apn');
 const sendNotification = require('#helpers/send-notification');
 const { prepareICSForStorage } = require('#helpers/prepare-ics');
@@ -929,10 +930,12 @@ function bumpSyncToken(synctoken) {
 
   // If the base is empty or not a valid URL prefix, reset with the bumped number
   if (!base || !base.startsWith('http')) {
-    return `${DEFAULT_SYNC_BASE}/${num + 1}`;
+    return `${DEFAULT_SYNC_BASE}/${Math.max(num + 1, Date.now())}`;
   }
 
-  return `${base}/${num + 1}`;
+  // (at least the time, as two writes at once start from the same token and
+  // a client that has the first one would not see the second)
+  return `${base}/${Math.max(num + 1, Date.now())}`;
 }
 
 // Helper function to detect component type from ICS data
@@ -990,9 +993,10 @@ function calendarSupportsComponent(calendar, componentType) {
 function getEventIdVariants(eventId) {
   if (typeof eventId !== 'string') return [eventId];
 
-  // Decode %40 to @ for lookup (calendar-multiget sends encoded hrefs)
+  // Decode for lookup (calendar-multiget sends encoded hrefs, e.g. %40 for
+  // @, and what is stored came from a path that was decoded)
   let decoded = eventId;
-  if (eventId.includes('%40'))
+  if (eventId.includes('%'))
     try {
       decoded = decodeURIComponent(eventId);
     } catch {
@@ -1408,6 +1412,38 @@ function getEventIdVariants(eventId) {
 // CalDAV
 // <https://www.rfc-editor.org/rfc/rfc4791>
 //
+// Properties of an event that change without anything new for its attendees
+const PRIVATE_PROPERTIES = new Set([
+  'created',
+  'dtstamp',
+  'last-modified',
+  'x-moz-generation',
+  'x-moz-lastack'
+]);
+
+//
+// What the attendees of an event are told of it: without the delivery status
+// we store with each attendee, the organizer's own alarms, and timestamps
+//
+function getInviteContent(ics) {
+  try {
+    const comp = new ICAL.Component(ICAL.parse(ics));
+    for (const event of comp.getAllSubcomponents()) {
+      event.removeAllSubcomponents('valarm');
+      // (a copy, as removing one changes the list)
+      const properties = [...event.getAllProperties()];
+      for (const prop of properties) {
+        if (PRIVATE_PROPERTIES.has(prop.name)) event.removeProperty(prop);
+        else prop.removeParameter('schedule-status');
+      }
+    }
+
+    return comp.toString();
+  } catch {
+    return ics;
+  }
+}
+
 class CalDAV extends API {
   constructor(...args) {
     super(...args);
@@ -2637,6 +2673,25 @@ class CalDAV extends API {
 
           vc.addSubcomponent(vevent);
 
+          if (!Array.isArray(eventIdToEvents[eventId]))
+            eventIdToEvents[eventId] = [];
+          eventIdToEvents[eventId].push({
+            eventId,
+            calendar: calendar._id,
+            ical: prepareICSForStorage(vc.toString())
+          });
+        }
+
+        for (const eventId of Object.keys(eventIdToEvents)) {
+          // (one object of the calendar, not the whole of it)
+          const ical = await this.buildICS(
+            ctx,
+            eventIdToEvents[eventId],
+            calendar,
+            false,
+            false
+          );
+
           // Check if the event already exists, and if so, then simply update it.
           // Search for both eventId variants (with and without .ics) for backwards compatibility.
           const eventIdVariants = getEventIdVariants(eventId);
@@ -2664,37 +2719,16 @@ class CalDAV extends API {
           }
 
           if (existingEvent) {
-            existingEvent.ical = prepareICSForStorage(vc.toString());
+            existingEvent.ical = prepareICSForStorage(ical);
             // Resurrect soft-deleted events during import
-            if (
-              existingEvent.deleted_at !== null &&
-              existingEvent.deleted_at !== undefined
-            ) {
-              existingEvent.deleted_at = null;
-            }
-
+            existingEvent.deleted_at = null;
+            existingEvent.instance = this;
+            existingEvent.session = ctx.state.session;
+            existingEvent.isNew = false;
             await existingEvent.save();
             continue;
           }
 
-          if (!Array.isArray(eventIdToEvents[eventId]))
-            eventIdToEvents[eventId] = [];
-          eventIdToEvents[eventId].push({
-            eventId,
-            calendar: calendar._id,
-            ical: prepareICSForStorage(vc.toString())
-          });
-        }
-
-        for (const eventId of Object.keys(eventIdToEvents)) {
-          // (one object of the calendar, not the whole of it)
-          const ical = await this.buildICS(
-            ctx,
-            eventIdToEvents[eventId],
-            calendar,
-            false,
-            false
-          );
           events.push({
             // db virtual helper
             instance: this,
@@ -3081,7 +3115,8 @@ class CalDAV extends API {
 
     //
     // Query 4: Non-recurring events with dtstart but NO dtend (VTODOs
-    // without DUE).  These cannot be filtered at SQL level because
+    // without DUE, and VEVENTs without DTEND stored before their end was
+    // worked out).  These cannot be filtered at SQL level because
     // Query 1 requires dtend >= start.  RFC 4791 Section 9.9 Row 2
     // says: overlap when (start <= DTSTART) AND (end > DTSTART).
     // We fetch them here and let the ICS-level filter handle them.
@@ -3172,8 +3207,7 @@ class CalDAV extends API {
 
         dtstart = dtstart.toJSDate();
 
-        let dtend = vevent.getFirstPropertyValue('dtend');
-        dtend = dtend && dtend instanceof ICAL.Time ? dtend.toJSDate() : null;
+        const dtend = getEventEnd(vevent)?.toJSDate() || dtstart;
 
         // IMPORTANT: include DTSTART in the rule-set text. Without it,
         // rrulestr defaults the anchor to `new Date()` and INTERVAL phase
@@ -3196,11 +3230,8 @@ class CalDAV extends API {
         const recurrenceLineCount = lines.length - recurrenceStartCount;
 
         if (recurrenceLineCount === 0) {
-          // Non-recurring legacy event without dtstart/dtend in DB
-          if (
-            (!start || (dtend && start <= dtend)) &&
-            (!end || (dtstart && end >= dtstart))
-          ) {
+          // Non-recurring event without dtstart/dtend in DB
+          if ((!start || start <= dtend) && (!end || end >= dtstart)) {
             match = true;
             break;
           }
@@ -3244,7 +3275,8 @@ class CalDAV extends API {
 
         // (bounded in time, see helpers/recurrence-budget.js)
         const inRange = recurrenceBudget.matches(lines.join('\n'), {
-          start,
+          // (an occurrence that began before the range can still run into it)
+          start: start && new Date(start - Math.max(0, dtend - dtstart - 1)),
           end
         });
         if (inRange === null) {
@@ -3727,13 +3759,19 @@ class CalDAV extends API {
 
       if (icalChanged) {
         // Fire-and-forget: send invite emails for the updated event
-        setImmediate(() => {
-          this.sendEmailWithICS(ctx, calendar, eventUpdated, 'REQUEST').catch(
-            (err) => {
-              ctx.logger.error('sendEmailWithICS error', { err });
-            }
-          );
-        });
+        // (not when nothing changed for its attendees)
+        if (
+          wasSoftDeleted ||
+          getInviteContent(oldIcal) !==
+            getInviteContent(String(eventUpdated.ical))
+        )
+          setImmediate(() => {
+            this.sendEmailWithICS(ctx, calendar, eventUpdated, 'REQUEST').catch(
+              (err) => {
+                ctx.logger.error('sendEmailWithICS error', { err });
+              }
+            );
+          });
 
         sendApnCalendar(this.client, ctx.state.user.alias_id)
           .then()
@@ -4095,9 +4133,11 @@ class CalDAV extends API {
           ['CLIENT', 'NONE'].includes(scheduleAgent.toUpperCase()));
       if (changed && !suppressReply) {
         setImmediate(() => {
-          this.sendEmailWithICS(ctx, calendar, e, 'REPLY').catch((err) => {
-            ctx.logger.error('sendEmailWithICS REPLY error', { err });
-          });
+          this.sendEmailWithICS(ctx, calendar, e, 'REPLY', oldCalStr).catch(
+            (err) => {
+              ctx.logger.error('sendEmailWithICS REPLY error', { err });
+            }
+          );
         });
       }
     } else if (isOrganizer) {
@@ -4124,13 +4164,16 @@ class CalDAV extends API {
       }
 
       // Fire and forget - send REQUEST to attendees
-      setImmediate(() => {
-        this.sendEmailWithICS(ctx, calendar, e, 'REQUEST', oldCalStr).catch(
-          (err) => {
-            ctx.logger.error('sendEmailWithICS error', { err });
-          }
-        );
-      });
+      // (not for an event saved again as it was, which would email everyone
+      // again, and count toward the organizer's outbound threshold)
+      if (getInviteContent(oldCalStr) !== getInviteContent(String(e.ical)))
+        setImmediate(() => {
+          this.sendEmailWithICS(ctx, calendar, e, 'REQUEST', oldCalStr).catch(
+            (err) => {
+              ctx.logger.error('sendEmailWithICS error', { err });
+            }
+          );
+        });
     }
 
     //
@@ -4194,7 +4237,8 @@ class CalDAV extends API {
     // (e.g. in case user accidentally deleted it)
     //
     const calendarEvents = await CalendarEvents.find(this, ctx.state.session, {
-      calendar: calendar._id
+      calendar: calendar._id,
+      deleted_at: { $exists: false }
     });
 
     if (calendarEvents.length > 0) {
@@ -4290,6 +4334,8 @@ class CalDAV extends API {
     //
     // Search for ALL matching events (including duplicates) and soft-delete them all.
     // Use find() instead of findOne() to handle duplicate rows.
+    // (not those already deleted: a DELETE sent again would mail the
+    // attendees or the organizer again)
     //
     const eventIdVariants = getEventIdVariants(eventId);
     let events = [];
@@ -4297,7 +4343,8 @@ class CalDAV extends API {
     for (const variant of eventIdVariants) {
       const found = await CalendarEvents.find(this, ctx.state.session, {
         eventId: variant,
-        calendar: calendar._id
+        calendar: calendar._id,
+        deleted_at: { $exists: false }
       });
       if (found.length > 0) {
         events = found;
@@ -4309,7 +4356,8 @@ class CalDAV extends API {
     if (events.length === 0 && isEmail(eventIdVariants[0])) {
       events = await CalendarEvents.find(this, ctx.state.session, {
         eventId: eventIdVariants[0].replace('@', '_'),
-        calendar: calendar._id
+        calendar: calendar._id,
+        deleted_at: { $exists: false }
       });
     }
 
@@ -4919,11 +4967,9 @@ class CalDAV extends API {
     const filename = target.getParameter('filename') || 'attachment';
 
     ctx.status = 200;
+    // (sets a type by the name of the file, so before Content-Type)
+    ctx.attachment(filename);
     ctx.set('Content-Type', contentType);
-    ctx.set(
-      'Content-Disposition',
-      `attachment; filename="${filename.replace(/"/g, '\\"')}"`
-    );
     ctx.set('Content-Length', String(binaryData.length));
     ctx.body = binaryData;
   }
@@ -4960,3 +5006,4 @@ class CalDAV extends API {
 }
 
 module.exports = CalDAV;
+module.exports.getComponentType = getComponentType;

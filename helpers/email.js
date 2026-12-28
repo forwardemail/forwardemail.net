@@ -46,32 +46,31 @@ const emailTemplatesFallback = new EmailTemplates({
 });
 */
 
-const email = new Email({
-  ...config.email,
-  transport: nodemailer.createTransport({
-    host: env.SMTP_TRANSPORT_HOST,
-    port: env.SMTP_TRANSPORT_PORT,
-    secure: env.SMTP_TRANSPORT_SECURE,
-    auth: {
-      user: env.SMTP_TRANSPORT_USER,
-      pass: env.SMTP_TRANSPORT_PASS
-    },
-    // NOTE: Do NOT use the app logger here. Nodemailer transport logging
-    // triggers the full logger pipeline (pre-hook serialization + post-hook
-    // MongoDB save) for every SMTP command. Under load this creates a
-    // vicious feedback loop: slow SMTP → nodemailer logs → MongoDB pressure
-    // → pool exhaustion → queue freeze → more SMTP backlog.
-    // logger,
-    debug: boolean(env.TRANSPORT_DEBUG),
-    // Prevent alert emails from hanging indefinitely when the SMTP
-    // transport host (our own service) is rate-limiting or overloaded.
-    // Without these, nodemailer defaults to 2min connect / 10min socket
-    // which can block processEmail for the entire duration.
-    connectionTimeout: 10000, // 10s to establish TCP connection
-    greetingTimeout: 15000, // 15s to receive SMTP greeting
-    socketTimeout: 30000 // 30s for any socket inactivity
-  })
+const transport = nodemailer.createTransport({
+  host: env.SMTP_TRANSPORT_HOST,
+  port: env.SMTP_TRANSPORT_PORT,
+  secure: env.SMTP_TRANSPORT_SECURE,
+  auth: {
+    user: env.SMTP_TRANSPORT_USER,
+    pass: env.SMTP_TRANSPORT_PASS
+  },
+  // NOTE: Do NOT use the app logger here. Nodemailer transport logging
+  // triggers the full logger pipeline (pre-hook serialization + post-hook
+  // MongoDB save) for every SMTP command. Under load this creates a
+  // vicious feedback loop: slow SMTP → nodemailer logs → MongoDB pressure
+  // → pool exhaustion → queue freeze → more SMTP backlog.
+  // logger,
+  debug: boolean(env.TRANSPORT_DEBUG),
+  // Prevent alert emails from hanging indefinitely when the SMTP
+  // transport host (our own service) is rate-limiting or overloaded.
+  // Without these, nodemailer defaults to 2min connect / 10min socket
+  // which can block processEmail for the entire duration.
+  connectionTimeout: 10000, // 10s to establish TCP connection
+  greetingTimeout: 15000, // 15s to receive SMTP greeting
+  socketTimeout: 30000 // 30s for any socket inactivity
 });
+
+const email = new Email({ ...config.email, transport });
 
 let conn;
 
@@ -321,6 +320,9 @@ module.exports = async (data) => {
     throw err;
   }
 };
+
+// (our SMTP server, to send a raw message through it)
+module.exports.transport = transport;
 
 // TODO: temp reverted until we figure out issue
 /*

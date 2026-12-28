@@ -24,8 +24,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 import Database from 'better-sqlite3-multiple-ciphers';
 import archiver from 'archiver';
@@ -84,11 +85,20 @@ function parseArguments(argv) {
  * Create a readline interface for interactive prompts.
  */
 function createPrompt() {
+  // (readline echoes what is typed: not while a password is)
+  let muted = false;
   const rl = readline.createInterface({
     input: process.stdin,
-    output: process.stderr,
+    output: new Writable({
+      write(chunk, encoding, callback) {
+        if (!muted) process.stderr.write(chunk);
+        callback();
+      }
+    }),
     terminal: true
   });
+  // Ctrl+C
+  rl.on('SIGINT', () => process.exit(1));
 
   return {
     ask(question) {
@@ -100,54 +110,13 @@ function createPrompt() {
     },
     askPassword(question) {
       return new Promise((resolve) => {
-        // Disable echoing for password input
         process.stderr.write(question);
-        const { stdin } = process;
-        const wasRaw = stdin.isRaw;
-        if (stdin.setRawMode) stdin.setRawMode(true);
-        let password = '';
-        const onData = (ch) => {
-          const c = ch.toString('utf8');
-          switch (c) {
-            case '\n':
-            case '\r':
-            case '\u0004': {
-              if (stdin.setRawMode) stdin.setRawMode(wasRaw);
-              stdin.removeListener('data', onData);
-              process.stderr.write('\n');
-              resolve(password);
-
-              break;
-            }
-
-            case '\u0003': {
-              // Ctrl+C
-              process.exit(1);
-
-              break;
-            }
-
-            case '\u007F':
-            case '\b':
-            case '\u001B[3~': {
-              // Backspace/Delete
-              password = password.slice(0, -1);
-              process.stderr.write(
-                '\r' + question + '*'.repeat(password.length) + ' \b'
-              );
-
-              break;
-            }
-
-            default: {
-              password += c;
-              process.stderr.write('*');
-            }
-          }
-        };
-
-        stdin.on('data', onData);
-        stdin.resume();
+        muted = true;
+        rl.question('', (password) => {
+          muted = false;
+          process.stderr.write('\n');
+          resolve(password);
+        });
       });
     },
     close() {
@@ -853,8 +822,9 @@ export {
 const isMainModule =
   (import.meta.url &&
     process.argv[1] &&
-    (process.argv[1] === import.meta.url.replace('file://', '') ||
-      process.argv[1].endsWith('/convert-sqlite-to-eml/index.js'))) ||
+    // (npm links the command to this file)
+    fs.realpathSync(process.argv[1]) ===
+      fs.realpathSync(fileURLToPath(import.meta.url))) ||
   (!import.meta.url && process.pkg === undefined);
 
 if (isMainModule) {

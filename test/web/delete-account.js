@@ -26,12 +26,14 @@ const dayjs = require('dayjs-with-plugins');
 const falso = require('@ngneat/falso');
 const ms = require('ms');
 const request = require('supertest');
+const sinon = require('sinon');
 const test = require('ava');
 
 const utils = require('../utils');
 
 const config = require('#config');
 const phrases = require('#config/phrases');
+const stripe = require('#helpers/stripe');
 const PushTokens = require('#models/push-tokens');
 const { Aliases, Domains, Payments, Users } = require('#models');
 
@@ -295,6 +297,35 @@ test('an admin of a team domain with other admins cannot delete the account', as
   t.is(await countTokens(theirs.alias), 1);
 });
 
+test('the security page lists the team domains to leave before the account can be deleted', async (t) => {
+  const { user, web } = t.context;
+  const other = await createUser(t, { plan: 'team' });
+  const domain = await createDomain(
+    t,
+    [
+      { user: user._id, group: 'admin' },
+      { user: other._id, group: 'admin' }
+    ],
+    'team'
+  );
+
+  let page = await web
+    .get('/en/my-account/security')
+    .set('Accept', 'text/html');
+  t.is(page.status, 200);
+  const card = page.text.slice(page.text.indexOf('id="delete-account"'));
+  t.true(card.includes(`>${domain.name}</a>`));
+  t.false(page.text.includes('data-target="#modal-delete-account"'));
+
+  // (without another admin, the account can be deleted)
+  await Domains.updateOne(
+    { _id: domain._id },
+    { $pull: { members: { user: other._id } } }
+  );
+  page = await web.get('/en/my-account/security').set('Accept', 'text/html');
+  t.true(page.text.includes('data-target="#modal-delete-account"'));
+});
+
 test('the only admin of a team domain can delete the account', async (t) => {
   const { password } = t.context;
   const user = await createUser(t, { password, plan: 'team' });
@@ -383,3 +414,47 @@ test('moving one alias to another owner keeps the tokens of the others', async (
   t.is(await countTokens(moved.alias), 0);
   t.is(await countTokens(kept.alias), 1);
 });
+
+test.serial(
+  'an account is deleted, and its subscription canceled, when a refund fails',
+  async (t) => {
+    const { user, web, password } = t.context;
+    const domain = await createDomain(t, [{ user: user._id, group: 'admin' }]);
+    await Payments.create({
+      user: user._id,
+      amount: 300,
+      amount_refunded: 0,
+      invoice_at: dayjs(user[config.userFields.planSetAt])
+        .add(1, 'day')
+        .toDate(),
+      method: 'visa',
+      duration: ms('30d'),
+      plan: user.plan,
+      kind: 'one-time',
+      stripe_payment_intent_id: 'pi_test_refund_pending'
+    });
+    await Users.updateOne(
+      { _id: user._id },
+      { $set: { [config.userFields.stripeSubscriptionID]: 'sub_test' } }
+    );
+    const refund = sinon
+      .stub(stripe.refunds, 'create')
+      .resolves({ status: 'pending' });
+    const cancel = sinon.stub(stripe.subscriptions, 'del').resolves({});
+    t.teardown(() => {
+      refund.restore();
+      cancel.restore();
+    });
+
+    const res = await web
+      .delete('/en/my-account')
+      .set('Accept', 'application/json')
+      .send({ password });
+    t.is(res.status, 200);
+    t.true(refund.calledOnce);
+    t.true(cancel.calledOnceWith('sub_test'));
+    t.falsy(await Domains.exists({ _id: domain._id }));
+    const fresh = await Users.findById(user._id).lean().exec();
+    t.true(fresh[config.userFields.isRemoved]);
+  }
+);

@@ -18,6 +18,20 @@
 The email includes the service result, current status, PM2 findings, and logs from the failing run. The SMS is short and does not include process output or logs. A sustained PM2 problem also opens an incident on the public status page for the affected service. It closes automatically after PM2 has recovered.
 
 
+## Processes that are down are started again
+
+PM2 restarts a process that crashes. It gives up on one that crashes too often in a row, which it then lists as errored, and it leaves a stopped process stopped. The health check starts these again as soon as it finds them:
+
+| What it finds                              | What it runs                                                                   |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| An errored or stopped process              | `pm2 restart <id>`, for that process only, so healthy instances are left alone |
+| A process of `pm2 save` that is not listed | `pm2 resurrect`, which starts only the saved processes that are not listed     |
+
+The alert still goes out. It says for each process whether it is online again, or that it could not be started and is still errored. A process that keeps failing is tried again at every check, every 10 minutes.
+
+To keep a process stopped on purpose, mark planned maintenance first (see below). The check does not run while the marker is there.
+
+
 ## Processes that are online and not working
 
 PM2 can list every process as online while none of them does its work. Two checks cover that. Each ends the health check with an exit status of its own, which the SMS shows as `ExitStatus`.
@@ -25,7 +39,7 @@ PM2 can list every process as online while none of them does its work. Two check
 | ExitStatus | Check                      | What it means                                                                                     |
 | ---------- | -------------------------- | ------------------------------------------------------------------------------------------------- |
 | 1          | PM2 itself                 | A process is missing, stopped, errored, or the list differs from `pm2 save`                       |
-| 3          | CPU or memory limit on PM2 | `pm2-deploy.service` had a CPU quota or a memory limit, which the check lifts when it finds it     |
+| 3          | CPU or memory limit on PM2 | `pm2-deploy.service` had a CPU quota or a memory limit, which the check lifts when it finds it    |
 | 4          | Mail probe                 | A real mailbox cannot sign in over IMAP, or the message it sends itself over SMTP does not arrive |
 
 ### CPU or memory limit
@@ -38,8 +52,8 @@ Lifting a limit with `systemctl set-property` does not last while such a file is
 
 `/usr/local/bin/pm2-lift-limits.sh` removes every drop-in of PM2 that sets a limit or a priority (and the priorities once given to sshd and the admin users' sessions), lifts what is still applied without restarting PM2, and exits 1 while a limit is left. It runs:
 
-- in `node.yml`, on every Node.js server
-- from the health check, as soon as it finds a limit. The alert still goes out and lists what was removed.
+* in `node.yml`, on every Node.js server
+* from the health check, as soon as it finds a limit. The alert still goes out and lists what was removed.
 
 Run only this on every Node.js server:
 

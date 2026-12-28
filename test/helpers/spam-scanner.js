@@ -475,6 +475,27 @@ test("the MX server's authentication results go to the scan, inbound only", asyn
   t.is(tasks[1].options.authenticationResults, undefined);
 });
 
+test('SPF checked against an inbound relay does not go to the scan', async (t) => {
+  const tasks = [];
+  spamScanner.getPool().run = async (task) => {
+    tasks.push(task);
+    return { isSpam: false };
+  };
+
+  await spamScanner.scan(HAM, {
+    session: {
+      ...session,
+      ...UNAUTHENTICATED,
+      spf: { status: { result: 'fail' }, domain: 'sender.example' },
+      isInboundRelay: true
+    },
+    client
+  });
+  const { spf, dmarc } = tasks[0].options.authenticationResults;
+  t.is(spf.status.result, 'none');
+  t.is(dmarc.status.result, 'none');
+});
+
 test('a From domain the MX server could not authenticate counts toward the score', async (t) => {
   captureSpamScannerLog(t);
   const raw = message([
@@ -730,6 +751,39 @@ test('the main thread reads an image a worker sends for its QR codes, in graysca
   t.is(after.width, 40);
   t.is(await spamScanner.decodeImage(new Uint8Array(0)), null);
   t.is(await spamScanner.decodeImage('image'), null);
+});
+
+test('the main thread reads only JPEG, PNG and WebP images for QR codes, never GIF, TIFF, AVIF or SVG', async (t) => {
+  const sharp = require('sharp');
+  const image = (format) =>
+    sharp({
+      create: { width: 40, height: 30, channels: 3, background: '#000' }
+    })
+      [format]()
+      .toBuffer();
+  const svg = Buffer.from(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30"/></svg>'
+  );
+  const [jpeg, png, webp, gif, tiff, avif] = await Promise.all(
+    ['jpeg', 'png', 'webp', 'gif', 'tiff', 'avif'].map((format) =>
+      image(format)
+    )
+  );
+
+  // (one at a time: two are read at once at most)
+  for (const buffer of [jpeg, png, webp]) {
+    const decoded = await spamScanner.decodeImage(buffer);
+    t.is(decoded?.width, 40);
+  }
+
+  for (const buffer of [gif, tiff, avif, svg]) {
+    t.is(await spamScanner.decodeImage(buffer), null);
+  }
+
+  // (sharp itself reads an SVG: its loaders for GIF, TIFF and AVIF are
+  // already turned off in a process that loads helpers/open-graph-image)
+  const metadata = await sharp(svg).metadata();
+  t.is(metadata.format, 'svg');
 });
 
 test('a QR code in a WebP image is read through the main thread', async (t) => {
@@ -1335,8 +1389,13 @@ async function withSlowModel(t, delay = 5000) {
 
 test('a scan that takes too long is not waited for, is stopped after three time limits, and the server does not stall', async (t) => {
   await withSlowModel(t);
-  config.spamScanner.timeout = 1000;
   const pool = spamScanner.getPool();
+  // (its worker has loaded the classifier: on a busy computer that alone can
+  //  take longer than the time limits below)
+  t.truthy(
+    await spamScanner.scan(hamNumber(0), { session, client, llm: false })
+  );
+  config.spamScanner.timeout = 1000;
 
   // (the main thread keeps running while the worker is busy)
   let ticks = 0;

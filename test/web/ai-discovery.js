@@ -132,3 +132,20 @@ test('home page links the API catalog and llms.txt from <head>', async (t) => {
     /<link rel="alternate" href="[^"]+\/llms\.txt" type="text\/markdown"/
   );
 });
+
+test('the API reference states the authentication of every operation', async (t) => {
+  const res = await t.context.web.get('/api-spec.json');
+  t.is(res.status, 200);
+  const methods = new Set(['get', 'post', 'put', 'patch', 'delete']);
+  const open = [];
+  for (const [path, operations] of Object.entries(JSON.parse(res.text).paths)) {
+    for (const [method, { security }] of Object.entries(operations)) {
+      if (!methods.has(method)) continue;
+      t.true(Array.isArray(security), `${method} ${path}`);
+      if (security?.length === 0) open.push(`${method} ${path}`);
+    }
+  }
+
+  // (an empty list is an endpoint that needs none)
+  t.deepEqual(open, ['get /v1/mail-route']);
+});

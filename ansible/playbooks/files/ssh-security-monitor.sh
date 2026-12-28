@@ -18,7 +18,7 @@ set -o pipefail
 HOSTNAME="$(hostname)"
 HOST_IP="$(hostname -I | awk '{print $1}')"
 TIMESTAMP="$(date '+%Y-%m-%d %H:%M:%S %Z')"
-LOG_FILE="/var/log/auth.log"
+CHECK_TIME="$(date +%s)"
 MONITOR_LOG="/var/log/ssh-security-monitor.log"
 ACTIVITY_LOG="/var/log/ssh-activity.log"
 # (in /run, which only root can write: a file a local user made in /var/lock,
@@ -169,28 +169,23 @@ get_last_check() {
 
 # Update last check timestamp
 update_last_check() {
-    date +%s > "$LAST_CHECK_FILE"
+    echo "$CHECK_TIME" > "$LAST_CHECK_FILE"
 }
 
 # Get new log entries since last check
+# (up to the time this run started, where the next one continues, so that no
+#  entry is skipped and none is read twice)
 get_new_entries() {
     local last_check=$(get_last_check)
-    local current_time=$(date +%s)
 
     if [ "$last_check" -eq 0 ]; then
         # First run - check last 10 minutes
-        last_check=$((current_time - 600))
+        last_check=$((CHECK_TIME - 600))
     fi
 
-    # Convert to date format for grep
-    local start_date=$(date -d "@$last_check" '+%b %_d %H:%M:%S' 2>/dev/null || date '+%b %_d %H:%M:%S')
-
-    # Get entries since last check
-    awk -v start="$start_date" '
-        BEGIN { found=0 }
-        $0 ~ start { found=1 }
-        found { print }
-    ' "$LOG_FILE" 2>/dev/null || echo ""
+    # (sshd-session logs the logins in OpenSSH 9.8 and later)
+    journalctl --no-pager -q -o short --since "@$last_check" --until "@$CHECK_TIME" \
+        -t sshd -t sshd-session -t sudo -t su 2>/dev/null
 }
 
 # Analyze successful SSH logins
@@ -275,13 +270,13 @@ analyze_recent_commands() {
     local last_check=$(get_last_check)
 
     # Get sudo commands from auth.log
-    local sudo_commands=$(echo "$new_entries" | grep -E "sudo:.*COMMAND=" || true)
+    local sudo_commands=$(echo "$new_entries" | grep -E "sudo(\[[0-9]+\])?:.*COMMAND=" || true)
 
     if [ -n "$sudo_commands" ]; then
         log_activity "SUDO COMMANDS EXECUTED:"
         while IFS= read -r line; do
             # Extract user (word after "sudo:")
-            local user=$(echo "$line" | sed -n 's/.*sudo:[[:space:]]*\([^[:space:]]*\).*/\1/p')
+            local user=$(echo "$line" | sed -nE 's/^.{15} [^ ]+ sudo(\[[0-9]+\])?:[[:space:]]*([^[:space:]]+).*/\2/p')
             [ -z "$user" ] && user="unknown"
             # Extract full command (everything after COMMAND=)
             local command=$(echo "$line" | sed -n 's/.*COMMAND=\(.*\)/\1/p')
@@ -349,7 +344,7 @@ analyze_recent_commands() {
     fi
 
     # Get su usage
-    local su_usage=$(echo "$new_entries" | grep -E "su:.*session (opened|closed)" || true)
+    local su_usage=$(echo "$new_entries" | grep -E " su(\[[0-9]+\])?:.*session (opened|closed)" || true)
     if [ -n "$su_usage" ]; then
         log_activity "SU USAGE:"
         while IFS= read -r line; do

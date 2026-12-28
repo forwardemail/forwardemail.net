@@ -303,6 +303,10 @@ async function loadCharts(reset = false) {
   } catch (err) {
     logger.error(err);
 
+    // (so that the next refresh that works draws the table again, also when
+    // its data did not change)
+    hash = null;
+
     // Show error message
     $('#reports-table').html(`
       <div class="text-center py-4 text-danger">

@@ -675,7 +675,12 @@ async function processImipMessage(imipData, options = {}) {
     }
   }
 
-  const existingInvite = await CalendarInvites.findOne(query);
+  // (a message for an occurrence of a series is queued beside the others: it
+  // neither replaces the one for the series nor is replaced by it)
+  query.recurrenceId = null;
+  const existingInvite = imipData.recurrenceId
+    ? null
+    : await CalendarInvites.findOne(query);
 
   if (existingInvite) {
     // a pending message from the organizer is not replaced by one that is not
@@ -747,9 +752,17 @@ async function processImipMessage(imipData, options = {}) {
     organizerVerified: options.organizerVerified === true
   };
 
+  if (imipData.recurrenceId) {
+    inviteData.recurrenceId = imipData.recurrenceId;
+  }
+
   // Store raw ICS for methods that need the full data
+  // (a REPLY needs it for the occurrences that it answers)
   if (
-    ['REQUEST', 'CANCEL', 'ADD', 'COUNTER', 'DECLINECOUNTER'].includes(method)
+    ['REQUEST', 'CANCEL', 'ADD', 'COUNTER', 'DECLINECOUNTER'].includes(
+      method
+    ) ||
+    (method === 'REPLY' && imipData.recurrenceId)
   ) {
     inviteData.rawIcs = imipData.raw;
   }

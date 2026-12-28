@@ -156,3 +156,46 @@ test('the new mailbox form greys out storage only while a vanity domain is picke
   t.false(onOwn.storage.disabled);
   t.true(onOwn.hint.classList.contains('d-none'));
 });
+
+test('a free account with a domain of its own can still pick a vanity domain', async (t) => {
+  const { web, vanity, user } = t.context;
+  await Users.updateOne({ _id: user._id }, { $set: { plan: 'free' } });
+  const own = await t.context.domainFactory
+    .withState({
+      name: `own-${randomUUID()}.example.com`,
+      members: [{ user: user._id, group: 'admin' }],
+      plan: 'free',
+      skip_verification: true
+    })
+    .create();
+
+  const res = await web.get(
+    `/en/my-account/domains/aliases/new?domain=${vanity.name}`
+  );
+  t.is(res.status, 200);
+  const { document } = new JSDOM(res.text).window;
+  const select = document.querySelector('#select-alias-domain');
+  t.true(select.options[select.selectedIndex].text.includes(vanity.name));
+  t.is(document.querySelector('input[type="hidden"][name="domain"]'), null);
+
+  // the Upgrade buttons of the navbar are still for its own domain, which
+  // the public pages also link
+  const upgrade = `/en/my-account/domains/${own.name}/billing?plan=enhanced_protection`;
+  t.truthy(document.querySelector(`nav a[href="${upgrade}"]`));
+  const faq = await web.get('/en/faq');
+  t.is(faq.status, 200);
+  t.true(faq.text.includes(`/en/faq?domain=${own.name}`));
+});
+
+test('the Logs button of a free account opens the upgrade dialog', async (t) => {
+  const { web, user } = t.context;
+  await Users.updateOne({ _id: user._id }, { $set: { plan: 'free' } });
+  const res = await web
+    .get('/en/my-account/analytics')
+    .set('Accept', 'text/html');
+  t.is(res.status, 200);
+  const { document } = new JSDOM(res.text).window;
+  const button = document.querySelector('[data-target="#modal-upgrade-logs"]');
+  t.truthy(button);
+  t.truthy(document.querySelector(button.dataset.target));
+});

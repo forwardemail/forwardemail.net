@@ -90,7 +90,6 @@ module.exports = {
       'node test/sieve/integration-unit.js'
     ),
     testUpdateSnapshots: series('nps pretest', 'ava --update-snapshots'),
-    testSieveAva: 'ava test/sieve/auth.js test/sieve/integration.js',
     testCustomerSupportAi:
       'NODE_ENV=test node node_modules/.pnpm/ava@5.3.1/node_modules/ava/entrypoints/cli.mjs test/customer-support-ai'
   }

@@ -152,7 +152,9 @@ function queueFreePlanIntro(client, addresses, rootDomain) {
 
 function parseFilter(address) {
   address = parseAddresses(address)[0];
-  return address.includes('+') ? address.split('+')[1].split('@')[0] : '';
+  const index = address.indexOf('+');
+  // (all of it, e.g. "shop+2024" of "user+shop+2024@example.com")
+  return index === -1 ? '' : address.slice(index + 1, address.lastIndexOf('@'));
 }
 
 // <https://github.com/pdl/regexp-capture-interpolation/blob/fbe04423b37699c2d653d9bc57b085c24dfe1c75/lib/index.js#L92>
@@ -684,6 +686,7 @@ async function getForwardingAddresses(
   }
 
   let isFreePlanDomain = true;
+  let isPastDue = false;
 
   if (verifications.length > 0 && username) {
     if (verifications.length > 1)
@@ -708,6 +711,7 @@ async function getForwardingAddresses(
     // if it was not empty then it was not a free domain
     if (!_.isEmpty(body)) isFreePlanDomain = false;
     if (isSANB(body.domain_id)) domainId = body.domain_id;
+    if (body.is_past_due) isPastDue = true;
 
     // body = {
     //   has_imap: boolean,
@@ -759,12 +763,24 @@ async function getForwardingAddresses(
   const record = validRecords.join(',').replace(/,+/g, ',').trim();
 
   // if the record was blank then throw an error
-  if (!isSANB(record) && !hasIMAP)
+  if (!isSANB(record) && !hasIMAP) {
+    // (the sender retries, so the mail arrives once the domain is paid for)
+    if (isPastDue)
+      throw new SMTPError(
+        `${address} is temporarily unavailable, please try again later`,
+        {
+          responseCode: 421,
+          bounceCategory: 'policy',
+          ignore_hook: true,
+          notConfigured: true
+        }
+      );
     throw new SMTPError(`${address} does not exist`, {
       responseCode: 550,
       ignore_hook: true,
       notConfigured: true
     });
+  }
 
   // e.g. user@example.com => user@gmail.com
   // record = "forward-email=hello:user@gmail.com"

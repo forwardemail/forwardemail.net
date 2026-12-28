@@ -489,7 +489,8 @@ async function remove(ctx) {
   }
 
   // Authorization: resolve the caller's alias and verify ownership
-  const { alias_id } = ctx.request.body || ctx.query || {};
+  // (the body is an empty object when a request has none)
+  const alias_id = ctx.request.body?.alias_id || ctx.query.alias_id;
   const { aliasId } = await resolveAliasAndUser(ctx, alias_id);
 
   if (doc.alias.toString() !== aliasId.toString()) {
@@ -509,7 +510,8 @@ async function remove(ctx) {
  * Useful for logout/account-deletion flows.
  */
 async function removeAll(ctx) {
-  const { alias_id } = ctx.request.body || ctx.query || {};
+  // (the body is an empty object when a request has none)
+  const alias_id = ctx.request.body?.alias_id || ctx.query.alias_id;
   const { aliasId } = await resolveAliasAndUser(ctx, alias_id);
 
   const result = await PushTokens.deleteMany({ alias: aliasId }).exec();

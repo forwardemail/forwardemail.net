@@ -114,7 +114,6 @@ async function onCopy(connection, mailboxId, update, session, fn) {
         }
       );
 
-    const sourceIds = [];
     const sourceUid = [];
     const destinationUid = [];
     const entries = [];
@@ -183,12 +182,12 @@ async function onCopy(connection, mailboxId, update, session, fn) {
     const sql = builder.build({
       type: 'select',
       table: 'Messages',
+      // (each message is read whole only when it is copied, see below)
+      fields: ['_id'],
       condition,
       // sort required for IMAP UIDPLUS (skip for single message)
       sort: isSingleMessage ? undefined : 'uid'
     });
-
-    let { uidNext } = targetMailbox;
 
     const messages = isSingleMessage
       ? (() => {
@@ -197,14 +196,56 @@ async function onCopy(connection, mailboxId, update, session, fn) {
         })()
       : session.db.prepare(sql.query).all(sql.values);
 
+    //
+    // One message at a time: all of them at once held the headers, text and
+    // body structure of every message copied in memory
+    //
+    const readMessage = session.db.prepare(
+      'select * from Messages where _id = $id;'
+    );
+    const setCopied = session.db.prepare(
+      'update Messages set copied = 1 where _id = $id;'
+    );
+    // eslint-disable-next-line no-inner-declarations
+    function* readMessages() {
+      for (const { _id: id } of messages) {
+        const message = readMessage.get({ id });
+        if (message) yield message;
+      }
+    }
+
     if (messages.length > 0)
       session.db
         .transaction((messages) => {
+          // (read again here: requests that run at the same time have all
+          // read the mailbox above before any of them wrote to it, and
+          // would give their messages the same uids)
+          const target = session.db
+            .prepare(
+              'select uidNext, modifyIndex from Mailboxes where _id = $id;'
+            )
+            .get({ id: targetMailbox._id.toString() });
+          // (the mailbox was deleted meanwhile)
+          if (!target)
+            throw new IMAPError(
+              i18n.translate(
+                'IMAP_MAILBOX_DOES_NOT_EXIST',
+                session.user.locale
+              ),
+              {
+                imapResponse: 'TRYCREATE'
+              }
+            );
+
+          let { uidNext } = target;
+          const modifyIndex = target.modifyIndex + 1;
+
           for (const m of messages) {
             // don't copy in bulk so it doesn't get out of incremental uid sync
             const _id = new mongoose.Types.ObjectId();
             sourceUid.push(m.uid);
-            sourceIds.push(m._id);
+            // (one statement for all of them is refused past 32,766 ids)
+            setCopied.run({ id: m._id });
             destinationUid.push(uidNext);
 
             // copy the message and generate new id
@@ -225,7 +266,7 @@ async function onCopy(connection, mailboxId, update, session, fn) {
                   : 0)
             ).toISOString();
             // Use incremented modifyIndex so CONDSTORE clients detect new messages
-            m.modseq = targetMailbox.modifyIndex + 1;
+            m.modseq = modifyIndex;
             m.junk = targetMailbox.specialUse === '\\Junk';
             m.remoteAddress = session.remoteAddress;
             m.transaction = 'COPY';
@@ -284,25 +325,6 @@ async function onCopy(connection, mailboxId, update, session, fn) {
             });
           }
 
-          // set all existing messages as copied
-          {
-            const sql = builder.build({
-              type: 'update',
-              table: 'Messages',
-              condition: {
-                _id: {
-                  $in: sourceIds
-                }
-              },
-              modifier: {
-                $set: {
-                  copied: true
-                }
-              }
-            });
-            session.db.prepare(sql.query).run(sql.values);
-          }
-
           // store on target mailbox the final value of `uidNext` and `modifyIndex`
           {
             const sql = builder.build({
@@ -314,14 +336,14 @@ async function onCopy(connection, mailboxId, update, session, fn) {
               modifier: {
                 $set: {
                   uidNext,
-                  modifyIndex: targetMailbox.modifyIndex + 1
+                  modifyIndex
                 }
               }
             });
             session.db.prepare(sql.query).run(sql.values);
           }
         })
-        .immediate(messages);
+        .immediate(readMessages());
 
     // update quota if copied messages
     if (copiedMessages > 0 && copiedStorage > 0) {

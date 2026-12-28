@@ -362,7 +362,7 @@
             value: '1'
             state: present
             reload: true
-            sysctl_file: /etc/sysctl.d/99-mongodb.conf
+            sysctl_file: /etc/sysctl.d/99-zz-mongodb.conf
 
         - name: Verify active MongoDB swappiness
           command: sysctl -n vm.swappiness
@@ -1308,7 +1308,8 @@
     - name: Verify MongoDB authentication is enabled
       shell: |
         # Try to run a command without authentication - should fail
-        if /usr/local/bin/mongosh --quiet --tls --tlsCAFile /etc/mongodb/ssl/ca.pem --host localhost:{{ lookup('env', 'MONGO_PORT') | default('27017', true) }} --eval "db.adminCommand('listDatabases')" admin 2>&1 | grep -q "Authentication failed"; then
+        # (the certificate names the public host, not localhost)
+        if /usr/local/bin/mongosh --quiet --tls --tlsAllowInvalidHostnames --tlsCAFile /etc/mongodb/ssl/ca.pem --host localhost:{{ lookup('env', 'MONGO_PORT') | default('27017', true) }} --eval "db.adminCommand('listDatabases')" admin 2>&1 | grep -q "requires authentication"; then
           echo "Authentication is properly enabled"
           exit 0
         else
@@ -1421,14 +1422,16 @@
 
     # (in a directory only root can write, made for it: a file another user
     #  left at a fixed path in /tmp would otherwise be unzipped and its
-    #  installer run as root, also when the download failed)
+    #  installer run as root, also when the download failed; and only the
+    #  version that the checksum is of)
     - name: Install AWS CLI
       shell: |
         set -euo pipefail
         if ! command -v aws &> /dev/null; then
           dir="$(mktemp -d)"
           trap 'rm -rf "$dir"' EXIT
-          curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "$dir/awscliv2.zip"
+          curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-2.44.6.zip" -o "$dir/awscliv2.zip"
+          echo "b708499fae77c88d3ba061ca06ac1b0391f2a743b5f23f1f727a78dff33b5b42  $dir/awscliv2.zip" | sha256sum -c -
           unzip -q "$dir/awscliv2.zip" -d "$dir"
           "$dir/aws/install"
         fi

@@ -12,11 +12,15 @@ const validationErrorTransform = require('mongoose-validation-error-transform');
 mongoose.Error.messages = require('@ladjs/mongoose-error-messages');
 
 const Calendars = require('#models/calendars');
+const getEventEnd = require('#helpers/get-event-end');
 const {
   dummyProofModel,
   dummySchemaOptions,
   sqliteVirtualDB
 } = require('#helpers/mongoose-to-sqlite');
+// (bounds the time that ical.js takes for the time zones of an event)
+// eslint-disable-next-line import/no-unassigned-import
+require('#helpers/recurrence-budget');
 
 // TODO: note that there is a bug with timezone for recurring events
 // <https://github.com/jens-maus/node-ical/pull/231>
@@ -263,18 +267,16 @@ const CalendarEvents = new mongoose.Schema(
         //
         const primary = vevent || vtodo;
         if (primary) {
+          // (`null` clears the date of an update that no longer has one)
           const dtstart = primary.getFirstPropertyValue('dtstart');
-          if (dtstart && dtstart instanceof ICAL.Time) {
-            this.dtstart = dtstart.toJSDate();
-          }
+          this.dtstart =
+            dtstart instanceof ICAL.Time ? dtstart.toJSDate() : null;
 
-          // VEVENT uses DTEND, VTODO uses DUE
-          const dtend =
-            primary.getFirstPropertyValue('dtend') ||
-            primary.getFirstPropertyValue('due');
-          if (dtend && dtend instanceof ICAL.Time) {
-            this.dtend = dtend.toJSDate();
-          }
+          // VEVENT uses DTEND (or DURATION), VTODO uses DUE
+          const dtend = vevent
+            ? getEventEnd(vevent)
+            : primary.getFirstPropertyValue('due');
+          this.dtend = dtend instanceof ICAL.Time ? dtend.toJSDate() : null;
 
           // Check for recurrence rules
           const hasRrule = primary.getFirstProperty('rrule');
