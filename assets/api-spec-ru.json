@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Настройки наших почтовых приложений (например, тема или подпись) хранятся в `settings.preferences`, чтобы они были на каждом устройстве, где выполнен вход в псевдоним. Каждая — строка длиной до 32 768 символов с именем из строчных букв, цифр и подчёркиваний; меняются только отправленные, `null` удаляет одну, а ключи и пароли отклоняются.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Карта псевдонимов и меток, созданная по ключевому слову.",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Настройки наших почтовых приложений (например, тема или подпись) хранятся в `settings.preferences`, чтобы они были на каждом устройстве, где выполнен вход в псевдоним. Каждая — строка длиной до 32 768 символов с именем из строчных букв, цифр и подчёркиваний; меняются только отправленные, `null` удаляет одну, а ключи и пароли отклоняются.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

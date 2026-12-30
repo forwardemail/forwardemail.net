@@ -358,6 +358,8 @@ Ja.  Native apper er tilgjengelige for skrivebord og mobil, bygget fra det samme
 
 Alle utgivelsesversjoner publiseres på GitHub på <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, og på nedlastingssiden kan du verifisere sjekksummene for utgivelsene mot `SHA256SUMS.txt`.
 
+Innstillingene dine (for eksempel tema, språk, e-postsignatur og hvordan e-post leses og skrives) lagres i kontoen din, slik at alle enheter du logger inn på, har dem. Hvis en enhet skal beholde sine egne innstillinger, velger du **Bare denne enheten** under Innstillinger → Generelt → Synkroniser innstillinger. PGP-nøkler, passord, maler, oppsett og tekststørrelse synkroniseres aldri.
+
 Appene og webmailen vår fungerer også med de andre e-postkontoene dine (Gmail, Outlook, Yahoo, iCloud, Fastmail eller hvilken som helst IMAP- og SMTP-leverandør), med kalendere og kontakter, ved siden av Forward Email-kontoen din. De kobler seg fra enheten din rett til leverandøren, så passordet og e-posten derfra aldri når serverne våre. I en nettleser når webmailen andre leverandører via <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">nettleserutvidelsen</a> vår (Chrome, Edge, Brave, Vivaldi og Firefox) sammen med skrivebordsappen vår på samme datamaskin; uten dem logger den bare på Forward Email-kontoer. En valgfri AI-assistent er innebygd: den er av til du slår den på, du velger din egen leverandør (OpenAI, Anthropic, Google, Groq og andre, eller en modell på din egen datamaskin med Ollama eller LM Studio), og e-posten går rett fra enheten din til leverandøren du valgte, aldri gjennom serverne våre.
 
 ### Har dere en terminalapp {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Vennligst ikke rapporter meldingen som spam, men videresend den til vårt manuel
 **E-postadressen for å videresende spam til er:** <abuse@forwardemail.net>
 
 I vår [webmail](https://mail.forwardemail.net) og våre [apper](/download) kan du bruke **Rapporter søppelpost**, som gjør dette for deg. Rapporter trener søppelpostfilteret vårt og teller mot avsenderen: en avsender som flere av kundene våre rapporterer, settes på [nektelisten](#do-you-have-a-denylist) en stund.
+
+På nettstedet vårt sender **Rapporter søppelpost** på en melding under Min konto → Logger detaljene til misbruksteamet vårt.
 
 Hvis en e-post du ønsket, havnet i Spam-mappen din, flytt den tilbake til innboksen. Hvis en avsender forteller deg at e-posten deres til deg ble utsatt som søppelpost, <a href="/help">kontakt oss</a>.
 

@@ -64,6 +64,8 @@ module.exports = {
     // <https://github.com/kentcdodds/nps-utils/issues/24>
     pretest: series(
       'node scripts/check-node-version.js',
+      // The secret scan of CI, so a finding is seen before it is pushed
+      'node scripts/secret-scan.js',
       concurrent.nps('lint', 'build-test')
     ),
 

@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "E-posta uygulamalarımızın ayarları (tema veya e-posta imzası gibi) `settings.preferences` içinde saklanır; böylece takma ada oturum açmış her cihazda bulunur. Her biri; küçük harf, rakam ve alt çizgiden oluşan bir ad altında en çok 32.768 karakterlik bir dizedir; yalnızca gönderilenler değişir, `null` birini kaldırır, anahtarlar ve parolalar reddedilir.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Anahtar kelimeye göre anahtarlanmış takma ad etiket haritası",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "E-posta uygulamalarımızın ayarları (tema veya e-posta imzası gibi) `settings.preferences` içinde saklanır; böylece takma ada oturum açmış her cihazda bulunur. Her biri; küçük harf, rakam ve alt çizgiden oluşan bir ad altında en çok 32.768 karakterlik bir dizedir; yalnızca gönderilenler değişir, `null` birini kaldırır, anahtarlar ve parolalar reddedilir.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

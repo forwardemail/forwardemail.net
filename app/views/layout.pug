@@ -126,6 +126,72 @@ html.h-100.no-js(
     block footer
       include _footer
 
+    //- The apps, offered once in a visit to a visitor who is not on a phone:
+    //- a QR code that sends the phone that scans it to its store (see
+    //- config/web.js). Closed by Bootstrap's own alert, with no script here.
+    if appQrOffer
+      //- (.fe-surface-light: light in the light scheme and dark in the dark
+      //- one, as the cards of the site are)
+      #fe-app-qr.fe-app-qr.fe-surface-light.alert.alert-dismissible.shadow.fade.show.d-none.d-lg-block.d-print-none(
+        role="complementary",
+        aria-label=t("Scan to get the app on your phone")
+      )
+        button.close.fe-app-qr__close(
+          type="button",
+          data-dismiss="alert",
+          aria-label=t("Close")
+        )
+          span(aria-hidden="true") &times;
+        a.d-block(href=l("/download?auto_detect=1"))
+          img.fe-app-qr__code(
+            src=appQrOffer,
+            alt=t("Scan to get the app on your phone"),
+            width=120,
+            height=120
+          )
+        strong.d-block.mt-2= t("Scan to get the app on your phone")
+        small.d-block= t("Point its camera at the code. It opens the App Store or Google Play.")
+        a.fe-app-qr__link.small(href=l("/download"))= t("See all downloads")
+
+    //- and on a narrow screen a bar at the bottom, beside the chat button,
+    //- as the app banners of phones are: the app, where it comes from, one
+    //- button, and an X.  Closed by Bootstrap's own alert too.
+    if appOffer
+      #fe-app-bar.fe-app-bar.fe-surface-light.alert.alert-dismissible.shadow.fade.show.d-flex.d-lg-none.d-print-none(
+        role="complementary",
+        aria-label=t("Get the Forward Email app")
+      )
+        button.close.fe-app-bar__close(
+          type="button",
+          data-dismiss="alert",
+          aria-label=t("Close")
+        )
+          span(aria-hidden="true") &times;
+        img.fe-app-bar__icon(
+          src=manifest("img/logo-square-30-30.svg"),
+          width=40,
+          height=40,
+          alt=""
+        )
+        //- (the name of the app and where it comes from, as short as a
+        //- store's own banner, so it stays on one row on a small phone)
+        .fe-app-bar__text
+          strong.d-block.notranslate Forward Email
+          if appOffer.url
+            small.d-block.notranslate= appOffer.name
+          else
+            small.d-block= t("Get the Forward Email app")
+        if appOffer.url
+          a.fe-app-bar__action.btn.btn-primary.btn-sm(
+            href=appOffer.url,
+            target="_blank",
+            rel="noopener noreferrer"
+          )= t("Install")
+        else
+          a.fe-app-bar__action.btn.btn-primary.btn-sm(
+            href=l("/download?auto_detect=1")
+          )= t("Download")
+
     //- chat
     a.fixed-bottom.mb-2.mr-2.btn.btn-primary.rounded-lg.text-center.no-js.d-print-none(
       href="https://matrix.to/#/#forwardemail:matrix.org",

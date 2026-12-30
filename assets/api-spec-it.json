@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Le impostazioni delle nostre app di posta (come il tema o la firma) sono conservate in `settings.preferences`, così ogni dispositivo che ha effettuato l’accesso all’alias le ha. Ognuna è una stringa di al massimo 32.768 caratteri sotto un nome composto da lettere minuscole, numeri e trattini bassi; cambiano solo quelle inviate, `null` ne rimuove una, e chiavi e password vengono rifiutate.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Mappa delle etichette degli alias codificata per parola chiave",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Le impostazioni delle nostre app di posta (come il tema o la firma) sono conservate in `settings.preferences`, così ogni dispositivo che ha effettuato l’accesso all’alias le ha. Ognuna è una stringa di al massimo 32.768 caratteri sotto un nome composto da lettere minuscole, numeri e trattini bassi; cambiano solo quelle inviate, `null` ne rimuove una, e chiavi e password vengono rifiutate.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

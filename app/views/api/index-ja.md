@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+エイリアスの認証情報を使う場合、このエンドポイントは代わりにそのエイリアスの設定を更新します。設定はネストした `settings` オブジェクトとして送信します。 当社のメールアプリの設定（テーマやメール署名など）は `settings.preferences` に保存され、エイリアスにサインインしたすべてのデバイスで使えます。 それぞれは小文字・数字・アンダースコアの名前を持つ最大 32,768 文字の文字列です。送信したものだけが変更され、`null` で削除でき、鍵やパスワードは拒否されます。
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## エイリアス連絡先 (CardDAV) {#alias-contacts-carddav}
 

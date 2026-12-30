@@ -310,6 +310,17 @@ mixin logAddress(address)
                       target="_blank"
                     )
                       = t("Unsubscribe")
+                //- Report spam (#657), see report-log-spam.js
+                if getLogSpamReport(log, domains)
+                  li.list-inline-item
+                    form.ajax-form.confirm-prompt.d-inline-block(
+                      action=l(`/my-account/logs/${log.id}/report-spam`),
+                      method="POST",
+                      data-confirm-prompt-title=t("Report spam?"),
+                      data-confirm-prompt-html=t("Please confirm if you wish to report mail from <strong>%s</strong> as spam.", _.escape(getLogSpamReport(log, domains).sender))
+                    )
+                      button.btn.btn-warning.btn-sm(type="submit")
+                        = t("Report spam")
                 if log.err && log.err.name === 'DenylistError'
                   //- `log.err` is a Mixed field, so `log.err.message` may be
                   //- missing or non-string (e.g. for sanitized/oversized logs).

@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+별칭 자격 증명을 사용하면 이 엔드포인트는 대신 해당 별칭의 설정을 업데이트하며, 설정은 중첩된 `settings` 객체로 보냅니다. 당사 메일 앱의 설정(테마나 이메일 서명 등)은 `settings.preferences`에 보관되어 별칭에 로그인한 모든 기기에서 사용할 수 있습니다. 각 항목은 소문자, 숫자, 밑줄로 된 이름을 가진 최대 32,768자의 문자열입니다. 보낸 항목만 변경되고, `null`은 항목을 제거하며, 키와 비밀번호는 거부됩니다.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## 별칭 연락처 (CardDAV) {#alias-contacts-carddav}
 

@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Inställningarna för våra e-postappar (till exempel tema eller e-postsignatur) sparas i `settings.preferences`, så att varje enhet som är inloggad på aliaset har dem. Var och en är en sträng på upp till 32 768 tecken under ett namn av små bokstäver, siffror och understreck; bara de som skickas ändras, `null` tar bort en, och nycklar och lösenord avvisas.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Aliasetikettkarta nyckelad med nyckelord",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Inställningarna för våra e-postappar (till exempel tema eller e-postsignatur) sparas i `settings.preferences`, så att varje enhet som är inloggad på aliaset har dem. Var och en är en sträng på upp till 32 768 tecken under ett namn av små bokstäver, siffror och understreck; bara de som skickas ändras, `null` tar bort en, och nycklar och lösenord avvisas.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

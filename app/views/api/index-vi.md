@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Với thông tin đăng nhập của bí danh, điểm cuối này sẽ cập nhật cài đặt của bí danh đó, được gửi dưới dạng đối tượng `settings` lồng nhau. Cài đặt của các ứng dụng thư của chúng tôi (như giao diện hoặc chữ ký thư) được lưu trong `settings.preferences`, để mọi thiết bị đã đăng nhập vào bí danh đều có. Mỗi cài đặt là một chuỗi tối đa 32.768 ký tự với tên gồm chữ thường, số và dấu gạch dưới; chỉ những cài đặt được gửi mới thay đổi, `null` xóa một cài đặt, còn khóa và mật khẩu bị từ chối.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Danh bạ Bí danh (CardDAV) {#alias-contacts-carddav}
 

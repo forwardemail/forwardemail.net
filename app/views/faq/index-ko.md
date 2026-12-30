@@ -358,6 +358,8 @@ catch-all 계정이나 와일드카드 계정으로 로그인하는 것은 아�
 
 모든 릴리스 빌드는 GitHub의 <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>에 게시되며, 다운로드 페이지에서 `SHA256SUMS.txt`와 대조해 릴리스 체크섬을 확인할 수 있습니다.
 
+설정(테마, 언어, 이메일 서명, 메일을 읽고 쓰는 방식 등)은 계정에 보관되므로 로그인하는 모든 기기에서 사용할 수 있습니다. 기기가 자체 설정을 유지하게 하려면 설정 → 일반 → 설정 동기화에서 **이 기기만**을 선택하세요. PGP 키, 비밀번호, 템플릿, 레이아웃, 글자 크기는 동기화되지 않습니다.
+
 저희 앱과 웹메일은 다른 이메일 계정(Gmail, Outlook, Yahoo, iCloud, Fastmail 또는 모든 IMAP·SMTP 제공업체)과 그 캘린더·연락처도 Forward Email 계정 옆에서 함께 사용할 수 있습니다. 앱은 기기에서 해당 제공업체로 바로 연결하므로, 그 비밀번호와 메일은 저희 서버에 절대 전달되지 않습니다. 브라우저에서는 웹메일이 <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">브라우저 확장 프로그램</a>(Chrome, Edge, Brave, Vivaldi, Firefox)과 같은 컴퓨터의 데스크톱 앱을 통해 다른 제공업체에 연결됩니다. 둘 다 없으면 Forward Email 계정에만 로그인할 수 있습니다. 선택형 AI 도우미도 내장되어 있습니다. 직접 켜기 전까지는 꺼져 있고, 제공업체는 직접 고르며(OpenAI, Anthropic, Google, Groq 등, 또는 Ollama나 LM Studio로 내 컴퓨터에서 실행하는 모델), 메일은 기기에서 선택한 제공업체로 바로 가며 저희 서버를 절대 거치지 않습니다.
 
 ### 터미널 앱이 있나요 {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Microsoft 365(이전 Office 365) 사용자가 메일박스와 일치하지 않�
 **스팸을 전달할 이메일 주소는:** <abuse@forwardemail.net>
 
 당사의 [웹메일](https://mail.forwardemail.net)과 [앱](/download)에서는 **스팸 신고**를 사용하면 이 작업이 자동으로 처리됩니다. 신고는 당사 스팸 필터를 학습시키고 발신자에게 불리하게 집계됩니다. 여러 고객이 신고한 발신자는 한동안 [거부 목록](#do-you-have-a-denylist)에 등록됩니다.
+
+당사 웹사이트에서는 내 계정 → 로그의 메시지에서 **스팸 신고**를 사용하면 해당 메시지의 세부 정보가 악용 대응 팀으로 전송됩니다.
 
 원하던 이메일이 Spam 폴더로 분류되었다면 받은편지함으로 다시 옮기세요. 발신자가 귀하에게 보낸 이메일이 스팸으로 보류되었다고 알려 오면 <a href="/help">문의해 주세요</a>.
 

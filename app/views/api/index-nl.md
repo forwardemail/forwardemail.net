@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Met aliasgegevens werkt dit endpoint in plaats daarvan de instellingen van die alias bij, verzonden als een genest `settings`-object. De instellingen van onze mailapps (zoals het thema of de e-mailhandtekening) worden bewaard in `settings.preferences`, zodat elk apparaat dat bij de alias is ingelogd ze heeft. Elk is een tekenreeks van maximaal 32.768 tekens onder een naam van kleine letters, cijfers en onderstrepingstekens; alleen de verzonden worden gewijzigd, `null` verwijdert er een, en sleutels en wachtwoorden worden geweigerd.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Alias Contacten (CardDAV) {#alias-contacts-carddav}
 

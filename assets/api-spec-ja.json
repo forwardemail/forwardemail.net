@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "当社のメールアプリの設定（テーマやメール署名など）は `settings.preferences` に保存され、エイリアスにサインインしたすべてのデバイスで使えます。 それぞれは小文字・数字・アンダースコアの名前を持つ最大 32,768 文字の文字列です。送信したものだけが変更され、`null` で削除でき、鍵やパスワードは拒否されます。",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "キーワードでキー付けされたエイリアスラベルマップ",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "当社のメールアプリの設定（テーマやメール署名など）は `settings.preferences` に保存され、エイリアスにサインインしたすべてのデバイスで使えます。 それぞれは小文字・数字・アンダースコアの名前を持つ最大 32,768 文字の文字列です。送信したものだけが変更され、`null` で削除でき、鍵やパスワードは拒否されます。",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

@@ -358,6 +358,8 @@ Ja.  Native Apps sind für Desktop und Mobilgeräte verfügbar, basieren auf dem
 
 Alle Release-Builds werden auf GitHub unter <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> veröffentlicht, und auf der Download-Seite können Sie die Prüfsummen der Releases anhand von `SHA256SUMS.txt` überprüfen.
 
+Ihre Einstellungen (etwa Design, Sprache, E-Mail-Signatur und wie E-Mails gelesen und geschrieben werden) werden in Ihrem Konto gespeichert, sodass jedes Gerät, auf dem Sie sich anmelden, sie hat. Soll ein Gerät seine eigenen Einstellungen behalten, wählen Sie **Nur dieses Gerät** unter Einstellungen → Allgemein → Einstellungen synchronisieren. PGP-Schlüssel, Passwörter, Vorlagen, das Layout und die Textgröße werden nie synchronisiert.
+
 Unsere Apps und unser Webmail funktionieren auch mit Ihren anderen E-Mail-Konten (Gmail, Outlook, Yahoo, iCloud, Fastmail oder jedem IMAP- und SMTP-Anbieter), samt Kalendern und Kontakten, neben Ihrem Forward Email-Konto. Sie verbinden sich von Ihrem Gerät direkt mit diesem Anbieter, sodass dessen Passwort und E-Mails nie unsere Server erreichen. Im Browser erreicht unser Webmail andere Anbieter über unsere <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">Browsererweiterung</a> (Chrome, Edge, Brave, Vivaldi und Firefox) zusammen mit unserer Desktop-App auf demselben Computer; ohne beide meldet es sich nur bei Forward Email-Konten an. Ein optionaler KI-Assistent ist eingebaut: Er ist aus, bis Sie ihn einschalten, Sie wählen Ihren eigenen Anbieter (OpenAI, Anthropic, Google, Groq und andere oder ein Modell auf Ihrem eigenen Computer mit Ollama oder LM Studio), und Ihre E-Mails gehen direkt von Ihrem Gerät zum gewählten Anbieter, nie über unsere Server.
 
 ### Haben Sie eine Terminal-App {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Bitte melden Sie die Nachricht nicht als Spam, sondern leiten Sie sie stattdesse
 **Die E-Mail-Adresse, an die Spam weitergeleitet werden soll, lautet:** <abuse@forwardemail.net>
 
 In unserem [Webmail](https://mail.forwardemail.net) und unseren [Apps](/download) können Sie **Spam melden** verwenden, das dies für Sie erledigt. Meldungen trainieren unseren Spamfilter und zählen gegen den Absender: Ein Absender, den mehrere unserer Kunden melden, wird für eine Weile auf die [Denylist](#do-you-have-a-denylist) gesetzt.
+
+Auf unserer Website sendet **Spam melden** bei einer Nachricht unter Mein Konto → Protokolle deren Details an unser Abuse-Team.
 
 Wenn eine erwünschte E-Mail in Ihrem Spam-Ordner abgelegt wurde, verschieben Sie sie zurück in Ihren Posteingang. Wenn Ihnen ein Absender mitteilt, dass seine E-Mail an Sie als Spam zurückgestellt wurde, <a href="/help">kontaktieren Sie uns</a> bitte.
 

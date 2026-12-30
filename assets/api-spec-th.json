@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "การตั้งค่าของแอปอีเมลของเรา (เช่น ธีมหรือลายเซ็นอีเมล) ถูกเก็บไว้ใน `settings.preferences` เพื่อให้ทุกอุปกรณ์ที่ลงชื่อเข้าใช้นามแฝงมีการตั้งค่าเดียวกัน แต่ละรายการเป็นสตริงไม่เกิน 32,768 อักขระ ภายใต้ชื่อที่เป็นตัวพิมพ์เล็ก ตัวเลข และขีดล่าง เฉพาะรายการที่ส่งมาเท่านั้นที่เปลี่ยน `null` จะลบรายการนั้น และกุญแจกับรหัสผ่านจะถูกปฏิเสธ",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "แผนที่ป้ายกำกับนามแฝงที่เชื่อมโยงด้วยคำหลัก",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "การตั้งค่าของแอปอีเมลของเรา (เช่น ธีมหรือลายเซ็นอีเมล) ถูกเก็บไว้ใน `settings.preferences` เพื่อให้ทุกอุปกรณ์ที่ลงชื่อเข้าใช้นามแฝงมีการตั้งค่าเดียวกัน แต่ละรายการเป็นสตริงไม่เกิน 32,768 อักขระ ภายใต้ชื่อที่เป็นตัวพิมพ์เล็ก ตัวเลข และขีดล่าง เฉพาะรายการที่ส่งมาเท่านั้นที่เปลี่ยน `null` จะลบรายการนั้น และกุญแจกับรหัสผ่านจะถูกปฏิเสธ",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

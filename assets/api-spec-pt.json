@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "As configurações dos nossos aplicativos de e-mail (como o tema ou a assinatura) são guardadas em `settings.preferences`, para que cada dispositivo conectado ao alias as tenha. Cada uma é uma string de até 32.768 caracteres sob um nome de letras minúsculas, números e sublinhados; só as enviadas mudam, `null` remove uma, e chaves e senhas são recusadas.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Mapa de rótulos de alias indexado por palavra-chave",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "As configurações dos nossos aplicativos de e-mail (como o tema ou a assinatura) são guardadas em `settings.preferences`, para que cada dispositivo conectado ao alias as tenha. Cada uma é uma string de até 32.768 caracteres sob um nome de letras minúsculas, números e sublinhados; só as enviadas mudam, `null` remove uma, e chaves e senhas são recusadas.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

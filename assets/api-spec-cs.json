@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Nastavení našich poštovních aplikací (například motiv nebo e-mailový podpis) se uchovává v `settings.preferences`, aby je mělo každé zařízení přihlášené k aliasu. Každé je řetězec o nejvýše 32 768 znacích pod názvem z malých písmen, číslic a podtržítek; mění se jen odeslaná, `null` jedno odstraní a klíče a hesla jsou odmítnuty.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Mapa aliasových popisků s klíčovým slovem",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Nastavení našich poštovních aplikací (například motiv nebo e-mailový podpis) se uchovává v `settings.preferences`, aby je mělo každé zařízení přihlášené k aliasu. Každé je řetězec o nejvýše 32 768 znacích pod názvem z malých písmen, číslic a podtržítek; mění se jen odeslaná, `null` jedno odstraní a klíče a hesla jsou odmítnuty.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Przy użyciu danych logowania aliasu ten punkt końcowy aktualizuje zamiast tego ustawienia tego aliasu, wysyłane jako zagnieżdżony obiekt `settings`. Ustawienia naszych aplikacji pocztowych (takie jak motyw lub podpis) są przechowywane w `settings.preferences`, aby miało je każde urządzenie zalogowane do aliasu. Każde jest ciągiem o długości do 32 768 znaków pod nazwą z małych liter, cyfr i podkreśleń; zmieniają się tylko wysłane, `null` usuwa jedno, a klucze i hasła są odrzucane.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Kontakty aliasów (CardDAV) {#alias-contacts-carddav}
 

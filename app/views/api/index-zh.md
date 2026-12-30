@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+使用别名凭据时，此端点改为更新该别名的设置，设置以嵌套的 `settings` 对象发送。 我们邮件应用的设置（例如主题或邮件签名）保存在 `settings.preferences` 中，以便登录该别名的每台设备都能使用。 每项都是不超过 32,768 个字符的字符串，名称由小写字母、数字和下划线组成；只有发送的项会更改，`null` 会删除一项，密钥和密码会被拒绝。
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## 别名联系人 (CardDAV) {#alias-contacts-carddav}
 

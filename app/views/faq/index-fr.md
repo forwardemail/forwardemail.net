@@ -358,6 +358,8 @@ Oui.  Des applications natives sont disponibles pour ordinateur et mobile, const
 
 Toutes les versions publiées sont disponibles sur GitHub à l'adresse <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, et la page de téléchargement vous permet de vérifier les sommes de contrôle des versions avec `SHA256SUMS.txt`.
 
+Vos réglages (comme le thème, la langue, la signature et la façon de lire et d’écrire le courrier) sont conservés dans votre compte : chaque appareil sur lequel vous vous connectez les a. Pour qu’un appareil garde ses propres réglages, choisissez **Cet appareil uniquement** dans Réglages → Général → Synchroniser les réglages. Les clés PGP, les mots de passe, les modèles, la disposition et la taille du texte ne sont jamais synchronisés.
+
 Nos applis et notre webmail fonctionnent aussi avec vos autres comptes e-mail (Gmail, Outlook, Yahoo, iCloud, Fastmail ou tout fournisseur IMAP et SMTP), avec leurs calendriers et contacts, à côté de votre compte Forward Email. Elles se connectent depuis votre appareil directement à ce fournisseur : son mot de passe et vos e-mails n’atteignent jamais nos serveurs. Dans un navigateur, notre webmail atteint les autres fournisseurs grâce à notre <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">extension de navigateur</a> (Chrome, Edge, Brave, Vivaldi et Firefox) et à notre application de bureau sur le même ordinateur ; sans elles, il ne se connecte qu’aux comptes Forward Email. Un assistant IA facultatif est intégré : il reste désactivé tant que vous ne l’activez pas, vous choisissez votre propre fournisseur (OpenAI, Anthropic, Google, Groq et d’autres, ou un modèle sur votre propre ordinateur avec Ollama ou LM Studio), et vos e-mails vont directement de votre appareil au fournisseur choisi, jamais par nos serveurs.
 
 ### Avez-vous une application pour le terminal {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Veuillez ne pas signaler le message comme spam, mais plutôt le transférer à n
 **L'adresse e-mail à laquelle transférer les spams est :** <abuse@forwardemail.net>
 
 Dans notre [webmail](https://mail.forwardemail.net) et nos [applications](/download), vous pouvez utiliser **Signaler comme spam**, qui le fait pour vous. Les signalements entraînent notre filtre antispam et comptent contre l'expéditeur : un expéditeur signalé par plusieurs de nos clients est placé sur la [liste noire](#do-you-have-a-denylist) pendant un certain temps.
+
+Sur notre site, **Signaler comme spam** sur un message dans Mon compte → Journaux envoie ses détails à notre équipe de lutte contre les abus.
 
 Si un e-mail que vous attendiez a été classé dans votre dossier Spam, replacez-le dans votre boîte de réception. Si un expéditeur vous indique que son e-mail vous étant destiné a été différé comme spam, veuillez <a href="/help">nous contacter</a>.
 

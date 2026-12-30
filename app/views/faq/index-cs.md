@@ -358,6 +358,8 @@ Ano.  Nativní aplikace jsou k dispozici pro počítače i mobilní zařízení,
 
 Všechna sestavení vydání jsou zveřejněna na GitHubu na <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> a na stránce ke stažení si můžete ověřit kontrolní součty vydání podle souboru `SHA256SUMS.txt`.
 
+Vaše nastavení (například motiv, jazyk, e-mailový podpis a způsob čtení a psaní pošty) se uchovává ve vašem účtu, takže je má každé zařízení, na kterém se přihlásíte. Chcete-li, aby si zařízení ponechalo vlastní nastavení, zvolte **Pouze toto zařízení** v Nastavení → Obecné → Synchronizace nastavení. Klíče PGP, hesla, šablony, rozvržení a velikost textu se nikdy nesynchronizují.
+
 Naše aplikace a webmail fungují i s vašimi dalšími e-mailovými účty (Gmail, Outlook, Yahoo, iCloud, Fastmail nebo jakýkoli poskytovatel IMAP a SMTP), včetně kalendářů a kontaktů, vedle účtu Forward Email. Připojují se z vašeho zařízení přímo k danému poskytovateli, takže jeho heslo ani pošta se nikdy nedostanou na naše servery. V prohlížeči se webmail k jiným poskytovatelům dostane přes naše <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">rozšíření prohlížeče</a> (Chrome, Edge, Brave, Vivaldi a Firefox) spolu s naší desktopovou aplikací na stejném počítači; bez nich se přihlásí jen k účtům Forward Email. Součástí je volitelný asistent AI: je vypnutý, dokud ho nezapnete, používáte vlastního poskytovatele (OpenAI, Anthropic, Google, Groq a další, nebo model na vlastním počítači přes Ollama či LM Studio) a vaše pošta jde přímo z vašeho zařízení k vybranému poskytovateli, nikdy přes naše servery.
 
 ### Máte terminálovou aplikaci {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Prosím, neoznamujte zprávu jako spam, ale přepošlete ji našemu ručně spra
 **E-mailová adresa, na kterou přeposílat spam, je:** <abuse@forwardemail.net>
 
 V našem [webmailu](https://mail.forwardemail.net) a [aplikacích](/download) můžete použít **Nahlásit spam**, které to udělá za vás. Hlášení učí náš spamový filtr a počítají se proti odesílateli: odesílatel, kterého nahlásí několik našich zákazníků, je na čas zařazen na [černý seznam](#do-you-have-a-denylist).
+
+Na našem webu odešle **Nahlásit spam** u zprávy v Můj účet → Protokoly její podrobnosti našemu týmu pro zneužití.
 
 Pokud byl e-mail, o který jste stáli, zařazen do složky Spam, přesuňte jej zpět do doručené pošty. Pokud vám odesílatel sdělí, že jeho e-mail pro vás byl odložen jako spam, <a href="/help">kontaktujte nás</a>.
 

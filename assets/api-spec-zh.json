@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "我们邮件应用的设置（例如主题或邮件签名）保存在 `settings.preferences` 中，以便登录该别名的每台设备都能使用。 每项都是不超过 32,768 个字符的字符串，名称由小写字母、数字和下划线组成；只有发送的项会更改，`null` 会删除一项，密钥和密码会被拒绝。",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "按关键字键的别名标签映射",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "我们邮件应用的设置（例如主题或邮件签名）保存在 `settings.preferences` 中，以便登录该别名的每台设备都能使用。 每项都是不超过 32,768 个字符的字符串，名称由小写字母、数字和下划线组成；只有发送的项会更改，`null` 会删除一项，密钥和密码会被拒绝。",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

@@ -28,6 +28,7 @@
 * [Step 6: Import Your Email to Forward Email](#step-6-import-your-email-to-forward-email)
   * [Import Using Thunderbird (Recommended)](#import-using-thunderbird-recommended)
   * [Import Using imapsync](#import-using-imapsync)
+  * [Checkpoint Before You Switch MX Records](#checkpoint-before-you-switch-mx-records)
 * [Step 7: Configure Your Email Clients](#step-7-configure-your-email-clients)
   * [Thunderbird](#thunderbird)
   * [Microsoft Outlook](#microsoft-outlook)
@@ -101,7 +102,7 @@ Before starting the migration, gather the following information and complete the
 2. Your Amazon WorkMail password
 3. Your WorkMail IMAP server endpoint (based on your AWS region; see table below)
 4. Access to your domain's DNS management (Route 53, Cloudflare, or wherever your domain is hosted)
-5. A list of all users/mailboxes if migrating an organization
+5. A list of every address that receives mail today, if migrating an organization: users, their aliases, and [groups](https://docs.aws.amazon.com/workmail/latest/adminguide/groups_overview.html) (a group such as `sales@yourdomain.com` delivers to its members and has no mailbox of its own)
 
 **Amazon WorkMail IMAP and SMTP server endpoints by region:**
 
@@ -340,23 +341,32 @@ If you are comfortable with the AWS CLI and prefer an automated approach, you ca
 > \[!TIP]
 > Forward Email supports **1-click DNS setup** via [Domain Connect](https://forwardemail.net/en/domain-connect) for major DNS providers including **Cloudflare, GoDaddy, IONOS, WordPress.com, NameSilo**, and others. If your domain is hosted with one of these providers, you can configure all DNS records automatically in a single click, with no manual record entry. Enter your domain name and Forward Email will auto-detect your DNS provider.
 
-4. Wait for DNS propagation (typically a few minutes, but can take up to 48 hours) and click **Verify** in your Forward Email dashboard.
+4. Add the verification TXT record the setup guide shows, wait for DNS propagation (typically a few minutes, but it can take up to 48 hours) and click **Verify** in your Forward Email dashboard. Until you switch your MX records the dashboard keeps listing them as missing. That is expected, and you can create mailboxes and import mail meanwhile.
 
 > \[!WARNING]
-> Do **not** change your MX records yet if you are still using Amazon WorkMail. Keep your Amazon WorkMail MX records in place until you have completed the email export and are ready to switch over. Changing MX records prematurely will cause new incoming emails to be routed to Forward Email before your mailboxes are set up.
+> Do **not** change your MX records yet if you are still using Amazon WorkMail. Keep your Amazon WorkMail MX records in place until every address has a destination in Forward Email and your mail is imported (the [checkpoint](#checkpoint-before-you-switch-mx-records) after Step 6). MX records changed earlier route new mail to Forward Email before there is a mailbox for it.
 
 
 ## Step 4: Configure DNS Records
 
-Once your domain is verified and you are ready to switch, update your DNS records. Forward Email's domain setup guide in your dashboard at <a href="/my-account/domains" class="alert-link" target="_blank" rel="noopener noreferrer">My Account <i class="fa fa-angle-right"></i> Domains</a> will show you the exact records to add, with copy-to-clipboard buttons for each value.
+This step has two parts. **Prepare** every record now, so the switch itself takes a minute. **Publish** the MX change only after Steps 5 and 6, at the [checkpoint](#checkpoint-before-you-switch-mx-records). Forward Email's domain setup guide in your dashboard at <a href="/my-account/domains" class="alert-link" target="_blank" rel="noopener noreferrer">My Account <i class="fa fa-angle-right"></i> Domains</a> will show you the exact records to add, with copy-to-clipboard buttons for each value.
 
-If your domain uses the 1-click Domain Connect setup, this step is handled automatically. Otherwise, follow the instructions below.
+| Record                          | When to publish                                                   |
+| ------------------------------- | ----------------------------------------------------------------- |
+| Verification TXT (Step 3)       | Now                                                               |
+| SPF, with both providers        | Now                                                               |
+| DKIM and DMARC                  | Now                                                               |
+| MX                              | At the checkpoint after Step 6                                    |
+| Removal of the WorkMail records | In Step 9, once WorkMail no longer receives or sends mail for you |
 
-**Remove your old Amazon WorkMail DNS records** (MX, autodiscover CNAME, and any WorkMail-specific SPF/DKIM records) and replace them with the Forward Email records shown in your dashboard.
+> \[!WARNING]
+> The 1-click Domain Connect setup publishes every record at once, **the MX records included**. If you are still receiving mail in Amazon WorkMail, add the records by hand as described below, or run the 1-click setup at the checkpoint instead.
+
+> **Tip**: Lower the TTL of your current MX records to 300 seconds a day before the switch, so the change reaches other mail servers within minutes.
 
 ### MX Records
 
-Remove the existing Amazon WorkMail MX record (e.g., `inbound-smtp.us-east-1.amazonaws.com`) and add:
+**Prepare these now and publish them at the checkpoint after Step 6, not before.** At that point, remove the existing Amazon WorkMail MX record (e.g., `inbound-smtp.us-east-1.amazonaws.com`) and add:
 
 | Type | Name/Host                 | Priority | Value                  |
 | ---- | ------------------------- | -------- | ---------------------- |
@@ -365,7 +375,7 @@ Remove the existing Amazon WorkMail MX record (e.g., `inbound-smtp.us-east-1.ama
 
 ### SPF Record
 
-Remove the old SPF record that referenced `amazonses.com` and add (or update) the following TXT record:
+While Amazon WorkMail still sends mail for your domain, keep its `include:amazonses.com` and add ours to the same record, e.g. `v=spf1 include:amazonses.com include:spf.forwardemail.net -all`. Once WorkMail is decommissioned (Step 9), reduce the record to:
 
 | Type | Name/Host                 | Value                                           |
 | ---- | ------------------------- | ----------------------------------------------- |
@@ -377,13 +387,13 @@ Remove the old SPF record that referenced `amazonses.com` and add (or update) th
 
 To set up DKIM and DMARC for your domain, go to <a href="/my-account/domains" class="alert-link" target="_blank" rel="noopener noreferrer">My Account <i class="fa fa-angle-right"></i> Domains</a> <i class="fa fa-angle-right"></i> Settings <i class="fa fa-angle-right"></i> **Outbound SMTP Configuration** and follow the setup instructions displayed there. The dashboard will provide you with the exact DKIM CNAME records and DMARC TXT record values specific to your domain.
 
-You should also remove any old Amazon WorkMail DKIM CNAME records (they typically look like `xxxxxxxx._domainkey.yourdomain.com` pointing to `xxxxxxxx.dkim.amazonses.com`).
+The old Amazon WorkMail DKIM CNAME records (they typically look like `xxxxxxxx._domainkey.yourdomain.com` pointing to `xxxxxxxx.dkim.amazonses.com`) use other names than ours, so both can exist. Remove them in Step 9, once WorkMail no longer sends mail for you.
 
 For more details, see our [DKIM setup guide](https://forwardemail.net/en/faq#how-do-i-set-up-dkim-for-forward-email) and [DMARC setup guide](https://forwardemail.net/en/faq#how-do-i-set-up-dmarc-for-forward-email).
 
 ### Verify DNS Configuration
 
-After adding all DNS records, return to your Forward Email dashboard and click **Verify** next to your domain. The dashboard will confirm when all records are properly configured with green checkmarks.
+After adding the records, return to your Forward Email dashboard and click **Verify** next to your domain. Before the switch, every record except MX should show a green checkmark. After it, all of them should.
 
 > **Tip**: You can also use the [MX Toolbox](https://mxtoolbox.com/) or `dig` command to verify your DNS records have propagated:
 >
@@ -400,6 +410,8 @@ After adding all DNS records, return to your Forward Email dashboard and click *
 2. For each Amazon WorkMail user, create a corresponding alias. For example:
    * `user@yourdomain.com` → Create as a mailbox alias (for IMAP/SMTP access)
    * `info@yourdomain.com` → Create as a forwarding alias (if you just want forwarding)
+   * `sales@yourdomain.com`, a WorkMail group → Create as a forwarding alias with every member as a recipient. A group has no mailbox to import, so it is easy to miss: a working mailbox for `lee@yourdomain.com` says nothing about whether `sales@yourdomain.com` is set up.
+   * A WorkMail user's additional alias address → Create as an alias that forwards to that user's mailbox
 
 3. For each alias that needs IMAP/SMTP access (i.e., a full mailbox), click on the alias and **generate a password**. Save this password. You will need it to configure your email clients and to import your email.
 
@@ -464,6 +476,18 @@ imapsync \
   --user2 user@yourdomain.com \
   --password2 'YOUR_FORWARD_EMAIL_PASSWORD'
 ```
+
+### Checkpoint Before You Switch MX Records
+
+New mail still arrives at Amazon WorkMail at this point. Before you publish the MX records from Step 4, go through the list you made in [Before You Begin](#before-you-begin):
+
+1. **Every address has a destination.** Each WorkMail user, alias address and group has an alias in Forward Email, and each one points where you intend: a mailbox with a generated password, or the right forwarding recipients. Check a group separately from the mailboxes of its members.
+
+2. **Imported mail is there.** Open each mailbox (in [webmail](https://mail.forwardemail.net) or your email client) and compare its folders and message counts with WorkMail.
+
+3. **Every record but MX is verified** in your dashboard (see [Verify DNS Configuration](#verify-dns-configuration)).
+
+Then publish the MX records. Mail that reaches WorkMail while the change spreads can be copied over by running the import of Step 6 once more a day or two later: imapsync skips what it already copied.
 
 
 ## Step 7: Configure Your Email Clients
@@ -533,7 +557,7 @@ If you already added your Forward Email account in Step 6, you are done. Remove 
 
 Before decommissioning Amazon WorkMail, verify that everything is working correctly:
 
-1. **Send a test email** from an external account (e.g., Gmail, Outlook.com) to your custom domain address. Confirm it arrives in your Forward Email mailbox.
+1. **Send a test email** from an external account (e.g., Gmail, Outlook.com) to each kind of address you have: a mailbox, a forwarding alias and a group. Confirm each one arrives where it should. One address that works does not show that the others do.
 
 2. **Send a test email** from your Forward Email account to an external address. Confirm it is delivered and check that SPF, DKIM, and DMARC pass. You can use [mail-tester.com](https://www.mail-tester.com/) to verify your email authentication.
 
@@ -568,7 +592,7 @@ Once you have confirmed that Forward Email is working correctly and all your ema
 3. **Clean up AWS resources:**
    * Remove any WorkMail-related IAM roles and policies
    * Delete the S3 bucket used for mailbox exports (if applicable)
-   * Remove any Route 53 records that were specific to WorkMail (e.g., autodiscover CNAME records)
+   * Remove the DNS records that were specific to WorkMail, wherever your DNS is hosted: the autodiscover CNAME, the `amazonses.com` DKIM CNAME records, and `include:amazonses.com` in your SPF record
 
 4. **Update any applications or services** that were configured to send email through Amazon WorkMail SMTP. Point them to Forward Email's SMTP server (`smtp.forwardemail.net`, port 465, SSL/TLS) instead.
 
@@ -600,7 +624,7 @@ If you are migrating an entire organization with multiple WorkMail users, follow
 
 1. **Create a spreadsheet** listing all users with their email addresses and current WorkMail passwords.
 
-2. **Add all users as aliases** in Forward Email under your domain. Generate a password for each alias.
+2. **Add all users as aliases** in Forward Email under your domain. Generate a password for each alias. Add every group and alias address too (see Step 5).
 
 3. **Use imapsync in a batch script** to migrate all mailboxes automatically:
 
@@ -632,7 +656,7 @@ If you are migrating an entire organization with multiple WorkMail users, follow
    bob@yourdomain.com:wmpass2:bob@yourdomain.com:fepass2
    ```
 
-4. **Update DNS records once** (as described in Step 4). This applies to the entire domain.
+4. **Switch the MX records once**, at the [checkpoint](#checkpoint-before-you-switch-mx-records) after every mailbox is imported. This applies to the entire domain.
 
 5. **Distribute new passwords** to each user and provide them with the email client configuration settings from Step 7.
 

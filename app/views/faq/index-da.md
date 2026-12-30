@@ -358,6 +358,8 @@ Ja.  Native apps er tilgængelige til desktop og mobil, bygget på det samme ope
 
 Alle udgivelsesbuilds offentliggøres på GitHub på <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, og på downloadsiden kan du verificere udgivelsernes checksummer mod `SHA256SUMS.txt`.
 
+Dine indstillinger (såsom tema, sprog, e-mailsignatur og hvordan post læses og skrives) gemmes på din konto, så alle enheder, du logger ind på, har dem. Hvis en enhed skal beholde sine egne indstillinger, skal du vælge **Kun denne enhed** under Indstillinger → Generelt → Synkroniser indstillinger. PGP-nøgler, adgangskoder, skabeloner, layout og tekststørrelse synkroniseres aldrig.
+
 Vores apps og webmail virker også med dine andre mailkonti (Gmail, Outlook, Yahoo, iCloud, Fastmail eller enhver IMAP- og SMTP-udbyder), med deres kalendere og kontakter, ved siden af din Forward Email-konto. De forbinder fra din enhed direkte til udbyderen, så dens adgangskode og mail aldrig når vores servere. I en browser når vores webmail andre udbydere via vores <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">browserudvidelse</a> (Chrome, Edge, Brave, Vivaldi og Firefox) sammen med vores desktopapp på samme computer; uden dem logger den kun ind på Forward Email-konti. En valgfri AI-assistent er indbygget: den er slået fra, til du slår den til, du vælger din egen udbyder (OpenAI, Anthropic, Google, Groq og andre, eller en model på din egen computer med Ollama eller LM Studio), og din mail går direkte fra din enhed til den valgte udbyder, aldrig gennem vores servere.
 
 ### Har I en terminalapp {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Rapporter venligst ikke beskeden som spam, men videresend den i stedet til vores
 **E-mailadressen til at videresende spam til er:** <abuse@forwardemail.net>
 
 I vores [webmail](https://mail.forwardemail.net) og [apps](/download) kan du bruge **Rapportér spam**, som gør dette for dig. Rapporter træner vores spamfilter og tæller imod afsenderen: en afsender, som flere af vores kunder rapporterer, kommer på vores [denylist](#do-you-have-a-denylist) i en periode.
+
+På vores websted sender **Rapportér spam** på en meddelelse under Min konto → Logfiler dens detaljer til vores misbrugsteam.
 
 Hvis en e-mail, du gerne ville have, er havnet i din Spam-mappe, så flyt den tilbage til din indbakke. Hvis en afsender fortæller dig, at deres e-mail til dig blev udskudt som spam, så <a href="/help">kontakt os</a>.
 

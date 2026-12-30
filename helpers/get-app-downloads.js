@@ -9,12 +9,14 @@
 // worst case is offering a slightly older version rather than a page whose
 // every button dumps the visitor on the /releases listing.
 // Refresh it with: node scripts/update-mail-app-release-fallback.js
+const QRCode = require('qrcode');
 const FALLBACK_RELEASE = require('../config/mail-app-release-fallback.json');
 
 // Which stores and package managers carry the app, and whether each is
 // live yet, plus the signing and provenance facts the verify section shows.
 const CHANNELS = require('../config/mail-app-channels');
 
+const config = require('#config');
 const logger = require('#helpers/logger');
 
 // Repository the desktop and mobile apps are released from.
@@ -456,8 +458,57 @@ function getAppDownloads(release) {
   };
 }
 
+//
+// The store a phone installs the app from, going by its user agent: the
+// App Store for an iPhone or iPad, Google Play for Android (each only once
+// its channel is live).  An iPad that says it is a Mac is told apart in the
+// browser (see assets/js/download.js).
+//
+const STORES = {};
+for (const [platform, key] of [
+  ['android', 'google-play'],
+  ['ios', 'app-store']
+]) {
+  const channel = CHANNELS.channels.find(
+    (channel) => channel.key === key && channel.state === 'live' && channel.url
+  );
+  if (channel)
+    STORES[platform] = { platform, name: channel.name, url: channel.url };
+}
+
+function getMobileStore(userAgent) {
+  const ua = typeof userAgent === 'string' ? userAgent : '';
+  // (every Android user agent says Linux too, none says iPhone)
+  if (/android/i.test(ua)) return STORES.android || null;
+  if (/iphone|ipad|ipod/i.test(ua)) return STORES.ios || null;
+  return null;
+}
+
+//
+// What the QR codes on the website hold: the download page, asked to send
+// the phone that scans it on to its store (see the route of /download).
+// One image for every page, made once.
+//
+const AUTO_DETECT_URL = `${config.urls.web}/download?auto_detect=1`;
+let qrCode;
+function getQrCode() {
+  if (!qrCode)
+    qrCode = QRCode.toDataURL(AUTO_DETECT_URL, { margin: 1, width: 240 }).catch(
+      (err) => {
+        qrCode = null;
+        logger.error(err);
+        return null;
+      }
+    );
+  return qrCode;
+}
+
 module.exports = getAppDownloads;
 module.exports.getAppDownloads = getAppDownloads;
 module.exports.formatSize = formatSize;
+module.exports.getMobileStore = getMobileStore;
+module.exports.getQrCode = getQrCode;
+module.exports.STORES = STORES;
+module.exports.AUTO_DETECT_URL = AUTO_DETECT_URL;
 module.exports.LATEST_RELEASE_URL = LATEST_RELEASE_URL;
 module.exports.ALL_RELEASES_URL = ALL_RELEASES_URL;

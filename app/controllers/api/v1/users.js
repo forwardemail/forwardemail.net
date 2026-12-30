@@ -105,12 +105,60 @@ async function updateAliasSettingsForContext(ctx, body) {
     }
   }
 
+  //
+  // Preferences are merged by name: only those sent change, and `null`
+  // removes one.  Two devices that each save another preference then keep
+  // both, where replacing the whole object would lose one of them.
+  //
+  if (Object.prototype.hasOwnProperty.call(updates, 'preferences')) {
+    if (!_.isPlainObject(updates.preferences))
+      throw Boom.badRequest(ctx.translateError('SETTINGS_PREFERENCES_INVALID'));
+    const preferences = new Map(
+      Object.entries(alias.settings?.preferences || {})
+    );
+    for (const [name, value] of Object.entries(updates.preferences)) {
+      if (value === null) preferences.delete(name);
+      else preferences.set(name, value);
+    }
+
+    // (names and values are validated by the model when it is saved)
+    updates.preferences = Object.fromEntries(preferences);
+  }
+
   for (const [path, value] of Object.entries(updates)) {
     if (value === undefined) continue;
     alias.set(`settings.${path}`, value);
   }
 
-  await alias.save();
+  try {
+    await alias.save();
+  } catch (err) {
+    //
+    // A setting that the model refuses has a message of its own, already in
+    // the locale of the alias.  Answer with it as written (kept by the
+    // validator in `properties`): validation errors are otherwise shown with
+    // all but their first letter in lower case (e.g. "imap atom rules").
+    //
+    const errors = Object.entries(err?.errors || {});
+    if (
+      err?.name === 'ValidationError' &&
+      errors.length > 0 &&
+      errors.every(
+        ([path, error]) =>
+          path.startsWith('settings.') &&
+          typeof error?.properties?.message === 'string'
+      )
+    ) {
+      const error = Boom.badRequest(
+        _.uniq(errors.map(([, error]) => error.properties.message)).join(' ')
+      );
+      error.no_translate = true;
+      throw error;
+    }
+
+    throw err;
+  }
+
   return alias;
 }
 

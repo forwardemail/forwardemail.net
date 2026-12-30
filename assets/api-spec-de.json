@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Die Einstellungen unserer Mail-Apps (etwa das Design oder die E-Mail-Signatur) werden in `settings.preferences` gespeichert, damit jedes beim Alias angemeldete Gerät sie hat. Jede ist eine Zeichenfolge von bis zu 32.768 Zeichen unter einem Namen aus Kleinbuchstaben, Ziffern und Unterstrichen; nur die gesendeten werden geändert, `null` entfernt eine, und Schlüssel und Passwörter werden abgelehnt.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Alias-Bezeichnungszuordnung nach Schlüsselwort",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Die Einstellungen unserer Mail-Apps (etwa das Design oder die E-Mail-Signatur) werden in `settings.preferences` gespeichert, damit jedes beim Alias angemeldete Gerät sie hat. Jede ist eine Zeichenfolge von bis zu 32.768 Zeichen unter einem Namen aus Kleinbuchstaben, Ziffern und Unterstrichen; nur die gesendeten werden geändert, `null` entfernt eine, und Schlüssel und Passwörter werden abgelehnt.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

@@ -34,6 +34,15 @@ const octokit = env.GITHUB_OCTOKIT_TOKEN
   ? new Octokit({ auth: env.GITHUB_OCTOKIT_TOKEN })
   : null;
 
+//
+// GitHub lists the pull requests of a repository among its issues (they
+// have a `pull_request` field). A pull request to the status page is not an
+// incident: an open one was shown on the website as an active incident.
+//
+function isIncident(issue) {
+  return Boolean(issue) && typeof issue === 'object' && !issue.pull_request;
+}
+
 /**
  * Parse a GitHub issue into a status incident object
  * @param {Object} issue - GitHub issue object
@@ -163,7 +172,7 @@ async function getStatusIncidents(options = {}) {
 
     // Parse all issues into incidents
     const incidents = issues
-      .filter((issue) => issue && typeof issue === 'object')
+      .filter((issue) => isIncident(issue))
       .map((issue) => parseIncident(issue));
 
     // Store in Redis cache
@@ -323,6 +332,7 @@ async function clearCache(client) {
 module.exports = getStatusIncidents;
 module.exports.clearCache = clearCache;
 module.exports.parseIncident = parseIncident;
+module.exports.isIncident = isIncident;
 module.exports.getStatusSummary = getStatusSummary;
 module.exports.CACHE_KEY_INCIDENTS = CACHE_KEY_INCIDENTS;
 module.exports.CACHE_KEY_SUMMARY = CACHE_KEY_SUMMARY;

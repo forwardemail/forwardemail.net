@@ -25,6 +25,7 @@ const env = require('#config/env');
 const AttachmentStorage = require('#helpers/attachment-storage');
 const createPassword = require('#helpers/create-password');
 const logger = require('#helpers/logger');
+const Mailboxes = require('#models/mailboxes');
 const { Aliases, Emails, Users } = require('#models');
 
 const { emoji } = config.views.locals;
@@ -2815,6 +2816,50 @@ test('folder message counts are read with one query for the whole page', async (
   t.is(byPath.Empty.unseen_count, 0);
   t.is(messageQueries, 1);
 });
+
+// Setting up the default folders of a new mailbox can break off part way.
+// The mailbox was then left with INBOX alone for good.
+test.serial(
+  'lists the default folders once a setup that broke off is done again',
+  async (t) => {
+    const { api } = t.context;
+    const { alias, domain, pass } = await createTestAlias(t);
+    const auth = createAliasAuth(`${alias.name}@${domain.name}`, pass);
+
+    // (every folder but INBOX fails to be stored)
+    const { create } = Mailboxes;
+    let failing = true;
+    Mailboxes.create = function (doc, ...args) {
+      if (failing && doc?.path && doc.path !== 'INBOX') {
+        const err = new Error('database is locked');
+        err.code = 'SQLITE_BUSY';
+        return Promise.reject(err);
+      }
+
+      return create.call(this, doc, ...args);
+    };
+
+    t.teardown(() => {
+      Mailboxes.create = create;
+    });
+
+    let res = await api.get('/v1/folders').set('Authorization', auth);
+    t.is(res.status, 200);
+    t.true(res.body.length < 2);
+
+    failing = false;
+    res = await api.get('/v1/folders').set('Authorization', auth);
+    t.is(res.status, 200);
+    t.deepEqual(res.body.map((folder) => folder.path).sort(), [
+      'Archive',
+      'Drafts',
+      'INBOX',
+      'Sent Mail',
+      'Spam',
+      'Trash'
+    ]);
+  }
+);
 
 test('fails folders list without auth', async (t) => {
   const { api } = t.context;

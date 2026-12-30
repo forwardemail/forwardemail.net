@@ -23596,5 +23596,12 @@
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. Mail to your own domains is not counted.": "您今天已发送 <span class=\"notranslate\">%s</span> 封邮件，上限 <span class=\"notranslate\">%s</span> 封。发送到您自有域名的邮件不计入。",
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages to your own domains today. They are counted apart, so you can still send to others.": "您今天已向自有域名发送 <span class=\"notranslate\">%s</span> 封邮件，上限 <span class=\"notranslate\">%s</span> 封。这些邮件单独计数，因此您仍可向他人发送。",
   "The domain <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. A domain that is new to sending starts with a lower threshold, which grows as it sends.": "域名 <strong class=\"notranslate\">%s</strong> 今天已发送 <span class=\"notranslate\">%s</span> 封邮件，上限 <span class=\"notranslate\">%s</span> 封。刚开始发信的域名起始阈值较低，会随着发信逐步提高。",
-  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "<strong class=\"notranslate\">%s</strong> 账户的所有域名和成员今天共发送了 <span class=\"notranslate\">%s</span> 封邮件，上限 <span class=\"notranslate\">%s</span> 封。"
+  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "<strong class=\"notranslate\">%s</strong> 账户的所有域名和成员今天共发送了 <span class=\"notranslate\">%s</span> 封邮件，上限 <span class=\"notranslate\">%s</span> 封。",
+  "Get the Forward Email app": "获取 Forward Email 应用",
+  "Scan to get the app on your phone": "扫码在手机上获取应用",
+  "Point its camera at the code. It opens the App Store or Google Play.": "将手机摄像头对准二维码，即可打开 App Store 或 Google Play。",
+  "Preferences must be an object of at most 100 short strings under names of lowercase letters, numbers and underscores. Keys and passwords cannot be stored.": "偏好设置必须是一个对象，最多包含 100 个短字符串，名称由小写字母、数字和下划线组成。无法存储密钥和密码。",
+  "Thank you, this message was reported to our abuse team.": "谢谢，此邮件已报告给我们的滥用处理团队。",
+  "This message was already reported as spam.": "此邮件已被举报为垃圾邮件。",
+  "Reported as spam": "已举报为垃圾邮件"
 }

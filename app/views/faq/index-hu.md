@@ -358,6 +358,8 @@ Igen.  Natív asztali és mobilalkalmazásaink ugyanabból a nyílt forráskód�
 
 Minden kiadási build megtalálható a GitHubon: <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, a letöltési oldalon pedig a `SHA256SUMS.txt` fájl alapján ellenőrizheted a kiadások ellenőrzőösszegeit.
 
+A beállításait (például a témát, a nyelvet, az e-mail-aláírást, valamint a levelek olvasásának és írásának módját) a fiókja tárolja, így minden eszközön megvannak, amelyen bejelentkezik. Ha azt szeretné, hogy egy eszköz megtartsa a saját beállításait, válassza a **Csak ez az eszköz** lehetőséget a Beállítások → Általános → Beállítások szinkronizálása alatt. A PGP-kulcsok, jelszavak, sablonok, az elrendezés és a szövegméret soha nem szinkronizálódnak.
+
 Alkalmazásaink és webes levelezőnk a többi e-mail-fiókjával is működnek (Gmail, Outlook, Yahoo, iCloud, Fastmail vagy bármely IMAP- és SMTP-szolgáltató), naptárakkal és névjegyekkel együtt, Forward Email-fiókja mellett. Az eszközéről közvetlenül az adott szolgáltatóhoz csatlakoznak, így annak jelszava és levelei soha nem jutnak el a szervereinkre. Böngészőben a webes levelező a <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">böngészőbővítményünkön</a> (Chrome, Edge, Brave, Vivaldi és Firefox) és az ugyanazon a gépen futó asztali alkalmazásunkon át éri el a többi szolgáltatót; ezek nélkül csak Forward Email-fiókokba jelentkezik be. Beépített, választható MI-asszisztens is van: kikapcsolva marad, amíg be nem kapcsolja, saját szolgáltatót választ (OpenAI, Anthropic, Google, Groq és mások, vagy saját gépén futó modell Ollamával vagy LM Studióval), és levelei közvetlenül az eszközéről jutnak a választott szolgáltatóhoz, soha nem a szervereinken át.
 
 ### Van terminálos alkalmazásotok {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Kérjük, ne jelentsen be üzenetet spamként, hanem továbbítsa azt a kézzel 
 **A spam továbbítására szolgáló e-mail cím:** <abuse@forwardemail.net>
 
 [Webmailünkben](https://mail.forwardemail.net) és [alkalmazásainkban](/download) használhatja a **Spam jelentése** funkciót, amely ezt elvégzi Ön helyett. A jelentések tanítják a spamszűrőnket, és a feladó ellen számítanak: azt a feladót, akit több ügyfelünk is jelent, egy időre [tiltólistára](#do-you-have-a-denylist) tesszük.
+
+Webhelyünkön a Fiókom → Naplók alatt egy üzenetnél a **Levélszemét jelentése** elküldi az üzenet részleteit a visszaélésekkel foglalkozó csapatunknak.
 
 Ha egy várt e-mail a Spam mappájába került, helyezze vissza a beérkező levelek közé. Ha egy feladó azt jelzi, hogy az Önnek küldött e-mailjét spamként elhalasztottuk, kérjük, <a href="/help">lépjen kapcsolatba velünk</a>.
 

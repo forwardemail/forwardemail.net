@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Med aliasuppgifter uppdaterar den här slutpunkten i stället inställningarna för det aliaset, skickade som ett nästlat `settings`-objekt. Inställningarna för våra e-postappar (till exempel tema eller e-postsignatur) sparas i `settings.preferences`, så att varje enhet som är inloggad på aliaset har dem. Var och en är en sträng på upp till 32 768 tecken under ett namn av små bokstäver, siffror och understreck; bara de som skickas ändras, `null` tar bort en, och nycklar och lösenord avvisas.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Alias-kontakter (CardDAV) {#alias-contacts-carddav}
 

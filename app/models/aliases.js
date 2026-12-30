@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const { Buffer } = require('node:buffer');
 const punycode = require('node:punycode');
 
 const Boom = require('@hapi/boom');
@@ -177,6 +178,53 @@ function getLocale(doc) {
   return i18n.config.defaultLocale;
 }
 
+//
+// Preferences of the mail apps (e.g. the theme or the email signature), kept
+// with the alias so that every device signed in to it has the same ones.
+//
+// They mean nothing to the server, so each is a string under a plain name
+// and the whole is small: the alias is read on every sign-in.  A name that
+// reads like a key or a password is refused, since those stay on the device.
+//
+const PREFERENCES = {
+  maxKeys: 100,
+  maxValueLength: 32768,
+  maxBytes: 131072
+};
+const PREFERENCE_NAME_REGEX = /^[a-z][a-z\d_]{0,63}$/;
+const PREFERENCE_SECRET_REGEX =
+  /pgp|passphrase|password|passwd|secret|token|credential|private_key/;
+const PREFERENCE_RESERVED_NAMES = new Set([
+  'constructor',
+  'prototype',
+  'hasownproperty',
+  'tostring',
+  'valueof'
+]);
+const isValidPreferenceName = (name) =>
+  typeof name === 'string' &&
+  PREFERENCE_NAME_REGEX.test(name) &&
+  !PREFERENCE_SECRET_REGEX.test(name) &&
+  !PREFERENCE_RESERVED_NAMES.has(name);
+
+function validatePreferences(value) {
+  if (value === undefined || value === null) return true;
+  if (!_.isPlainObject(value)) return false;
+  const names = Object.keys(value);
+  if (names.length > PREFERENCES.maxKeys) return false;
+  let size = 0;
+  for (const name of names) {
+    const item = value[name];
+    if (!isValidPreferenceName(name)) return false;
+    if (typeof item !== 'string' || item.length > PREFERENCES.maxValueLength)
+      return false;
+    size += Buffer.byteLength(name) + Buffer.byteLength(item);
+    if (size > PREFERENCES.maxBytes) return false;
+  }
+
+  return true;
+}
+
 function validateLabelSettingsMinimal(value) {
   if (value === undefined || value === null) return true;
   if (!_.isPlainObject(value)) return false;
@@ -200,7 +248,7 @@ const AliasSettings = new mongoose.Schema(
             return value === null || value === undefined || isSANB(value);
           },
           message() {
-            return i18n.translateError(
+            return i18n.translate(
               'SETTINGS_ARCHIVE_FOLDER_INVALID',
               getLocale(this)
             );
@@ -216,7 +264,7 @@ const AliasSettings = new mongoose.Schema(
             return value === null || value === undefined || isSANB(value);
           },
           message() {
-            return i18n.translateError(
+            return i18n.translate(
               'SETTINGS_SENT_FOLDER_INVALID',
               getLocale(this)
             );
@@ -232,7 +280,7 @@ const AliasSettings = new mongoose.Schema(
             return value === null || value === undefined || isSANB(value);
           },
           message() {
-            return i18n.translateError(
+            return i18n.translate(
               'SETTINGS_DRAFTS_FOLDER_INVALID',
               getLocale(this)
             );
@@ -248,8 +296,23 @@ const AliasSettings = new mongoose.Schema(
           return validateLabelSettingsMinimal(value);
         },
         message() {
-          return i18n.translateError(
+          return i18n.translate(
             'SETTINGS_LABEL_KEYWORD_INVALID',
+            getLocale(this)
+          );
+        }
+      }
+    },
+    preferences: {
+      type: Object,
+      default: () => ({}),
+      validate: {
+        validator(value) {
+          return validatePreferences(value);
+        },
+        message() {
+          return i18n.translate(
+            'SETTINGS_PREFERENCES_INVALID',
             getLocale(this)
           );
         }
@@ -270,7 +333,7 @@ const AliasSettings = new mongoose.Schema(
             return value instanceof Map || _.isPlainObject(value);
           },
           message() {
-            return i18n.translateError(
+            return i18n.translate(
               'SETTINGS_ALIASES_DEFAULTS_MUST_BE_OBJECT',
               getLocale(this)
             );

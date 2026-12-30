@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Les réglages de nos applications de messagerie (comme le thème ou la signature) sont conservés dans `settings.preferences`, afin que chaque appareil connecté à l’alias les ait. Chacun est une chaîne d’au plus 32 768 caractères sous un nom composé de lettres minuscules, de chiffres et de tirets bas ; seuls ceux envoyés changent, `null` en supprime un, et les clés et mots de passe sont refusés.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Carte d'alias indexée par mot-clé",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Les réglages de nos applications de messagerie (comme le thème ou la signature) sont conservés dans `settings.preferences`, afin que chaque appareil connecté à l’alias les ait. Chacun est une chaîne d’au plus 32 768 caractères sous un nom composé de lettres minuscules, de chiffres et de tirets bas ; seuls ceux envoyés changent, `null` en supprime un, et les clés et mots de passe sont refusés.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

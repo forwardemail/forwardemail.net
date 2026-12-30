@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Levelezőalkalmazásaink beállításait (például a témát vagy az e-mail-aláírást) a `settings.preferences` tárolja, hogy az aliasba bejelentkezett minden eszközön meglegyenek. Mindegyik legfeljebb 32 768 karakteres karakterlánc, kisbetűkből, számokból és aláhúzásjelekből álló névvel; csak az elküldöttek változnak, a `null` eltávolít egyet, a kulcsokat és jelszavakat pedig elutasítjuk.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Alias címke leképezés kulcsszó szerint",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Levelezőalkalmazásaink beállításait (például a témát vagy az e-mail-aláírást) a `settings.preferences` tárolja, hogy az aliasba bejelentkezett minden eszközön meglegyenek. Mindegyik legfeljebb 32 768 karakteres karakterlánc, kisbetűkből, számokból és aláhúzásjelekből álló névvel; csak az elküldöttek változnak, a `null` eltávolít egyet, a kulcsokat és jelszavakat pedig elutasítjuk.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

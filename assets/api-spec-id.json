@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Pengaturan aplikasi email kami (seperti tema atau tanda tangan email) disimpan di `settings.preferences`, sehingga setiap perangkat yang masuk ke alias memilikinya. Masing-masing berupa string hingga 32.768 karakter dengan nama dari huruf kecil, angka, dan garis bawah; hanya yang dikirim yang berubah, `null` menghapus satu, serta kunci dan kata sandi ditolak.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Peta label alias yang dikunci berdasarkan kata kunci",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Pengaturan aplikasi email kami (seperti tema atau tanda tangan email) disimpan di `settings.preferences`, sehingga setiap perangkat yang masuk ke alias memilikinya. Masing-masing berupa string hingga 32.768 karakter dengan nama dari huruf kecil, angka, dan garis bawah; hanya yang dikirim yang berubah, `null` menghapus satu, serta kunci dan kata sandi ditolak.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

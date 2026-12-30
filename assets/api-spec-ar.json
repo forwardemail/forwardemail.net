@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "تُحفظ إعدادات تطبيقات البريد لدينا (مثل السمة أو توقيع البريد) في `settings.preferences`، لتتوفر على كل جهاز سجّل الدخول إلى الاسم المستعار. كل منها سلسلة لا تتجاوز 32,768 حرفًا باسم من أحرف صغيرة وأرقام وشرطات سفلية؛ لا يتغير إلا ما يُرسل، و`null` يحذف واحدًا، وتُرفض المفاتيح وكلمات المرور.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "خريطة تسميات الأسماء المستعارة المفهرسة بالكلمات المفتاحية",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "تُحفظ إعدادات تطبيقات البريد لدينا (مثل السمة أو توقيع البريد) في `settings.preferences`، لتتوفر على كل جهاز سجّل الدخول إلى الاسم المستعار. كل منها سلسلة لا تتجاوز 32,768 حرفًا باسم من أحرف صغيرة وأرقام وشرطات سفلية؛ لا يتغير إلا ما يُرسل، و`null` يحذف واحدًا، وتُرفض المفاتيح وكلمات المرور.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

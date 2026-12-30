@@ -365,6 +365,8 @@ Yes.  Native apps are available for desktop and mobile, built from the same open
 
 All release builds are published on GitHub at <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, and the download page lets you verify release checksums against `SHA256SUMS.txt`.
 
+Your settings (such as the theme, language, email signature and how mail is read and written) are kept in your account, so every device you sign in on has them. To keep a device's settings to itself, choose **This device only** under Settings → General → Sync settings. PGP keys, passwords, templates, the layout and the text size are never synced.
+
 Our apps and webmail also work with your other email accounts (Gmail, Outlook, Yahoo, iCloud, Fastmail or any IMAP and SMTP provider), with their calendars and contacts, beside your Forward Email account. They connect from your device straight to that provider, so its password and mail never reach our servers. In a browser, our webmail reaches other providers through our <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">browser extension</a> (Chrome, Edge, Brave, Vivaldi and Firefox) and our desktop app on the same computer; without them, it signs in to Forward Email accounts only. An opt-in AI assistant is built in: it is off until you turn it on, you bring your own provider (OpenAI, Anthropic, Google, Groq and others, or a model running on your own computer with Ollama or LM Studio), and your mail goes straight from your device to the provider you chose, never through our servers.
 
 ### Do you have a terminal app
@@ -1112,6 +1114,8 @@ Please do not report the message as spam, but instead forward it to our manually
 **The email address to forward spam to is:** <abuse@forwardemail.net>
 
 In our [webmail](https://mail.forwardemail.net) and [apps](/download) you can use **Report spam**, which does this for you. Reports train our spam filter and count against the sender: a sender that several of our customers report is [denylisted](#do-you-have-a-denylist) for a while.
+
+On our website, **Report spam** on a message under My Account → Logs sends its details to our abuse team.
 
 If an email you wanted was filed in your Spam folder, move it back to your inbox. If a sender tells you that their email to you was deferred as spam, please <a href="/help">contact us</a>.
 

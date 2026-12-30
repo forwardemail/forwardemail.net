@@ -358,6 +358,8 @@ Evet.  Webmail istemcimizle aynı açık kaynaklı projeden derlenen yerel masa�
 
 Tüm sürüm derlemeleri GitHub'da <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> adresinde yayımlanır ve indirme sayfası, sürüm sağlama toplamlarını `SHA256SUMS.txt` dosyasıyla doğrulamanıza olanak tanır.
 
+Ayarlarınız (tema, dil, e-posta imzası ve e-postanın nasıl okunup yazıldığı gibi) hesabınızda saklanır; böylece oturum açtığınız her cihazda bulunur. Bir cihazın kendi ayarlarını korumasını istiyorsanız Ayarlar → Genel → Ayarları eşitle altında **Yalnızca bu cihaz** seçeneğini belirleyin. PGP anahtarları, parolalar, şablonlar, düzen ve metin boyutu hiçbir zaman eşitlenmez.
+
 Uygulamalarımız ve web postamız diğer e-posta hesaplarınızla da çalışır (Gmail, Outlook, Yahoo, iCloud, Fastmail veya herhangi bir IMAP ve SMTP sağlayıcısı), takvimleri ve kişileriyle birlikte, Forward Email hesabınızın yanında. Cihazınızdan doğrudan o sağlayıcıya bağlanırlar; bu yüzden onun şifresi ve postaları sunucularımıza asla ulaşmaz. Tarayıcıda web postamız diğer sağlayıcılara <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">tarayıcı eklentimiz</a> (Chrome, Edge, Brave, Vivaldi ve Firefox) ve aynı bilgisayardaki masaüstü uygulamamızla ulaşır; bunlar olmadan yalnızca Forward Email hesaplarına giriş yapar. İsteğe bağlı bir yapay zekâ asistanı yerleşiktir: siz açana kadar kapalıdır, kendi sağlayıcınızı seçersiniz (OpenAI, Anthropic, Google, Groq ve diğerleri ya da Ollama veya LM Studio ile kendi bilgisayarınızda çalışan bir model) ve postanız cihazınızdan seçtiğiniz sağlayıcıya doğrudan gider, asla sunucularımızdan geçmez.
 
 ### Terminal uygulamanız var mı? {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Lütfen mesajı spam olarak bildirmeyin, bunun yerine manuel olarak seçilmiş v
 **Spam iletileri ileteceğiniz e-posta adresi:** <abuse@forwardemail.net>
 
 [Web postamızda](https://mail.forwardemail.net) ve [uygulamalarımızda](/download) bunu sizin yerinize yapan **Spam bildir** seçeneğini kullanabilirsiniz. Bildirimler spam filtremizi eğitir ve gönderenin aleyhine sayılır: birkaç müşterimizin bildirdiği bir gönderen bir süreliğine [engelleme listesine](#do-you-have-a-denylist) alınır.
+
+Web sitemizde, Hesabım → Günlükler altındaki bir iletide **Spam bildir** seçeneği iletinin ayrıntılarını kötüye kullanım ekibimize gönderir.
 
 Beklediğiniz bir e-posta Spam klasörünüze düştüyse, onu gelen kutunuza geri taşıyın. Bir gönderen size gönderdiği e-postanın spam olarak ertelendiğini söylerse lütfen <a href="/help">bizimle iletişime geçin</a>.
 

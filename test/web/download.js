@@ -10,6 +10,8 @@ const vm = require('node:vm');
 const test = require('ava');
 const { JSDOM } = require('jsdom');
 
+const QRCode = require('qrcode');
+const supertest = require('supertest');
 const utils = require('../utils');
 
 const channelConfig = require('../../config/mail-app-channels');
@@ -677,5 +679,244 @@ test.serial(
       document.querySelector('[data-fe-download-platform="extension"]'),
       null
     );
+  }
+);
+
+//
+// The QR codes of the website hold the download page with ?auto_detect: a
+// phone that scans one is sent on to its store, and a computer gets the page
+//
+
+const config = require('#config');
+
+const ANDROID =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36';
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const DESKTOP =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const BOT =
+  'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)';
+const store = (key) =>
+  channelConfig.channels.find((channel) => channel.key === key).url;
+const qrCode = () =>
+  QRCode.toDataURL(`${config.urls.web}/download?auto_detect=1`, {
+    margin: 1,
+    width: 240
+  });
+
+// A visit of its own, with the cookie of an earlier page when it goes on
+// from that one (the web client of the tests keeps one visit for them all)
+const visit = (t, path, userAgent, cookie) => {
+  const request = supertest(t.context._web.server)
+    .get(path)
+    .set({ Accept: 'text/html', 'User-Agent': userAgent });
+  return cookie ? request.set('Cookie', cookie) : request;
+};
+
+// the messages a page shows as it opens
+const messagesOf = (res) =>
+  JSON.parse(/window\._messages = ({.*});\n/.exec(res.text)[1]);
+
+const cookieOf = (res) =>
+  (res.headers['set-cookie'] || [])
+    .map((value) => value.split(';')[0])
+    .join('; ');
+
+test.serial('a scanned code sends a phone on to its store', async (t) => {
+  await t.context._web.client.set(
+    CACHE_KEY,
+    JSON.stringify(releaseWithoutTerminal)
+  );
+  let res = await visit(t, '/en/download?auto_detect=1', ANDROID);
+  t.is(res.status, 302);
+  t.is(res.headers.location, store('google-play'));
+
+  res = await visit(t, '/en/download?auto_detect=1', IPHONE);
+  t.is(res.status, 302);
+  t.is(res.headers.location, store('app-store'));
+
+  // (only when asked to: a phone can read the download page too)
+  res = await visit(t, '/en/download', ANDROID);
+  t.is(res.status, 200);
+
+  // A computer gets the page, with the code for its owner's phone and the
+  // stores an iPad that says it is a Mac is sent to by the page itself
+  res = await visit(t, '/en/download?auto_detect=1', DESKTOP);
+  t.is(res.status, 200);
+  const { document } = new JSDOM(res.text).window;
+  t.is(
+    document.querySelector('.fe-download-hero__qr-code').getAttribute('src'),
+    await qrCode()
+  );
+  const stores = JSON.parse(
+    document.querySelector('#fe-download-primary').dataset.feDownloadStores
+  );
+  t.is(stores.ios.url, store('app-store'));
+  t.is(stores.android.url, store('google-play'));
+  // (the page has the code already: no second one at its corner)
+  t.is(document.querySelector('#fe-app-qr'), null);
+});
+
+test.serial(
+  'the code is offered once in a visit at the corner of other pages, and not to bots',
+  async (t) => {
+    let res = await visit(t, '/en', DESKTOP);
+    t.is(res.status, 200);
+    let { document } = new JSDOM(res.text).window;
+    const offer = document.querySelector('#fe-app-qr');
+    t.is(offer.querySelector('img').getAttribute('src'), await qrCode());
+    t.is(
+      offer.querySelector('a').getAttribute('href'),
+      '/en/download?auto_detect=1'
+    );
+    // (closed by Bootstrap's alert)
+    t.is(offer.querySelector('button').dataset.dismiss, 'alert');
+
+    // The next page of the same visit
+    res = await visit(t, '/en/faq', DESKTOP, cookieOf(res));
+    t.is(res.status, 200);
+    ({ document } = new JSDOM(res.text).window);
+    t.is(document.querySelector('#fe-app-qr'), null);
+
+    res = await visit(t, '/en', BOT);
+    t.is(res.status, 200);
+    ({ document } = new JSDOM(res.text).window);
+    t.is(document.querySelector('#fe-app-qr'), null);
+  }
+);
+
+test.serial(
+  'a narrow screen is offered the app once in a visit, in a bar at the bottom',
+  async (t) => {
+    const bar = (res) =>
+      new JSDOM(res.text).window.document.querySelector('#fe-app-bar');
+
+    // a phone is taken to its own store
+    for (const [userAgent, key, name] of [
+      [ANDROID, 'google-play', 'Google Play'],
+      [IPHONE, 'app-store', 'App Store']
+    ]) {
+      let res = await visit(t, '/en', userAgent);
+      t.is(res.status, 200);
+      const offer = bar(res);
+      t.truthy(offer);
+      t.is(offer.getAttribute('aria-label'), 'Get the Forward Email app');
+      t.true(offer.textContent.includes('Forward Email'));
+      t.true(offer.textContent.includes(name));
+      // (below the width the code to scan is shown from)
+      t.true(offer.classList.contains('d-lg-none'));
+      const link = offer.querySelector('a');
+      t.is(link.href, store(key));
+      t.is(link.textContent, 'Install');
+      // an X closes it
+      t.truthy(offer.querySelector('button.close[data-dismiss="alert"]'));
+      // (no code to scan on the phone itself, and no pop-up over the page)
+      t.is(
+        new JSDOM(res.text).window.document.querySelector('#fe-app-qr'),
+        null
+      );
+      t.is(messagesOf(res).custom, undefined);
+
+      res = await visit(t, '/en/faq', userAgent, cookieOf(res));
+      t.is(res.status, 200);
+      t.is(bar(res), null);
+    }
+
+    // a computer has both: the code in a wide window, and in a narrow one
+    // the bar, which goes to the download page for its own system
+    let res = await visit(t, '/en', DESKTOP);
+    t.is(res.status, 200);
+    const link = bar(res).querySelector('a');
+    t.is(link.getAttribute('href'), '/en/download?auto_detect=1');
+    t.is(link.textContent, 'Download');
+    t.truthy(new JSDOM(res.text).window.document.querySelector('#fe-app-qr'));
+
+    // not on the download page itself, and not for a bot
+    res = await visit(t, '/en/download', IPHONE);
+    t.is(bar(res), null);
+    res = await visit(
+      t,
+      '/en',
+      BOT.replace('Googlebot/2.1', 'Googlebot/2.1; Android')
+    );
+    t.is(bar(res), null);
+  }
+);
+
+//
+// The page's own script, where the server could not tell: an iPad says it is
+// a Mac, and a computer is shown the install steps of its own system
+//
+const downloadSource = read('assets/js/download.js');
+
+async function arrive(t, navigator, search = '?auto_detect=1') {
+  const html = await getDownloadPage(t, releaseWithoutTerminal);
+  const { document } = new JSDOM(html).window;
+  const went = { replaced: null, scrolled: null };
+  for (const card of document.querySelectorAll('.fe-download-card'))
+    card.scrollIntoView = () => {
+      went.scrolled = card.id;
+    };
+
+  vm.runInNewContext(
+    downloadSource,
+    {
+      document,
+      navigator: {
+        userAgent: '',
+        platform: '',
+        maxTouchPoints: 0,
+        ...navigator
+      },
+      window: {
+        location: {
+          search,
+          replace(url) {
+            went.replaced = url;
+          }
+        }
+      },
+      setTimeout,
+      clearTimeout
+    },
+    { filename: 'assets/js/download.js' }
+  );
+  // (the platform and its architecture are worked out first)
+  await new Promise((resolve) => {
+    setTimeout(resolve, 50);
+  });
+  return went;
+}
+
+test.serial(
+  'the page sends an iPad that says it is a Mac on to the App Store',
+  async (t) => {
+    const went = await arrive(t, { platform: 'MacIntel', maxTouchPoints: 5 });
+    t.is(went.replaced, store('app-store'));
+  }
+);
+
+test.serial(
+  'the page shows a computer the install steps of its own system',
+  async (t) => {
+    let went = await arrive(t, {
+      platform: 'Linux x86_64',
+      userAgent: DESKTOP
+    });
+    t.is(went.replaced, null);
+    t.is(went.scrolled, 'fe-download-linux');
+
+    went = await arrive(t, { platform: 'MacIntel' });
+    t.is(went.scrolled, 'fe-download-macos');
+
+    // (not asked to: the page stays where it is)
+    went = await arrive(
+      t,
+      { platform: 'Linux x86_64', userAgent: DESKTOP },
+      ''
+    );
+    t.is(went.replaced, null);
+    t.is(went.scrolled, null);
   }
 );

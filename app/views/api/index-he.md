@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+עם פרטי הכניסה של כינוי, נקודת הקצה הזו מעדכנת במקום זאת את ההגדרות של אותו כינוי, שנשלחות כאובייקט `settings` מקונן. ההגדרות של יישומי הדואר שלנו (כגון ערכת הנושא או חתימת הדואר) נשמרות ב-`settings.preferences`, כדי שיהיו בכל מכשיר שמחובר לכינוי. כל אחת היא מחרוזת של עד 32,768 תווים תחת שם של אותיות קטנות, ספרות וקווים תחתונים; רק מה שנשלח משתנה, `null` מסיר אחת, ומפתחות וסיסמאות נדחים.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## אנשי קשר כינוי (CardDAV) {#alias-contacts-carddav}
 

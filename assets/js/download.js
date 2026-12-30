@@ -207,6 +207,25 @@ async function setUpPrimary() {
   }
 
   if (detected) choose(detected);
+
+  // Arrived from a QR code (?auto_detect): a phone the server did not know
+  // for one (an iPad says it is a Mac) goes on to its store, and a computer
+  // to the install steps of its own system.
+  if (!detected || !/[?&]auto_detect\b/.test(window.location.search)) return;
+  let stores = {};
+  try {
+    stores = JSON.parse(button.dataset.feDownloadStores || '{}');
+  } catch (err) {
+    if (window.console && window.console.debug) window.console.debug(err);
+  }
+
+  if (stores[detected] && stores[detected].url) {
+    window.location.replace(stores[detected].url);
+    return;
+  }
+
+  const card = document.querySelector(`#fe-download-${detected}`);
+  if (card) card.scrollIntoView();
 }
 
 /**

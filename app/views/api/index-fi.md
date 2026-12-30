@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Aliaksen tunnuksilla tämä päätepiste päivittää sen sijaan kyseisen aliaksen asetukset, jotka lähetetään sisäkkäisenä `settings`-objektina. Sähköpostisovellustemme asetukset (kuten teema tai sähköpostin allekirjoitus) säilytetään kohdassa `settings.preferences`, jotta ne ovat jokaisella aliakseen kirjautuneella laitteella. Jokainen on enintään 32 768 merkin merkkijono pienistä kirjaimista, numeroista ja alaviivoista koostuvalla nimellä; vain lähetetyt muuttuvat, `null` poistaa yhden, ja avaimet ja salasanat hylätään.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Aliaskontaktit (CardDAV) {#alias-contacts-carddav}
 

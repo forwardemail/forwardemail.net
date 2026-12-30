@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Avec les identifiants d’un alias, ce point de terminaison met plutôt à jour les réglages de cet alias, envoyés sous la forme d’un objet `settings` imbriqué. Les réglages de nos applications de messagerie (comme le thème ou la signature) sont conservés dans `settings.preferences`, afin que chaque appareil connecté à l’alias les ait. Chacun est une chaîne d’au plus 32 768 caractères sous un nom composé de lettres minuscules, de chiffres et de tirets bas ; seuls ceux envoyés changent, `null` en supprime un, et les clés et mots de passe sont refusés.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Contacts Alias (CardDAV) {#alias-contacts-carddav}
 

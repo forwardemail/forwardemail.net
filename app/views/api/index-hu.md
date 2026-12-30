@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Alias hitelesítő adatokkal ez a végpont ehelyett az adott alias beállításait frissíti, beágyazott `settings` objektumként küldve. Levelezőalkalmazásaink beállításait (például a témát vagy az e-mail-aláírást) a `settings.preferences` tárolja, hogy az aliasba bejelentkezett minden eszközön meglegyenek. Mindegyik legfeljebb 32 768 karakteres karakterlánc, kisbetűkből, számokból és aláhúzásjelekből álló névvel; csak az elküldöttek változnak, a `null` eltávolít egyet, a kulcsokat és jelszavakat pedig elutasítjuk.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Alias kapcsolatok (CardDAV) {#alias-contacts-carddav}
 

@@ -12,6 +12,7 @@ const isSANB = require('is-string-and-not-blank');
 const paginate = require('koa-ctx-paginate');
 const revHash = require('rev-hash');
 const ms = require('ms');
+const { getLogSpamReport } = require('./report-log-spam');
 const _ = require('#helpers/lodash');
 const filterLogForViewer = require('#helpers/filter-log-for-viewer');
 const isEmail = require('#helpers/is-email');
@@ -989,6 +990,7 @@ async function listLogs(ctx) {
 
   // (for the Unsubscribe button)
   ctx.state.getOneClickUnsubscribeUrl = getOneClickUnsubscribeUrl;
+  ctx.state.getLogSpamReport = getLogSpamReport;
   // (for the filters in the table, see app/views/my-account/logs/_table.pug)
   ctx.state.getFilterUrl = (changes) => getFilterUrl(ctx, changes);
   ctx.state.isResponseCode = isResponseCode;

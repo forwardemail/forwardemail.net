@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Innstillingene for e-postappene våre (for eksempel tema eller e-postsignatur) lagres i `settings.preferences`, slik at alle enheter som er logget inn på aliaset, har dem. Hver er en streng på opptil 32 768 tegn under et navn av små bokstaver, tall og understreker; bare de som sendes endres, `null` fjerner én, og nøkler og passord avvises.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Aliasetikettkart tastet inn etter nøkkelord",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Innstillingene for e-postappene våre (for eksempel tema eller e-postsignatur) lagres i `settings.preferences`, slik at alle enheter som er logget inn på aliaset, har dem. Hver er en streng på opptil 32 768 tegn under et navn av små bokstaver, tall og understreker; bare de som sendes endres, `null` fjerner én, og nøkler og passord avvises.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

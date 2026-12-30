@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Sähköpostisovellustemme asetukset (kuten teema tai sähköpostin allekirjoitus) säilytetään kohdassa `settings.preferences`, jotta ne ovat jokaisella aliakseen kirjautuneella laitteella. Jokainen on enintään 32 768 merkin merkkijono pienistä kirjaimista, numeroista ja alaviivoista koostuvalla nimellä; vain lähetetyt muuttuvat, `null` poistaa yhden, ja avaimet ja salasanat hylätään.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Alias-tunnisteen kartta avainsanan mukaan",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Sähköpostisovellustemme asetukset (kuten teema tai sähköpostin allekirjoitus) säilytetään kohdassa `settings.preferences`, jotta ne ovat jokaisella aliakseen kirjautuneella laitteella. Jokainen on enintään 32 768 merkin merkkijono pienistä kirjaimista, numeroista ja alaviivoista koostuvalla nimellä; vain lähetetyt muuttuvat, `null` poistaa yhden, ja avaimet ja salasanat hylätään.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

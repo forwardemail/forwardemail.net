@@ -593,6 +593,45 @@ test.serial(
   }
 );
 
+test.serial(
+  'refuses one Google notice replayed to more than 3 addresses, whatever aliases it comes through',
+  async (t) => {
+    const { delivered, createAlias, createMessage, send } = await setup(t);
+
+    // (an alias for each victim, each forwarding to one address: under the
+    //  limits of an alias and of a domain)
+    const raw = await createMessage();
+    for (let i = 0; i < 3; i++) {
+      const alias = await createAlias(1);
+
+      const info = await send(raw, alias);
+      t.deepEqual(info.accepted, [alias]);
+    }
+
+    t.is(delivered.length, 3);
+    const next = await createAlias(1);
+    const err = await t.throwsAsync(send(raw, next));
+    t.is(err.responseCode, 421);
+    t.regex(err.response, /DKIM replay/);
+    t.is(delivered.length, 3);
+
+    // another notice is another message (e.g. whoever forwards their own
+    // Gmail to their alias gets each of theirs)
+    const info = await send(await createMessage(), next);
+    t.deepEqual(info.accepted, [next]);
+
+    // and mail a person at Google wrote, e.g. to a mailing list, is still
+    // forwarded for every subscriber
+    const post = await createMessage({ from: 'Jamie <jamie@google.com>' });
+    for (let i = 0; i < 5; i++) {
+      const alias = await createAlias(1);
+
+      const info = await send(post, alias);
+      t.deepEqual(info.accepted, [alias]);
+    }
+  }
+);
+
 test.serial('mail that is not from Google is not affected', async (t) => {
   const { delivered, createAlias, send } = await setup(t);
   const alias = await createAlias(10);

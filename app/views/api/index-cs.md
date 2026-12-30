@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+S přihlašovacími údaji aliasu tento koncový bod místo toho aktualizuje nastavení daného aliasu, odeslané jako vnořený objekt `settings`. Nastavení našich poštovních aplikací (například motiv nebo e-mailový podpis) se uchovává v `settings.preferences`, aby je mělo každé zařízení přihlášené k aliasu. Každé je řetězec o nejvýše 32 768 znacích pod názvem z malých písmen, číslic a podtržítek; mění se jen odeslaná, `null` jedno odstraní a klíče a hesla jsou odmítnuty.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Alias Kontakty (CardDAV) {#alias-contacts-carddav}
 

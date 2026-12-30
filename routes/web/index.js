@@ -658,7 +658,19 @@ localeRouter
   // rather than adding traffic against the github rate limit. If the fetch
   // or the cache is unavailable the page still renders, with every download
   // pointing at the release page on github instead of straight at a file.
+  //
+  // With ?auto_detect (what the QR codes on the website hold) a phone is
+  // sent on to its store. Any other device gets the page, which goes to the
+  // install steps of its system (see assets/js/download.js).
   .get('/download', async (ctx) => {
+    if (ctx.query.auto_detect !== undefined) {
+      const store = getAppDownloads.getMobileStore(ctx.get('User-Agent'));
+      if (store) return ctx.redirect(store.url);
+    }
+
+    ctx.state.appQrCode = await getAppDownloads.getQrCode();
+    ctx.state.appStores = getAppDownloads.STORES;
+
     let release = null;
     try {
       release = await getLatestMailAppRelease({ client: ctx.client });

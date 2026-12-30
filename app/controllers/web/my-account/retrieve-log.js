@@ -6,7 +6,7 @@
 const Boom = require('@hapi/boom');
 const isSANB = require('is-string-and-not-blank');
 const mongoose = require('mongoose');
-const { getLogSpamReport } = require('./report-log-spam');
+const { getLogSpamReport, isLogSpamReported } = require('./report-log-spam');
 const isEmail = require('#helpers/is-email');
 const env = require('#config/env');
 const filterLogForViewer = require('#helpers/filter-log-for-viewer');
@@ -69,6 +69,11 @@ async function retrieveLog(ctx, next) {
     ctx.state.log = log;
     ctx.state.getOneClickUnsubscribeUrl = getOneClickUnsubscribeUrl;
     ctx.state.getLogSpamReport = getLogSpamReport;
+    ctx.state.isLogSpamReported = await isLogSpamReported(
+      ctx.client,
+      log,
+      ctx.state.domains
+    );
     return next();
   }
 
@@ -385,6 +390,11 @@ async function retrieveLog(ctx, next) {
   // (for the Unsubscribe and Report spam buttons)
   ctx.state.getOneClickUnsubscribeUrl = getOneClickUnsubscribeUrl;
   ctx.state.getLogSpamReport = getLogSpamReport;
+  ctx.state.isLogSpamReported = await isLogSpamReported(
+    ctx.client,
+    log,
+    ctx.state.domains
+  );
 
   return next();
 }

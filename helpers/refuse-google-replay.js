@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: BUSL-1.1
  */
 
+const crypto = require('node:crypto');
+
 const ms = require('ms');
 
 const Domains = require('#models/domains');
@@ -45,8 +47,17 @@ const {
 //    alias that forwards mail sent to it to one address is limited only
 //    when that address keeps changing (more than `MAX_ALIAS_DESTINATIONS`
 //    in a week).
+// 3. once one notice Google wrote for an account (from an automated sender,
+//    e.g. no-reply@accounts.google.com, a Drive share or a calendar notice)
+//    was forwarded to `MAX_MESSAGE_DESTINATIONS` different addresses it was
+//    not addressed to, whatever aliases, domains or accounts it came through
+//    (by its Message-ID, which Google signed), for new addresses.  Such a
+//    notice is one message for one account: whoever forwards their own gets
+//    it to their own few addresses, and a replay sends the same one to
+//    everyone (an alias for each victim, on as many domains as it takes,
+//    stays under 1 and 2).
 //
-// The limits are per domain, not per message across domains, so that mail
+// Limits 1 and 2 are per domain, not per message across domains, so that mail
 // from people at Google to a mailing list (which keeps their signature) is
 // still forwarded for every subscriber here.  Domains (found by the
 // verification record their DNS holds, never by name) of an admin
@@ -61,7 +72,13 @@ const GOOGLE_ROOT_DOMAINS = new Set(['google.com', 'youtube.com']);
 const MAX_ALIAS_DESTINATIONS = 3;
 const MAX_DOMAIN_DESTINATIONS = 10;
 const MAX_DOMAIN_DIRECT_DESTINATIONS = 30;
+const MAX_MESSAGE_DESTINATIONS = 3;
 const REPLAY_TTL = ms('7d');
+
+// a sender of Google that is a program, not a person (whose mail to a mailing
+// list is forwarded for every subscriber, see above)
+const AUTOMATED_SENDER =
+  /(^|[-_.+])(no-?reply|do-?not-?reply|notifications?|mailer-daemon)([-_.+]|$)/;
 const GRACE_ACCOUNT_AGE = ms('365d');
 
 //
@@ -238,6 +255,19 @@ async function refuseGoogleReplay(session, headers, data) {
     }
   }
 
+  // (the notice itself, see 3: by the Message-ID Google signed)
+  const [messageId] = signedHeaders.get('message-id');
+  const sender = String(session.originalFromAddress || '').toLowerCase();
+  const noticeKey =
+    typeof messageId === 'string' &&
+    messageId.trim() !== '' &&
+    AUTOMATED_SENDER.test(sender.slice(0, sender.lastIndexOf('@')))
+      ? `google_replay:message:${crypto
+          .createHash('sha256')
+          .update(messageId.trim().toLowerCase())
+          .digest('hex')}`
+      : null;
+
   const refused = new Set();
   for (const [alias, to] of destinations) {
     const host = getHost(alias);
@@ -269,6 +299,26 @@ async function refuseGoogleReplay(session, headers, data) {
         ...to
       );
       if (flag === 1) refused.add(alias);
+
+      // (the addresses the notice was sent to do not count: its owner's)
+      const others = [...to].filter(
+        (address) => !isAddressedTo(signedHeaders, address)
+      );
+      if (
+        flag !== 1 &&
+        noticeKey &&
+        !isDirect &&
+        others.length > 0 &&
+        (await client.eval(
+          REPLAY_SCRIPT,
+          1,
+          noticeKey,
+          REPLAY_TTL,
+          MAX_MESSAGE_DESTINATIONS,
+          ...others
+        )) === 1
+      )
+        refused.add(alias);
     } catch (err) {
       logger.fatal(err, { session });
     }

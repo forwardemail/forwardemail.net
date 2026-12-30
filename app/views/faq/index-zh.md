@@ -357,6 +357,8 @@ Forward Email 以极短的延迟传递邮件，通常在收到邮件后几秒内
 
 所有发布版本均发布在 GitHub 上：<a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>，您还可以在下载页面根据 `SHA256SUMS.txt` 校验发布版本的校验和。
 
+您的设置（例如主题、语言、邮件签名以及阅读和撰写邮件的方式）保存在您的账户中，因此您登录的每台设备都能使用。若要让某台设备保留自己的设置，请在 设置 → 常规 → 同步设置 中选择 **仅此设备**。PGP 密钥、密码、模板、布局和文字大小永远不会同步。
+
 我们的应用和网页邮箱也支持您的其他邮箱账户（Gmail、Outlook、Yahoo、iCloud、Fastmail 或任何 IMAP 和 SMTP 服务商），包括其日历和联系人，与您的 Forward Email 账户并列使用。它们从您的设备直接连接到该服务商，因此其密码和邮件从不会到达我们的服务器。在浏览器中，网页邮箱通过我们的<a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">浏览器扩展</a>（Chrome、Edge、Brave、Vivaldi 和 Firefox）以及同一台电脑上的桌面应用连接其他服务商；没有它们时，只能登录 Forward Email 账户。内置可选的 AI 助手：在您开启前一直关闭，由您自选服务商（OpenAI、Anthropic、Google、Groq 等，或通过 Ollama、LM Studio 在您自己电脑上运行的模型），邮件从您的设备直接发送到您选择的服务商，从不经过我们的服务器。
 
 ### 你们有终端应用吗 {#do-you-have-a-terminal-app}
@@ -1095,6 +1097,8 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
 **转发垃圾邮件的邮箱地址是：** <abuse@forwardemail.net>
 
 在我们的[网页邮箱](https://mail.forwardemail.net)和[应用](/download)中，您可以使用**举报垃圾邮件**，它会替您完成此操作。举报会训练我们的垃圾邮件过滤器，并计入对发件人的评判：被我们多位客户举报的发件人会在一段时间内被列入[拒绝名单](#do-you-have-a-denylist)。
+
+在我们的网站上，对 我的账户 → 日志 中的邮件使用 **举报垃圾邮件**，会将其详细信息发送给我们的滥用处理团队。
 
 如果您想要的邮件被归入 Spam 文件夹，请将其移回收件箱。如果发件人告诉您，他们发给您的邮件被当作垃圾邮件暂缓接收，请<a href="/help">联系我们</a>。
 

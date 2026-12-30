@@ -29,7 +29,13 @@ block body
                   = " "
                   = t("Unsubscribe")
             //- Report spam (#657), see report-log-spam.js
-            if getLogSpamReport(log, domains)
+            if getLogSpamReport(log, domains) && isLogSpamReported
+              li.list-inline-item
+                button.btn.btn-outline-secondary(type="button", disabled)
+                  i.fa.fa-fw.fa-check
+                  = " "
+                  = t("Reported as spam")
+            else if getLogSpamReport(log, domains)
               li.list-inline-item
                 form.ajax-form.confirm-prompt.d-inline-block(
                   action=l(`/my-account/logs/${log.id}/report-spam`),

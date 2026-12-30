@@ -358,6 +358,8 @@ Có.  Các ứng dụng gốc dành cho máy tính và di động được xây 
 
 Tất cả các bản dựng phát hành đều được đăng trên GitHub tại <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, và trang tải xuống cho phép bạn xác minh mã kiểm tra (checksum) của bản phát hành với `SHA256SUMS.txt`.
 
+Cài đặt của bạn (như giao diện, ngôn ngữ, chữ ký thư và cách đọc, viết thư) được lưu trong tài khoản, nên mọi thiết bị bạn đăng nhập đều có. Để một thiết bị giữ cài đặt riêng, hãy chọn **Chỉ thiết bị này** trong Cài đặt → Chung → Đồng bộ cài đặt. Khóa PGP, mật khẩu, mẫu thư, bố cục và cỡ chữ không bao giờ được đồng bộ.
+
 Ứng dụng và webmail của chúng tôi cũng dùng được với các tài khoản email khác của bạn (Gmail, Outlook, Yahoo, iCloud, Fastmail hoặc bất kỳ nhà cung cấp IMAP và SMTP nào), kèm lịch và danh bạ, bên cạnh tài khoản Forward Email. Ứng dụng kết nối từ thiết bị của bạn thẳng đến nhà cung cấp đó, nên mật khẩu và thư của nhà cung cấp đó không bao giờ đến máy chủ của chúng tôi. Trên trình duyệt, webmail kết nối với nhà cung cấp khác qua <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">tiện ích mở rộng trình duyệt</a> của chúng tôi (Chrome, Edge, Brave, Vivaldi và Firefox) cùng ứng dụng máy tính của chúng tôi trên cùng máy; nếu không có chúng, webmail chỉ đăng nhập được tài khoản Forward Email. Có sẵn trợ lý AI tùy chọn: tắt cho đến khi bạn bật, bạn dùng nhà cung cấp của riêng mình (OpenAI, Anthropic, Google, Groq và khác, hoặc mô hình chạy trên máy tính của bạn với Ollama hay LM Studio), và thư của bạn đi thẳng từ thiết bị đến nhà cung cấp bạn chọn, không bao giờ qua máy chủ của chúng tôi.
 
 ### Bạn có ứng dụng terminal không {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Vui lòng không báo cáo tin nhắn là spam, thay vào đó hãy chuyển ti�
 **Địa chỉ email để chuyển tiếp spam là:** <abuse@forwardemail.net>
 
 Trong [webmail](https://mail.forwardemail.net) và [ứng dụng](/download) của chúng tôi, bạn có thể dùng **Báo cáo thư rác**, tính năng này sẽ làm việc đó thay bạn. Các báo cáo giúp huấn luyện bộ lọc thư rác của chúng tôi và được tính đối với người gửi: người gửi bị nhiều khách hàng của chúng tôi báo cáo sẽ bị đưa vào [denylist](#do-you-have-a-denylist) trong một thời gian.
+
+Trên trang web của chúng tôi, **Báo cáo thư rác** ở một thư trong Tài khoản của tôi → Nhật ký sẽ gửi chi tiết của thư đó cho nhóm xử lý lạm dụng của chúng tôi.
 
 Nếu một email bạn muốn nhận bị xếp vào thư mục Spam, hãy chuyển nó trở lại hộp thư đến. Nếu người gửi cho biết email họ gửi cho bạn đã bị hoãn vì bị coi là thư rác, vui lòng <a href="/help">liên hệ với chúng tôi</a>.
 

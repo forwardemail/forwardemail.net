@@ -358,6 +358,8 @@ Ja.  Er zijn native apps voor desktop en mobiel, gebouwd vanuit hetzelfde open-s
 
 Alle release-builds worden gepubliceerd op GitHub via <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, en op de downloadpagina kun je de checksums van releases controleren aan de hand van `SHA256SUMS.txt`.
 
+Je instellingen (zoals thema, taal, e-mailhandtekening en hoe mail wordt gelezen en geschreven) worden in je account bewaard, zodat elk apparaat waarop je inlogt ze heeft. Wil je dat een apparaat zijn eigen instellingen houdt, kies dan **Alleen dit apparaat** onder Instellingen → Algemeen → Instellingen synchroniseren. PGP-sleutels, wachtwoorden, sjablonen, de indeling en de tekstgrootte worden nooit gesynchroniseerd.
+
 Onze apps en webmail werken ook met je andere e-mailaccounts (Gmail, Outlook, Yahoo, iCloud, Fastmail of elke IMAP- en SMTP-provider), met hun agenda's en contacten, naast je Forward Email-account. Ze maken vanaf je apparaat rechtstreeks verbinding met die provider, dus het wachtwoord en de mail komen nooit op onze servers. In een browser bereikt onze webmail andere providers via onze <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">browserextensie</a> (Chrome, Edge, Brave, Vivaldi en Firefox) samen met onze desktop-app op dezelfde computer; zonder die twee meldt hij zich alleen aan bij Forward Email-accounts. Er zit een optionele AI-assistent in: die staat uit tot je hem aanzet, je kiest je eigen provider (OpenAI, Anthropic, Google, Groq en andere, of een model op je eigen computer met Ollama of LM Studio), en je mail gaat rechtstreeks van je apparaat naar de gekozen provider, nooit via onze servers.
 
 ### Hebben jullie een terminal-app {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Rapporteer het bericht niet als spam, maar stuur het in plaats daarvan door naar
 **Het e-mailadres om spam naartoe te sturen is:** <abuse@forwardemail.net>
 
 In onze [webmail](https://mail.forwardemail.net) en [apps](/download) kunt u **Spam melden** gebruiken, dat dit voor u doet. Meldingen trainen ons spamfilter en tellen tegen de afzender: een afzender die door meerdere van onze klanten wordt gemeld, komt een tijdje op de [denylist](#do-you-have-a-denylist).
+
+Op onze website stuurt **Spam melden** bij een bericht onder Mijn account → Logboeken de details ervan naar ons misbruikteam.
 
 Als een e-mail die u wilde ontvangen in uw map Spam is beland, verplaats deze dan terug naar uw inbox. Als een afzender u laat weten dat zijn e-mail aan u als spam is uitgesteld, <a href="/help">neem dan contact met ons op</a>.
 

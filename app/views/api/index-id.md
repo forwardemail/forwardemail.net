@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Dengan kredensial alias, endpoint ini memperbarui pengaturan alias tersebut, yang dikirim sebagai objek `settings` bersarang. Pengaturan aplikasi email kami (seperti tema atau tanda tangan email) disimpan di `settings.preferences`, sehingga setiap perangkat yang masuk ke alias memilikinya. Masing-masing berupa string hingga 32.768 karakter dengan nama dari huruf kecil, angka, dan garis bawah; hanya yang dikirim yang berubah, `null` menghapus satu, serta kunci dan kata sandi ditolak.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Kontak Alias (CardDAV) {#alias-contacts-carddav}
 

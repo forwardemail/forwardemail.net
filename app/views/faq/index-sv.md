@@ -358,6 +358,8 @@ Ja.  Det finns inbyggda appar för dator och mobil, byggda från samma projekt m
 
 Alla utgåvebyggen publiceras på GitHub på <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, och på nedladdningssidan kan du verifiera utgåvornas kontrollsummor mot `SHA256SUMS.txt`.
 
+Dina inställningar (till exempel tema, språk, e-postsignatur och hur e-post läses och skrivs) sparas i ditt konto, så att varje enhet du loggar in på har dem. Om en enhet ska behålla sina egna inställningar väljer du **Endast den här enheten** under Inställningar → Allmänt → Synkronisera inställningar. PGP-nycklar, lösenord, mallar, layout och textstorlek synkroniseras aldrig.
+
 Våra appar och vår webbmail fungerar också med dina andra e-postkonton (Gmail, Outlook, Yahoo, iCloud, Fastmail eller valfri IMAP- och SMTP-leverantör), med kalendrar och kontakter, bredvid ditt Forward Email-konto. De ansluter från din enhet direkt till leverantören, så dess lösenord och e-post når aldrig våra servrar. I en webbläsare når vår webbmail andra leverantörer via vårt <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">webbläsartillägg</a> (Chrome, Edge, Brave, Vivaldi och Firefox) tillsammans med vår datorapp på samma dator; utan dem loggar den bara in på Forward Email-konton. En valfri AI-assistent är inbyggd: den är avstängd tills du slår på den, du väljer din egen leverantör (OpenAI, Anthropic, Google, Groq med flera, eller en modell på din egen dator med Ollama eller LM Studio), och din e-post går direkt från din enhet till leverantören du valt, aldrig via våra servrar.
 
 ### Har ni en terminalapp {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Vänligen rapportera inte meddelandet som skräppost, utan vidarebefordra det is
 **E-postadressen att vidarebefordra skräppost till är:** <abuse@forwardemail.net>
 
 I vår [webbmejl](https://mail.forwardemail.net) och våra [appar](/download) kan du använda **Rapportera skräppost**, som gör detta åt dig. Rapporter tränar vårt skräppostfilter och räknas mot avsändaren: en avsändare som flera av våra kunder rapporterar hamnar på vår [denylist](#do-you-have-a-denylist) under en tid.
+
+På vår webbplats skickar **Rapportera skräppost** på ett meddelande under Mitt konto → Loggar dess detaljer till vårt missbruksteam.
 
 Om ett e-postmeddelande du ville ha hamnade i din Spam-mapp, flytta tillbaka det till inkorgen. Om en avsändare berättar att deras e-post till dig sköts upp som skräppost, <a href="/help">kontakta oss</a>.
 

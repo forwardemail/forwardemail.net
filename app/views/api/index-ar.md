@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+عند استخدام بيانات اعتماد الاسم المستعار، تحدّث نقطة النهاية هذه إعدادات ذلك الاسم المستعار، وتُرسل ككائن `settings` متداخل. تُحفظ إعدادات تطبيقات البريد لدينا (مثل السمة أو توقيع البريد) في `settings.preferences`، لتتوفر على كل جهاز سجّل الدخول إلى الاسم المستعار. كل منها سلسلة لا تتجاوز 32,768 حرفًا باسم من أحرف صغيرة وأرقام وشرطات سفلية؛ لا يتغير إلا ما يُرسل، و`null` يحذف واحدًا، وتُرفض المفاتيح وكلمات المرور.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## جهات اتصال الأسماء المستعارة (CardDAV) {#alias-contacts-carddav}
 

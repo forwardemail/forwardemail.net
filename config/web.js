@@ -29,7 +29,9 @@ const env = require('./env');
 const koaCashConfig = require('./koa-cash');
 
 const config = require('.');
+const getAppDownloads = require('#helpers/get-app-downloads');
 const getSessionKeys = require('#helpers/get-session-keys');
+const { isIncident } = require('#helpers/get-status-incidents');
 const koaRedirectBackPolyfill = require('#helpers/koa-redirect-back-polyfill');
 const sanitizeQueryLimit = require('#helpers/sanitize-query-limit');
 const validateHostHeader = require('#helpers/validate-host-header');
@@ -147,18 +149,19 @@ if (config.env === 'development') {
 
 async function checkGitHubIssues() {
   try {
-    ACTIVE_GITHUB_ISSUES = await octokit.request(
-      'GET /repos/{owner}/{repo}/issues',
-      {
-        owner: 'forwardemail',
-        repo: 'status.forwardemail.net',
-        state: 'open',
-        creator: 'titanism',
-        headers: {
-          'X-GitHub-Api-Version': '2022-11-28'
-        }
+    const response = await octokit.request('GET /repos/{owner}/{repo}/issues', {
+      owner: 'forwardemail',
+      repo: 'status.forwardemail.net',
+      state: 'open',
+      creator: 'titanism',
+      headers: {
+        'X-GitHub-Api-Version': '2022-11-28'
       }
-    );
+    });
+    // (the open pull requests of the status page are listed with its issues)
+    if (Array.isArray(response.data))
+      response.data = response.data.filter((issue) => isIncident(issue));
+    ACTIVE_GITHUB_ISSUES = response;
   } catch (err) {
     logger.fatal(err);
   }
@@ -1116,6 +1119,37 @@ module.exports = (redis) => ({
         );
         ctx.state.eventFeedHasNew = false;
       }
+
+      return next();
+    });
+
+    //
+    // The apps, offered once in a visit (not to bots), at the bottom of the
+    // page (see app/views/layout.pug): on a narrow screen a bar with the
+    // app, which takes a phone to its store, and on a wide one a QR code to
+    // scan with a phone, at the bottom right.  The download page has the
+    // code itself.
+    //
+    app.use(async (ctx, next) => {
+      if (
+        ctx.api ||
+        ctx.method !== 'GET' ||
+        !ctx.accepts('html') ||
+        !ctx.session ||
+        ctx.session._app_offer ||
+        isbot(ctx.get('User-Agent')) ||
+        ctx.pathWithoutLocale === '/download'
+      )
+        return next();
+
+      ctx.session._app_offer = true;
+      // (a phone has its store, and no use for a code to scan; anything
+      //  else in a narrow window goes to the download page, which knows the
+      //  system it is opened on)
+      ctx.state.appOffer =
+        getAppDownloads.getMobileStore(ctx.get('User-Agent')) || {};
+      if (!ctx.state.appOffer.url)
+        ctx.state.appQrOffer = await getAppDownloads.getQrCode();
 
       return next();
     });

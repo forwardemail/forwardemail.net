@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "ההגדרות של יישומי הדואר שלנו (כגון ערכת הנושא או חתימת הדואר) נשמרות ב-`settings.preferences`, כדי שיהיו בכל מכשיר שמחובר לכינוי. כל אחת היא מחרוזת של עד 32,768 תווים תחת שם של אותיות קטנות, ספרות וקווים תחתונים; רק מה שנשלח משתנה, `null` מסיר אחת, ומפתחות וסיסמאות נדחים.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "מפת תווית כינוי ממוקדת לפי מילת מפתח",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "ההגדרות של יישומי הדואר שלנו (כגון ערכת הנושא או חתימת הדואר) נשמרות ב-`settings.preferences`, כדי שיהיו בכל מכשיר שמחובר לכינוי. כל אחת היא מחרוזת של עד 32,768 תווים תחת שם של אותיות קטנות, ספרות וקווים תחתונים; רק מה שנשלח משתנה, `null` מסיר אחת, ומפתחות וסיסמאות נדחים.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

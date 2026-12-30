@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Cài đặt của các ứng dụng thư của chúng tôi (như giao diện hoặc chữ ký thư) được lưu trong `settings.preferences`, để mọi thiết bị đã đăng nhập vào bí danh đều có. Mỗi cài đặt là một chuỗi tối đa 32.768 ký tự với tên gồm chữ thường, số và dấu gạch dưới; chỉ những cài đặt được gửi mới thay đổi, `null` xóa một cài đặt, còn khóa và mật khẩu bị từ chối.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Bản đồ nhãn bí danh được lập chỉ mục theo từ khóa",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Cài đặt của các ứng dụng thư của chúng tôi (như giao diện hoặc chữ ký thư) được lưu trong `settings.preferences`, để mọi thiết bị đã đăng nhập vào bí danh đều có. Mỗi cài đặt là một chuỗi tối đa 32.768 ký tự với tên gồm chữ thường, số và dấu gạch dưới; chỉ những cài đặt được gửi mới thay đổi, `null` xóa một cài đặt, còn khóa và mật khẩu bị từ chối.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

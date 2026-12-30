@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Con credenciales de alias, este endpoint actualiza en su lugar los ajustes de ese alias, enviados como un objeto `settings` anidado. Los ajustes de nuestras aplicaciones de correo (como el tema o la firma de correo) se guardan en `settings.preferences`, para que los tenga cada dispositivo que haya iniciado sesión en el alias. Cada uno es una cadena de hasta 32.768 caracteres con un nombre de letras minúsculas, números y guiones bajos; solo cambian los enviados, `null` elimina uno, y se rechazan claves y contraseñas.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Contactos de alias (CardDAV) {#alias-contacts-carddav}
 

@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "De instellingen van onze mailapps (zoals het thema of de e-mailhandtekening) worden bewaard in `settings.preferences`, zodat elk apparaat dat bij de alias is ingelogd ze heeft. Elk is een tekenreeks van maximaal 32.768 tekens onder een naam van kleine letters, cijfers en onderstrepingstekens; alleen de verzonden worden gewijzigd, `null` verwijdert er een, en sleutels en wachtwoorden worden geweigerd.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Alias-labelkaart op basis van trefwoord",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "De instellingen van onze mailapps (zoals het thema of de e-mailhandtekening) worden bewaard in `settings.preferences`, zodat elk apparaat dat bij de alias is ingelogd ze heeft. Elk is een tekenreeks van maximaal 32.768 tekens onder een naam van kleine letters, cijfers en onderstrepingstekens; alleen de verzonden worden gewijzigd, `null` verwijdert er een, en sleutels en wachtwoorden worden geweigerd.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

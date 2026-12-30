@@ -23596,5 +23596,12 @@
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. Mail to your own domains is not counted.": "本日のメッセージ送信数は<span class=\"notranslate\">%s</span>通です（上限<span class=\"notranslate\">%s</span>通）。ご自身のドメイン宛てのメールはカウントされません。",
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages to your own domains today. They are counted apart, so you can still send to others.": "本日のご自身のドメイン宛てのメッセージ送信数は<span class=\"notranslate\">%s</span>通です（上限<span class=\"notranslate\">%s</span>通）。これらは別にカウントされるため、他の宛先には引き続き送信できます。",
   "The domain <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. A domain that is new to sending starts with a lower threshold, which grows as it sends.": "ドメイン <strong class=\"notranslate\">%s</strong> の本日のメッセージ送信数は<span class=\"notranslate\">%s</span>通です（上限<span class=\"notranslate\">%s</span>通）。送信を始めたばかりのドメインは低いしきい値から始まり、送信を重ねるにつれて引き上げられます。",
-  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "<strong class=\"notranslate\">%s</strong> のアカウントのすべてのドメインとメンバーによる本日のメッセージ送信数は、合計<span class=\"notranslate\">%s</span>通です（上限<span class=\"notranslate\">%s</span>通）。"
+  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "<strong class=\"notranslate\">%s</strong> のアカウントのすべてのドメインとメンバーによる本日のメッセージ送信数は、合計<span class=\"notranslate\">%s</span>通です（上限<span class=\"notranslate\">%s</span>通）。",
+  "Get the Forward Email app": "Forward Email アプリを入手",
+  "Scan to get the app on your phone": "スキャンしてスマートフォンにアプリを入手",
+  "Point its camera at the code. It opens the App Store or Google Play.": "スマートフォンのカメラをコードに向けると、App Store または Google Play が開きます。",
+  "Preferences must be an object of at most 100 short strings under names of lowercase letters, numbers and underscores. Keys and passwords cannot be stored.": "設定は、小文字・数字・アンダースコアの名前を持つ短い文字列が最大100個のオブジェクトである必要があります。鍵やパスワードは保存できません。",
+  "Thank you, this message was reported to our abuse team.": "ありがとうございます。このメッセージは不正利用対策チームに報告されました。",
+  "This message was already reported as spam.": "このメッセージはすでに迷惑メールとして報告されています。",
+  "Reported as spam": "迷惑メールとして報告済み"
 }

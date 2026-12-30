@@ -298,6 +298,20 @@
                   "$ref": "#/components/schemas/SettingsLabelUpdate"
                 }
               },
+              "preferences": {
+                "type": "object",
+                "description": "Ustawienia naszych aplikacji pocztowych (takie jak motyw lub podpis) są przechowywane w `settings.preferences`, aby miało je każde urządzenie zalogowane do aliasu. Każde jest ciągiem o długości do 32 768 znaków pod nazwą z małych liter, cyfr i podkreśleń; zmieniają się tylko wysłane, `null` usuwa jedno, a klucze i hasła są odrzucane.",
+                "additionalProperties": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 32768
+                },
+                "maxProperties": 100,
+                "example": {
+                  "theme": "dark",
+                  "signature": "Kind regards,\nAlex"
+                }
+              },
               "aliases": {
                 "type": "object",
                 "properties": {
@@ -344,6 +358,7 @@
               "drafts_folder": null
             },
             "label_settings": {},
+            "preferences": {},
             "aliases": {
               "defaults": {}
             }
@@ -3410,6 +3425,7 @@
                           "drafts_folder": null
                         },
                         "label_settings": {},
+                        "preferences": {},
                         "aliases": {
                           "defaults": {}
                         }
@@ -3484,6 +3500,20 @@
                         "description": "Mapa etykiet aliasów kluczowana słowem kluczowym",
                         "additionalProperties": {
                           "$ref": "#/components/schemas/SettingsLabelUpdate"
+                        }
+                      },
+                      "preferences": {
+                        "type": "object",
+                        "description": "Ustawienia naszych aplikacji pocztowych (takie jak motyw lub podpis) są przechowywane w `settings.preferences`, aby miało je każde urządzenie zalogowane do aliasu. Każde jest ciągiem o długości do 32 768 znaków pod nazwą z małych liter, cyfr i podkreśleń; zmieniają się tylko wysłane, `null` usuwa jedno, a klucze i hasła są odrzucane.",
+                        "additionalProperties": {
+                          "type": "string",
+                          "nullable": true,
+                          "maxLength": 32768
+                        },
+                        "maxProperties": 100,
+                        "example": {
+                          "theme": "dark",
+                          "signature": "Kind regards,\nAlex"
                         }
                       },
                       "aliases": {

@@ -358,6 +358,8 @@ Forward Emailは受信後数秒以内にメッセージをほぼ遅延なく配�
 
 すべてのリリースビルドは GitHub の <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a> で公開されており、ダウンロードページではリリースのチェックサムを `SHA256SUMS.txt` と照合して検証できます。
 
+設定（テーマ、言語、メール署名、メールの読み方と書き方など）はアカウントに保存されるため、サインインするすべてのデバイスで使えます。デバイス独自の設定を保つには、設定 → 一般 → 設定を同期 で **このデバイスのみ** を選択してください。PGP 鍵、パスワード、テンプレート、レイアウト、文字サイズは同期されません。
+
 当社のアプリとウェブメールは、ほかのメールアカウント（Gmail、Outlook、Yahoo、iCloud、Fastmail、または任意の IMAP/SMTP プロバイダー）とそのカレンダー・連絡先も、Forward Email のアカウントと並べて使えます。アプリは端末からそのプロバイダーへ直接接続するため、そのパスワードやメールが当社のサーバーに届くことはありません。ブラウザーでは、ウェブメールが<a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">ブラウザー拡張機能</a>（Chrome、Edge、Brave、Vivaldi、Firefox）と同じコンピューター上のデスクトップアプリを通じてほかのプロバイダーにつながります。これらがない場合は、Forward Email のアカウントにのみサインインできます。オプトインの AI アシスタントも内蔵しています。有効にするまではオフで、プロバイダーはご自身で選べます（OpenAI、Anthropic、Google、Groq など、または Ollama や LM Studio でご自身のコンピューター上のモデル）。メールは端末から選んだプロバイダーへ直接送られ、当社のサーバーを通ることはありません。
 
 ### ターミナルアプリはありますか {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Microsoft 365（旧Office 365）ユーザーで、存在しないメールボッ
 **スパム転送先のメールアドレスは:** <abuse@forwardemail.net>
 
 当社の[ウェブメール](https://mail.forwardemail.net)と[アプリ](/download)では、**迷惑メールを報告**を使うと、これを自動で行えます。報告は当社のスパムフィルターの学習に使われ、送信者に対してカウントされます。複数のお客様から報告された送信者は、しばらくの間[デナイリスト](#do-you-have-a-denylist)に登録されます。
+
+当社のウェブサイトでは、マイアカウント → ログ のメッセージで **迷惑メールを報告** を使うと、その詳細が不正利用対策チームに送信されます。
 
 必要なメールがSpamフォルダーに振り分けられた場合は、受信トレイに戻してください。送信者から、あなた宛てのメールがスパムとして保留されたと知らされた場合は、<a href="/help">お問い合わせ</a>ください。
 

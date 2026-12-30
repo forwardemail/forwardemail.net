@@ -14,6 +14,7 @@
  */
 
 const Mailboxes = require('#models/mailboxes');
+const ensureDefaultMailboxes = require('#helpers/ensure-default-mailboxes');
 const refineAndLogError = require('#helpers/refine-and-log-error');
 
 async function onList(query, session, fn) {
@@ -22,7 +23,19 @@ async function onList(query, session, fn) {
   try {
     await this.refreshSession(session, 'LIST');
 
-    const mailboxes = await Mailboxes.find(this, session, {});
+    let mailboxes = await Mailboxes.find(this, session, {});
+
+    // A mailbox whose setup broke off (no folders yet), or that an earlier
+    // setup left with INBOX alone, gets its default folders now, and not
+    // when the check is next due (see helpers/ensure-default-mailboxes.js).
+    if (
+      mailboxes.length === 0 ||
+      (mailboxes.length === 1 && mailboxes[0].path === 'INBOX')
+    ) {
+      await ensureDefaultMailboxes(this, session, true);
+      mailboxes = await Mailboxes.find(this, session, {});
+    }
+
     fn(
       null,
       mailboxes.map((m) => m.toObject())

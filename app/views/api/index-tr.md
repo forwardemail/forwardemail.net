@@ -292,6 +292,15 @@ curl -X PUT BASE_URI/v1/account \
   -d "email=EMAIL"
 ```
 
+Takma ad kimlik bilgileriyle bu uç nokta bunun yerine o takma adın ayarlarını günceller; ayarlar iç içe bir `settings` nesnesi olarak gönderilir. E-posta uygulamalarımızın ayarları (tema veya e-posta imzası gibi) `settings.preferences` içinde saklanır; böylece takma ada oturum açmış her cihazda bulunur. Her biri; küçük harf, rakam ve alt çizgiden oluşan bir ad altında en çok 32.768 karakterlik bir dizedir; yalnızca gönderilenler değişir, `null` birini kaldırır, anahtarlar ve parolalar reddedilir.
+
+```sh
+curl -X PUT BASE_URI/v1/account \
+  -u "$ALIAS_EMAIL:$ALIAS_PASSWORD" \
+  -H "Content-Type: application/json" \
+  -d '{"settings":{"preferences":{"theme":"dark"}}}'
+```
+
 
 ## Takma Ad Kişileri (CardDAV) {#alias-contacts-carddav}
 

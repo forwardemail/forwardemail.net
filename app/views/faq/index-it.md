@@ -358,6 +358,8 @@ Sì.  Sono disponibili app native per desktop e dispositivi mobili, create a par
 
 Tutte le build di release sono pubblicate su GitHub all'indirizzo <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, e la pagina di download ti permette di verificare i checksum delle release con `SHA256SUMS.txt`.
 
+Le tue impostazioni (come tema, lingua, firma e come si legge e si scrive la posta) sono conservate nel tuo account, così ogni dispositivo a cui accedi le ha. Per far sì che un dispositivo mantenga le proprie impostazioni, scegli **Solo questo dispositivo** in Impostazioni → Generali → Sincronizza impostazioni. Chiavi PGP, password, modelli, layout e dimensione del testo non vengono mai sincronizzati.
+
 Le nostre app e la webmail funzionano anche con gli altri tuoi account email (Gmail, Outlook, Yahoo, iCloud, Fastmail o qualsiasi provider IMAP e SMTP), con calendari e contatti, accanto al tuo account Forward Email. Si collegano dal tuo dispositivo direttamente a quel provider, quindi la sua password e la posta non arrivano mai ai nostri server. Nel browser, la webmail raggiunge gli altri provider con la nostra <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">estensione per browser</a> (Chrome, Edge, Brave, Vivaldi e Firefox) insieme alla nostra app desktop sullo stesso computer; senza di esse, accede solo agli account Forward Email. È incluso un assistente IA facoltativo: resta spento finché non lo attivi, usi il tuo provider (OpenAI, Anthropic, Google, Groq e altri, o un modello sul tuo computer con Ollama o LM Studio) e la tua posta va direttamente dal tuo dispositivo al provider scelto, mai tramite i nostri server.
 
 ### Avete un'app per il terminale {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Per favore non segnalarlo come spam, ma inoltralo invece al nostro sistema di pr
 **L'indirizzo email a cui inoltrare lo spam è:** <abuse@forwardemail.net>
 
 Nella nostra [webmail](https://mail.forwardemail.net) e nelle nostre [app](/download) puoi usare **Segnala come spam**, che lo fa per te. Le segnalazioni addestrano il nostro filtro antispam e contano contro il mittente: un mittente segnalato da più nostri clienti viene inserito nella [denylist](#do-you-have-a-denylist) per un certo periodo.
+
+Sul nostro sito, **Segnala spam** su un messaggio in Il mio account → Log invia i suoi dettagli al nostro team abusi.
 
 Se un'email che volevi ricevere è finita nella cartella Spam, spostala di nuovo nella posta in arrivo. Se un mittente ti dice che la sua email per te è stata differita come spam, <a href="/help">contattaci</a>.
 

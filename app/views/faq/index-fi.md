@@ -358,6 +358,8 @@ Kyllä.  Natiivisovellukset ovat saatavilla työpöydälle ja mobiililaitteille.
 
 Kaikki julkaisuversiot julkaistaan GitHubissa osoitteessa <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, ja lataussivulla voit tarkistaa julkaisujen tarkistussummat `SHA256SUMS.txt`-tiedostoa vasten.
 
+Asetuksesi (kuten teema, kieli, sähköpostin allekirjoitus sekä se, miten postia luetaan ja kirjoitetaan) säilytetään tililläsi, joten ne ovat jokaisella laitteella, jolla kirjaudut sisään. Jos haluat laitteen pitävän omat asetuksensa, valitse **Vain tämä laite** kohdasta Asetukset → Yleiset → Synkronoi asetukset. PGP-avaimia, salasanoja, malleja, asettelua ja tekstin kokoa ei koskaan synkronoida.
+
 Sovelluksemme ja verkkopostimme toimivat myös muiden sähköpostitiliesi kanssa (Gmail, Outlook, Yahoo, iCloud, Fastmail tai mikä tahansa IMAP- ja SMTP-palvelu) kalentereineen ja yhteystietoineen Forward Email -tilisi rinnalla. Ne yhdistävät laitteeltasi suoraan kyseiseen palveluun, joten sen salasana ja posti eivät koskaan päädy palvelimillemme. Selaimessa verkkoposti tavoittaa muut palvelut <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">selainlaajennuksemme</a> (Chrome, Edge, Brave, Vivaldi ja Firefox) ja samalla koneella olevan työpöytäsovelluksemme kautta; ilman niitä se kirjautuu vain Forward Email -tileille. Mukana on valinnainen tekoälyavustaja: se on pois päältä, kunnes kytket sen päälle, valitset oman palveluntarjoajasi (OpenAI, Anthropic, Google, Groq ja muut, tai oman koneesi malli Ollamalla tai LM Studiolla), ja postisi kulkee suoraan laitteeltasi valitsemallesi palvelulle, ei koskaan palvelintemme kautta.
 
 ### Onko teillä terminaalisovellusta {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Sinun tulisi peruuttaa tilaus sähköpostilistalta (jos mahdollista) ja estää 
 **Sähköpostiosoite, johon roskapostia voi lähettää, on:** <abuse@forwardemail.net>
 
 [Webmailissamme](https://mail.forwardemail.net) ja [sovelluksissamme](/download) voit käyttää **Ilmoita roskapostiksi** -toimintoa, joka tekee tämän puolestasi. Ilmoitukset opettavat roskapostisuodatintamme ja lasketaan lähettäjää vastaan: lähettäjä, josta useat asiakkaamme ilmoittavat, lisätään joksikin aikaa [estolistalle](#do-you-have-a-denylist).
+
+Verkkosivustollamme **Ilmoita roskapostiksi** viestin kohdalla sivulla Oma tili → Lokit lähettää sen tiedot väärinkäytöstiimillemme.
 
 Jos haluamasi sähköposti päätyi Spam-kansioosi, siirrä se takaisin saapuneisiin. Jos lähettäjä kertoo, että hänen sinulle lähettämänsä sähköposti lykättiin roskapostina, <a href="/help">ota meihin yhteyttä</a>.
 

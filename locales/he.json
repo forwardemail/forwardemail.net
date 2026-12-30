@@ -23596,5 +23596,12 @@
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. Mail to your own domains is not counted.": "שלחת <span class=\"notranslate\">%s</span> מתוך <span class=\"notranslate\">%s</span> הודעות היום. דואר לדומיינים שלך אינו נספר.",
   "You sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages to your own domains today. They are counted apart, so you can still send to others.": "שלחת <span class=\"notranslate\">%s</span> מתוך <span class=\"notranslate\">%s</span> הודעות לדומיינים שלך היום. הן נספרות בנפרד, כך שעדיין תוכל לשלוח לאחרים.",
   "The domain <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages today. A domain that is new to sending starts with a lower threshold, which grows as it sends.": "הדומיין <strong class=\"notranslate\">%s</strong> שלח <span class=\"notranslate\">%s</span> מתוך <span class=\"notranslate\">%s</span> הודעות היום. דומיין חדש בשליחה מתחיל עם סף נמוך יותר, שעולה ככל שהוא שולח.",
-  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "כל הדומיינים והחברים בחשבון של <strong class=\"notranslate\">%s</strong> שלחו יחד <span class=\"notranslate\">%s</span> מתוך <span class=\"notranslate\">%s</span> הודעות היום."
+  "All domains and members of the account of <strong class=\"notranslate\">%s</strong> sent <span class=\"notranslate\">%s</span> of <span class=\"notranslate\">%s</span> messages together today.": "כל הדומיינים והחברים בחשבון של <strong class=\"notranslate\">%s</strong> שלחו יחד <span class=\"notranslate\">%s</span> מתוך <span class=\"notranslate\">%s</span> הודעות היום.",
+  "Get the Forward Email app": "קבלו את אפליקציית Forward Email",
+  "Scan to get the app on your phone": "סרקו כדי לקבל את האפליקציה בטלפון",
+  "Point its camera at the code. It opens the App Store or Google Play.": "כוונו את מצלמת הטלפון אל הקוד. הוא פותח את App Store או את Google Play.",
+  "Preferences must be an object of at most 100 short strings under names of lowercase letters, numbers and underscores. Keys and passwords cannot be stored.": "ההעדפות חייבות להיות אובייקט של עד 100 מחרוזות קצרות תחת שמות של אותיות קטנות, ספרות וקווים תחתונים. לא ניתן לשמור מפתחות וסיסמאות.",
+  "Thank you, this message was reported to our abuse team.": "תודה, ההודעה דווחה לצוות הטיפול בשימוש לרעה שלנו.",
+  "This message was already reported as spam.": "ההודעה הזו כבר דווחה כספאם.",
+  "Reported as spam": "דווח כספאם"
 }

@@ -358,6 +358,8 @@ Tak.  Natywne aplikacje są dostępne na komputery i urządzenia mobilne, zbudow
 
 Wszystkie wersje wydań są publikowane na GitHub pod adresem <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, a na stronie pobierania możesz zweryfikować sumy kontrolne wydań z plikiem `SHA256SUMS.txt`.
 
+Twoje ustawienia (takie jak motyw, język, podpis oraz sposób czytania i pisania poczty) są przechowywane na koncie, więc ma je każde urządzenie, na którym się logujesz. Aby urządzenie zachowało własne ustawienia, wybierz **Tylko to urządzenie** w Ustawienia → Ogólne → Synchronizuj ustawienia. Klucze PGP, hasła, szablony, układ i rozmiar tekstu nigdy nie są synchronizowane.
+
 Nasze aplikacje i poczta w przeglądarce działają też z innymi kontami e-mail (Gmail, Outlook, Yahoo, iCloud, Fastmail lub dowolny dostawca IMAP i SMTP), razem z ich kalendarzami i kontaktami, obok konta Forward Email. Łączą się z Twojego urządzenia bezpośrednio z tym dostawcą, więc jego hasło i poczta nigdy nie trafiają na nasze serwery. W przeglądarce poczta łączy się z innymi dostawcami przez nasze <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">rozszerzenie przeglądarki</a> (Chrome, Edge, Brave, Vivaldi i Firefox) razem z naszą aplikacją na komputer na tym samym komputerze; bez nich loguje się tylko do kont Forward Email. Wbudowany jest opcjonalny asystent AI: jest wyłączony, dopóki go nie włączysz, korzystasz z własnego dostawcy (OpenAI, Anthropic, Google, Groq i inni albo model na własnym komputerze z Ollama lub LM Studio), a Twoja poczta trafia prosto z urządzenia do wybranego dostawcy, nigdy przez nasze serwery.
 
 ### Czy macie aplikację terminalową {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Prosimy nie zgłaszać wiadomości jako spam, lecz przekazać ją do naszego rę
 **Adres e-mail, na który należy przesyłać spam, to:** <abuse@forwardemail.net>
 
 W naszej [poczcie internetowej](https://mail.forwardemail.net) i [aplikacjach](/download) możesz użyć opcji **Zgłoś spam**, która robi to za Ciebie. Zgłoszenia uczą nasz filtr antyspamowy i liczą się na niekorzyść nadawcy: nadawca zgłoszony przez kilku naszych klientów trafia na pewien czas na [czarną listę](#do-you-have-a-denylist).
+
+W naszej witrynie **Zgłoś spam** przy wiadomości w Moje konto → Dzienniki wysyła jej szczegóły do naszego zespołu ds. nadużyć.
 
 Jeśli wiadomość, na którą czekałeś, trafiła do folderu Spam, przenieś ją z powrotem do skrzynki odbiorczej. Jeśli nadawca poinformuje Cię, że jego wiadomość do Ciebie została odroczona jako spam, <a href="/help">skontaktuj się z nami</a>.
 

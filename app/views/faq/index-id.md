@@ -358,6 +358,8 @@ Ya.  Aplikasi native tersedia untuk desktop dan seluler, dibangun dari proyek op
 
 Semua build rilis dipublikasikan di GitHub di <a href="https://github.com/forwardemail/mail.forwardemail.net/releases" target="_blank" rel="noopener noreferrer">github.com/forwardemail/mail.forwardemail.net/releases</a>, dan halaman unduhan memungkinkan Anda memverifikasi checksum rilis terhadap `SHA256SUMS.txt`.
 
+Pengaturan Anda (seperti tema, bahasa, tanda tangan email, serta cara membaca dan menulis email) disimpan di akun Anda, sehingga setiap perangkat tempat Anda masuk memilikinya. Agar sebuah perangkat tetap memakai pengaturannya sendiri, pilih **Hanya perangkat ini** di Pengaturan → Umum → Sinkronkan pengaturan. Kunci PGP, kata sandi, templat, tata letak, dan ukuran teks tidak pernah disinkronkan.
+
 Aplikasi dan webmail kami juga bekerja dengan akun email Anda yang lain (Gmail, Outlook, Yahoo, iCloud, Fastmail, atau penyedia IMAP dan SMTP apa pun), beserta kalender dan kontaknya, di samping akun Forward Email Anda. Aplikasi terhubung dari perangkat Anda langsung ke penyedia tersebut, sehingga kata sandi dan emailnya tidak pernah sampai ke server kami. Di browser, webmail kami menjangkau penyedia lain lewat <a href="/download#fe-download-extension-group" target="_blank" rel="noopener noreferrer">ekstensi browser</a> kami (Chrome, Edge, Brave, Vivaldi, dan Firefox) bersama aplikasi desktop kami di komputer yang sama; tanpa keduanya, webmail hanya bisa masuk ke akun Forward Email. Ada asisten AI opsional bawaan: mati sampai Anda menyalakannya, Anda memakai penyedia sendiri (OpenAI, Anthropic, Google, Groq, dan lainnya, atau model di komputer Anda sendiri dengan Ollama atau LM Studio), dan email Anda langsung dari perangkat ke penyedia pilihan Anda, tidak pernah lewat server kami.
 
 ### Apakah Anda punya aplikasi terminal {#do-you-have-a-terminal-app}
@@ -1096,6 +1098,8 @@ Harap jangan melaporkan pesan tersebut sebagai spam, melainkan teruskan ke siste
 **Alamat email untuk meneruskan spam adalah:** <abuse@forwardemail.net>
 
 Di [webmail](https://mail.forwardemail.net) dan [aplikasi](/download) kami, Anda dapat menggunakan **Laporkan spam**, yang melakukannya untuk Anda. Laporan melatih filter spam kami dan diperhitungkan terhadap pengirim: pengirim yang dilaporkan oleh beberapa pelanggan kami dimasukkan ke [denylist](#do-you-have-a-denylist) untuk sementara waktu.
+
+Di situs web kami, **Laporkan spam** pada sebuah pesan di Akun Saya → Log mengirimkan detailnya ke tim penyalahgunaan kami.
 
 Jika email yang Anda inginkan masuk ke folder Spam, pindahkan kembali ke kotak masuk Anda. Jika pengirim memberi tahu Anda bahwa email mereka kepada Anda ditangguhkan sebagai spam, silakan <a href="/help">hubungi kami</a>.
 

@@ -20,6 +20,9 @@ function json(alias) {
   // Exclude internal migration tracking field from API responses
   delete object.has_storage_format_migration;
   delete object.has_storage_format_migration_v2;
+  // The preferences of the mail apps (e.g. an email signature) are for whoever
+  // signs in to the alias, who reads them from the account endpoint
+  if (object.settings) delete object.settings.preferences;
   // TODO: if alias is not on paid plan or !alias.has_recipient_verification
   //       then we should omit `alias.pending_recipients` and `alias.verified_recipients`
   return pickOriginal(

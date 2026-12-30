@@ -24,10 +24,13 @@ const SQLite = require('../../sqlite-server');
 const IMAP = require('../../imap-server');
 
 const Aliases = require('#models/aliases');
+const Mailboxes = require('#models/mailboxes');
 const Users = require('#models/users');
 const config = require('#config');
 const createWebSocketAsPromised = require('#helpers/create-websocket-as-promised');
+const getDatabase = require('#helpers/get-database');
 const getPathToDatabase = require('#helpers/get-path-to-database');
+const { encrypt } = require('#helpers/encrypt-decrypt');
 const { useRevocationClient } = require('#helpers/credential-revocation');
 
 // dynamically import get-port
@@ -254,6 +257,135 @@ test('turning IMAP on closes the empty INBOX and the next sign in creates the ma
     'Trash'
   ]);
   t.true(fs.existsSync(getPathToDatabase(alias)));
+});
+
+//
+// The default folders of a new mailbox. Setting them up can break off part
+// way (the mailbox is busy, a server restarts), and a mailbox was then left
+// with INBOX alone for good: the check was recorded as done, and the next one
+// took the mailbox for one whose owner had deleted the other folders.
+//
+const DEFAULT_FOLDERS = [
+  'Archive',
+  'Drafts',
+  'INBOX',
+  'Sent Mail',
+  'Spam',
+  'Trash'
+];
+
+async function newMailbox(t) {
+  const { user, domain } = t.context.target.alias;
+  const alias = await t.context.aliasFactory
+    .withState({
+      user,
+      domain,
+      recipients: [t.context.user.email],
+      has_imap: true
+    })
+    .create();
+  const pass = await alias.createToken();
+  await alias.save();
+  const connect = async () => {
+    const imapFlow = new ImapFlow({
+      host: IP_ADDRESS,
+      port: t.context.port,
+      secure: false,
+      logger,
+      tls,
+      auth: { user: `${alias.name}@${t.context.domainName}`, pass }
+    });
+    imapFlow.on('error', () => {});
+    await imapFlow.connect();
+    t.teardown(() => imapFlow.close());
+    return imapFlow;
+  };
+
+  const paths = async (imapFlow) => {
+    const list = await imapFlow.list();
+    return list.map((mailbox) => mailbox.path).sort();
+  };
+
+  return { alias, pass, connect, paths };
+}
+
+// Every folder but INBOX fails to be stored, while `failing` is set
+function breakFolderSetup(t) {
+  const { create } = Mailboxes;
+  const state = { failing: true, failed: 0 };
+  Mailboxes.create = function (doc, ...args) {
+    if (state.failing && doc?.path && doc.path !== 'INBOX') {
+      state.failed++;
+      const err = new Error('database is locked');
+      err.code = 'SQLITE_BUSY';
+      return Promise.reject(err);
+    }
+
+    return create.call(this, doc, ...args);
+  };
+
+  t.teardown(() => {
+    Mailboxes.create = create;
+  });
+  return state;
+}
+
+test('default folders that could not be set up are set up at the next sign in', async (t) => {
+  const { connect, paths } = await newMailbox(t);
+  const state = breakFolderSetup(t);
+  const first = await connect();
+  await first.list().catch(() => {});
+  t.true(state.failed > 0);
+  first.close();
+
+  state.failing = false;
+  const second = await connect();
+  t.deepEqual(await paths(second), DEFAULT_FOLDERS);
+});
+
+test('a mailbox that was left with INBOX alone gets its default folders when its folders are listed', async (t) => {
+  const { alias, pass, connect, paths } = await newMailbox(t);
+  const first = await connect();
+  t.deepEqual(await paths(first), DEFAULT_FOLDERS);
+  first.close();
+
+  // As it was left: INBOX alone, and the check recorded as done
+  const session = {
+    remoteAddress: IP_ADDRESS,
+    user: {
+      id: alias.id,
+      username: `${alias.name}@${t.context.domainName}`,
+      alias_id: alias.id,
+      alias_name: alias.name,
+      domain_id: String(alias.domain),
+      domain_name: t.context.domainName,
+      password: encrypt(pass),
+      storage_location: alias.storage_location,
+      locale: 'en',
+      owner_full_email: `${alias.name}@${t.context.domainName}`
+    }
+  };
+  await getDatabase(
+    t.context.imap,
+    { id: alias.id, storage_location: alias.storage_location },
+    session
+  );
+  for (const path of DEFAULT_FOLDERS) {
+    if (path !== 'INBOX')
+      await Mailboxes.deleteOne(t.context.imap, session, { path });
+  }
+
+  t.true(Boolean(await t.context.client.get(`folder_check:${alias.id}`)));
+
+  const second = await connect();
+  t.deepEqual(await paths(second), DEFAULT_FOLDERS);
+  // (and a folder its owner deleted later stays deleted)
+  await second.mailboxDelete('Archive');
+  const left = DEFAULT_FOLDERS.filter((path) => path !== 'Archive');
+  t.deepEqual(await paths(second), left);
+  second.close();
+  const third = await connect();
+  t.deepEqual(await paths(third), left);
 });
 
 test('deleting the alias closes its open sessions', async (t) => {

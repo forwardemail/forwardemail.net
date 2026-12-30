@@ -615,3 +615,123 @@
     display: none;
   }
 }
+
+// The QR code for the phone of a visitor at a computer: in the hero of the
+// download page, and once in a visit at the bottom right of every other
+// page (app/views/layout.pug), above the chat button.
+.fe-download-hero__qr {
+  gap: var(--fe-space-4);
+  align-items: center;
+  justify-content: center;
+  max-width: 28rem;
+  margin: var(--fe-space-8) auto 0;
+  text-align: left;
+}
+
+.fe-download-hero__qr-code,
+.fe-app-qr__code {
+  flex-shrink: 0;
+  padding: 0.25rem;
+  background: #fff;
+  border-radius: var(--fe-radius-sm);
+}
+
+// The same offer on a narrow screen: one row at the bottom, left of the chat
+// button, above the home indicator of a phone.
+.fe-app-bar.fe-app-bar {
+  position: fixed;
+  right: 4rem;
+  bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
+  left: 0.5rem;
+  z-index: 1030;
+  gap: 0.625rem;
+  align-items: center;
+  padding: 0.5rem 0.625rem 0.5rem 0.25rem;
+  margin: 0;
+  color: var(--fe-fg-primary);
+  background: var(--fe-bg-raised);
+  border: 1px solid var(--fe-border-default);
+  border-radius: var(--fe-radius-lg);
+}
+
+// (in the row, not in the corner Bootstrap puts it in, where it lay over the
+// button, and large enough for a thumb; under the bar's name twice to win
+// over .alert-dismissible .close, which comes later in the stylesheet)
+.fe-app-bar.fe-app-bar .fe-app-bar__close {
+  position: static;
+  flex-shrink: 0;
+  order: -1;
+  min-width: 2rem;
+  min-height: 2.5rem;
+  padding: 0 0.5rem;
+  color: var(--fe-fg-secondary);
+  text-shadow: none;
+}
+
+.fe-app-bar__icon {
+  flex-shrink: 0;
+  border-radius: var(--fe-radius-md);
+
+  // (no room for it beside the name on the smallest phones)
+  @media (max-width: 359.98px) {
+    display: none;
+  }
+}
+
+.fe-app-bar__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--fe-text-body-sm);
+  line-height: var(--fe-leading-snug);
+
+  small {
+    color: var(--fe-fg-secondary);
+  }
+}
+
+.fe-app-bar.fe-app-bar .fe-app-bar__action {
+  flex-shrink: 0;
+  padding-right: 0.875rem;
+  padding-left: 0.875rem;
+  font-weight: var(--fe-weight-semibold);
+  border-radius: var(--fe-radius-full);
+}
+
+// (named twice to win over .alert, whose position, padding and margin come
+// later in the stylesheet and would win over one class: the popup then sat
+// in the flow of the page, under the footer, cut off at the bottom left)
+.fe-app-qr.fe-app-qr {
+  position: fixed;
+  right: 0.5rem;
+  bottom: 4rem;
+  z-index: 1030;
+  width: 13rem;
+  padding: 0.75rem;
+  margin: 0;
+  color: var(--fe-fg-primary);
+  text-align: center;
+  background: var(--fe-bg-raised);
+  border: 1px solid var(--fe-border-default);
+
+  small {
+    color: var(--fe-fg-secondary);
+  }
+}
+
+.fe-app-qr__close.fe-app-qr__close {
+  color: var(--fe-fg-primary);
+  text-shadow: none;
+}
+
+// (the link colour of the surface, which keeps its contrast in both schemes,
+// and an underline so it does not rest on colour alone)
+.fe-app-qr__link {
+  font-weight: var(--fe-weight-semibold);
+  color: var(--fe-fg-link);
+  text-decoration: underline;
+
+  &:hover,
+  &:focus {
+    color: var(--fe-fg-primary);
+  }
+}

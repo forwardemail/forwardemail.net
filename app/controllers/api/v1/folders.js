@@ -12,6 +12,7 @@ const { boolean } = require('boolean');
 
 const Aliases = require('#models/aliases');
 const Mailboxes = require('#models/mailboxes');
+const ensureDefaultMailboxes = require('#helpers/ensure-default-mailboxes');
 const i18n = require('#helpers/i18n');
 const setPaginationHeaders = require('#helpers/set-pagination-headers');
 const { Builder } = require('#helpers/json-sql');
@@ -137,18 +138,34 @@ async function list(ctx) {
     query.subscribed = boolean(ctx.query.subscribed);
 
   // Get mailboxes/folders with pagination
-  const { results: mailboxes, count: itemCount } = await Mailboxes.findAndCount(
-    ctx.instance,
-    ctx.state.session,
-    query,
-    {},
-    {
-      limit: ctx.query.limit,
-      offset: ctx.paginate.skip,
-      // Sort by path for logical folder ordering
-      sort: 'path'
-    }
-  );
+  const find = () =>
+    Mailboxes.findAndCount(
+      ctx.instance,
+      ctx.state.session,
+      query,
+      {},
+      {
+        limit: ctx.query.limit,
+        offset: ctx.paginate.skip,
+        // Sort by path for logical folder ordering
+        sort: 'path'
+      }
+    );
+  let { results: mailboxes, count: itemCount } = await find();
+
+  // A mailbox whose setup broke off (no folders yet), or that an earlier
+  // setup left with INBOX alone, gets its default folders now (see
+  // helpers/ensure-default-mailboxes.js)
+  // (the first page: a later one can be empty in any mailbox)
+  if (
+    ctx.query.subscribed === undefined &&
+    !ctx.paginate.skip &&
+    (mailboxes.length === 0 ||
+      (itemCount === 1 && mailboxes[0].path === 'INBOX'))
+  ) {
+    await ensureDefaultMailboxes(ctx.instance, ctx.state.session, true);
+    ({ results: mailboxes, count: itemCount } = await find());
+  }
 
   const pageCount = Math.ceil(itemCount / ctx.query.limit);
 

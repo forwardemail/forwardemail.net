@@ -750,8 +750,8 @@ module.exports = {
   LOG_UNSUBSCRIBE_UNAVAILABLE:
     'One-click unsubscribe is not available for this message.',
   LOG_SPAM_REPORT_UNAVAILABLE: 'This message cannot be reported as spam.',
-  LOG_SPAM_REPORTED:
-    'Thank you, the sender was reported. Senders that several accounts report are added to our denylist.',
+  LOG_SPAM_REPORTED: 'Thank you, this message was reported to our abuse team.',
+  LOG_SPAM_ALREADY_REPORTED: 'This message was already reported as spam.',
   RESERVED_WORD_ADMIN_REQUIRED:
     'User must be a domain admin to create an alias with a reserved word (see the page on <a target="_blank" rel="noopener noreferrer" class="font-weight-bold" href="%s/reserved-email-addresses">Reserved Email Addresses</a>).',
   REACHED_MAX_ALIAS_COUNT:
@@ -1196,6 +1196,8 @@ module.exports = {
     'Drafts folder must be a non-empty string or null.',
   SETTINGS_ALIASES_DEFAULTS_MUST_BE_OBJECT:
     'Alias defaults must be provided as an object.',
+  SETTINGS_PREFERENCES_INVALID:
+    'Preferences must be an object of at most 100 short strings under names of lowercase letters, numbers and underscores. Keys and passwords cannot be stored.',
   // Sieve Scripts
   SIEVE_SCRIPT_CREATED: 'Sieve script created successfully.',
   SIEVE_SCRIPT_UPDATED: 'Sieve script updated successfully.',
