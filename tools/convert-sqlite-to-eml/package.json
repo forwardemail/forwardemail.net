@@ -12,7 +12,7 @@
   "dependencies": {
     "archiver": "^7.0.1",
     "archiver-zip-encrypted": "^2.0.0",
-    "better-sqlite3-multiple-ciphers": "^11.5.0"
+    "better-sqlite3-multiple-ciphers": "^13.2.0"
   },
   "devDependencies": {
     "ava": "^6.2.0",
