@@ -163,8 +163,29 @@ function main() {
       'v*',
       'HEAD^'
     ]).stdout.trim();
+  // A checkout without its history (the test jobs of CI fetch one commit)
+  // has no release to start from, and git shows its one commit as adding
+  // every file: each example value that is passed over by its fingerprint
+  // would be reported again. The `secret-scan` job of CI has the history
+  // and scans it.
+  const shallow =
+    !since &&
+    run('git', ['rev-parse', '--is-shallow-repository']).stdout.trim() ===
+      'true';
+  if (shallow)
+    console.warn(
+      'Secret scan: this checkout has no history, so only what is not committed is scanned.'
+    );
   const scans = [
-    ['detect', '--log-opts', `--full-history ${since ? `${since}..` : ''}HEAD`],
+    ...(shallow
+      ? []
+      : [
+          [
+            'detect',
+            '--log-opts',
+            `--full-history ${since ? `${since}..` : ''}HEAD`
+          ]
+        ]),
     // What is not committed yet: changed and not staged, and staged
     ['protect'],
     ['protect', '--staged']
