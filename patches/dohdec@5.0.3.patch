@@ -1,0 +1,20 @@
+diff --git a/lib/dnsUtils.js b/lib/dnsUtils.js
+index 0d6573a1904cb5a4b7eb1110dddee5d05249967e..5111372ebc36a72dfdcb65d3c4ecfb40704caffa 100644
+--- a/lib/dnsUtils.js
++++ b/lib/dnsUtils.js
+@@ -193,9 +193,12 @@ export class DNSutils extends EventEmitter {
+     // @ts-ignore TS2339: types not up to date
+     dns.additionals[0].options.push({
+       code: 'PADDING',
+-      // Next pad size, minus what we already have, minus another 4 bytes for
+-      // the option header
+-      length: (Math.ceil(unpadded / PAD_SIZE) * PAD_SIZE) - unpadded - 4,
++      // Next pad size, minus what we already have and another 4 bytes for
++      // the option header.  When fewer than those 4 bytes are left in the
++      // block, the header goes over into the next one, which is padded: the
++      // length was negative for such a packet (a name of 96 to 99 or of 224
++      // to 227 characters), and encoding it threw ERR_OUT_OF_RANGE.
++      length: (PAD_SIZE - ((unpadded + 4) % PAD_SIZE)) % PAD_SIZE,
+     })
+     if (opts.stream) {
+       // @ts-ignore TS2339: types not up to date

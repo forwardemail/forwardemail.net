@@ -336,6 +336,14 @@ let jobs = [
     interval: '1h',
     timeout: 0
   },
+  // refund the first plan of new customers who switched plans within 30 days
+  // (the Billing page does it at once for those who are back from the
+  // checkout; a refund that fails is emailed about each time it runs)
+  {
+    name: 'refund-plan-switches',
+    interval: '1d',
+    timeout: 0
+  },
   // aggregate alias_count and domain_count each day
   {
     name: 'update-alias-and-domain-counts',

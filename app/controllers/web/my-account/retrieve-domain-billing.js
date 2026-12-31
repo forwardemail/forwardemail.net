@@ -30,6 +30,7 @@ const claimPayPalSubscription = require('#helpers/claim-paypal-subscription');
 const emailHelper = require('#helpers/email');
 const logger = require('#helpers/logger');
 const refundHelper = require('#helpers/refund');
+const { getPlanSwitchRefunds } = require('#helpers/refund-plan-switch');
 const { Aliases, Domains, Payments, Users } = require('#models');
 const { paypalAgent } = require('#helpers/paypal');
 const retryPayPalRequest = require('#helpers/retry-paypal-request');
@@ -239,6 +240,60 @@ function leaveReplayedCheckout(ctx, redirectTo) {
   else ctx.body = { redirectTo };
 }
 
+// refunds the payments and tells the user the total (or that it failed,
+// which the admins are emailed about)
+async function refundPayments(ctx, ids) {
+  try {
+    //
+    // this helper function will simply return early if the payment was already refunded
+    // note that we iterate in series due to PayPal API rate limitations
+    //
+    const refundedPayments = await pMapSeries(ids, refundHelper);
+
+    // (a payment that cannot be refunded here is passed over, e.g. one of
+    // the legacy PayPal account: nothing was refunded then)
+    if (!refundedPayments.some(Boolean)) return;
+
+    // flash a message with a total of how much was refunded
+    ctx.flash(
+      'success',
+      ctx.translate(
+        'REFUND_SUCCESSFUL',
+        numeral(
+          Math.round(_.sumBy(refundedPayments, 'amount_refunded') / 100)
+        ).format('$0,0,0.00')
+      )
+    );
+
+    //
+    // users will automatically get PDF receipts in the background
+    // (thanks to the logic in `jobs/payment-email.js` to detect refunds)
+    // (note that we BCC support@ inbox in order to monitor refund abusers)
+    //
+  } catch (err) {
+    ctx.logger.fatal(err);
+    // flash an error message to users that
+    // an error occurred while refunding payments
+    // and we will follow-up by email
+    ctx.flash('error', ctx.translate('REFUND_ERROR_OCCURRED'));
+    // email admins here (in the background)
+    emailHelper({
+      template: 'alert',
+      message: {
+        to: config.alertsEmail,
+        subject: `A refund error occurred for ${ctx.state.user.email}`
+      },
+      locals: {
+        message: `<pre><code>${encode(
+          safeStringify(parseErr(err), null, 2)
+        )}</code></pre>`
+      }
+    })
+      .then()
+      .catch((err) => ctx.logger.fatal(err));
+  }
+}
+
 async function retrieveDomainBilling(ctx) {
   const isAccountUpgrade =
     ctx.pathWithoutLocale === '/my-account/billing/upgrade';
@@ -314,6 +369,15 @@ async function retrieveDomainBilling(ctx) {
       throw Boom.badRequest(ctx.translateError('INVALID_PLAN'));
     else ctx.query.plan = ctx.state.user.plan;
   } else if (isAccountUpgrade && ctx.query.plan === ctx.state.user.plan) {
+    //
+    // The webhook of a payment usually switches the plan before the
+    // customer is back here from the checkout, and this page then has no
+    // switch to make. What a new customer paid for the other plan is still
+    // refunded (see helpers/refund-plan-switch.js): it was not, as the
+    // refund further below is only reached when the plan is switched here.
+    //
+    const ids = await getPlanSwitchRefunds(ctx.state.user);
+    if (ids.length > 0) await refundPayments(ctx, ids);
     if (ctx.accepts('html')) ctx.redirect(redirectTo);
     else ctx.body = { redirectTo };
     return;
@@ -2110,54 +2174,7 @@ ${encode(safeStringify(parseErr(err), null, 2))}</code></pre>`
       // if the user had any payments in the past before original_plan_set_at
       // then we can assume that they're not a first-time customer (and this does not apply)
       //
-      try {
-        //
-        // this helper function will simply return early if the payment was already refunded
-        // note that we iterate in series due to PayPal API rate limitations
-        //
-        const refundedPayments = await pMapSeries(
-          ctx.state.paymentIds,
-          refundHelper
-        );
-
-        // flash a message with a total of how much was refunded
-        ctx.flash(
-          'success',
-          ctx.translate(
-            'REFUND_SUCCESSFUL',
-            numeral(
-              Math.round(_.sumBy(refundedPayments, 'amount_refunded') / 100)
-            ).format('$0,0,0.00')
-          )
-        );
-
-        //
-        // users will automatically get PDF receipts in the background
-        // (thanks to the logic in `jobs/payment-email.js` to detect refunds)
-        // (note that we BCC support@ inbox in order to monitor refund abusers)
-        //
-      } catch (err) {
-        ctx.logger.fatal(err);
-        // flash an error message to users that
-        // an error occurred while refunding payments
-        // and we will follow-up by email
-        ctx.flash('error', ctx.translate('REFUND_ERROR_OCCURRED'));
-        // email admins here (in the background)
-        emailHelper({
-          template: 'alert',
-          message: {
-            to: config.alertsEmail,
-            subject: `A refund error occurred for ${ctx.state.user.email}`
-          },
-          locals: {
-            message: `<pre><code>${encode(
-              safeStringify(parseErr(err), null, 2)
-            )}</code></pre>`
-          }
-        })
-          .then()
-          .catch((err) => ctx.logger.fatal(err));
-      }
+      await refundPayments(ctx, ctx.state.paymentIds);
     }
     //
     // NOTE: we render to users in advance the amount of credit users will get awarded

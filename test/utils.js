@@ -382,8 +382,16 @@ class UserFactory extends BaseFactory {
   }
 
   async definition() {
+    //
+    // (a random name and number alone come up twice now and then among the
+    // users of one test file, and the second one is refused as registered
+    // already, which failed whichever test made it)
+    //
     return {
-      email: falso.randEmail({ provider: 'example', suffic: 'com' }),
+      email: `${randomUUID().slice(0, 8)}.${falso.randEmail({
+        provider: 'example',
+        suffic: 'com'
+      })}`,
       password: falso.randPassword()
     };
   }

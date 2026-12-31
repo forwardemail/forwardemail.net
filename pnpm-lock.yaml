@@ -121,6 +121,9 @@ patchedDependencies:
   '@zone-eu/wildduck@1.48.0':
     hash: dzkh4arnyl6rvnv5xitkjtxt64
     path: patches/@zone-eu__wildduck@1.48.0.patch
+  dohdec@5.0.3:
+    hash: stt47x7px3az3t2bospglt24em
+    path: patches/dohdec@5.0.3.patch
   mailauth@4.11.0:
     hash: hu3agrz7bzycne7bk6chwoeiwi
     path: patches/mailauth@4.11.0.patch
@@ -25732,7 +25735,7 @@ snapshots:
 
   doctypes@1.1.0: {}
 
-  dohdec@5.0.3:
+  dohdec@5.0.3(patch_hash=stt47x7px3az3t2bospglt24em):
     dependencies:
       crypto-random-string: 4.0.0
       dns-packet: 5.6.1
@@ -36335,7 +36338,7 @@ snapshots:
     dependencies:
       auto-bind: 4.0.0
       dns-packet: 5.6.1
-      dohdec: 5.0.3
+      dohdec: 5.0.3(patch_hash=stt47x7px3az3t2bospglt24em)
       get-stream: 6.0.1
       hostile: 1.4.0
       ipaddr.js: 2.5.0

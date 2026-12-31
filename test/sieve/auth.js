@@ -997,7 +997,15 @@ test('limits buffered data while the connection check is still running', async (
   const socket = net.connect(port, '127.0.0.1');
   await once(socket, 'connect');
   socket.on('data', () => {});
-  const closed = once(socket, 'close');
+  //
+  // (the server closes the connection while this still writes to it, which
+  // is what is tested: the write then fails with EPIPE or ECONNRESET, and
+  // `once(socket, 'close')` rejected with that error, on macOS mostly)
+  //
+  socket.on('error', () => {});
+  const closed = new Promise((resolve) => {
+    socket.once('close', resolve);
+  });
   const chunk = Buffer.alloc(64 * 1024, 'a');
   let sent = 0;
   const limit = config.sieve.maxScriptSize + 4096;
