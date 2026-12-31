@@ -43,6 +43,7 @@
   * [Where are your servers located](#where-are-your-servers-located)
   * [How do I export and backup my mailbox](#how-do-i-export-and-backup-my-mailbox)
   * [How do I import and migrate my existing mailbox](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [How do I migrate from Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [How do I use my own S3-compatible storage for backups](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [How do I convert SQLite backups to EML files](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Do you support self-hosting](#do-you-support-self-hosting)
@@ -1248,6 +1249,20 @@ You can easily import your email to Forward Email (e.g. using [Thunderbird](http
     </span>
   </div>
 </div>
+
+### How do I migrate from Google Workspace
+
+You can move your mail, contacts and calendars from Google Workspace to Forward Email. Mail keeps arriving at Google until the last step.
+
+1. **Set up your domain and mailboxes.** Add your domain and verify it with its TXT record, and leave its MX records pointed at Google for now. In the domain's Advanced Settings you can ignore the MX check until you switch. Then create a mailbox and generate a password for each person (see [Do you support receiving email with IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Move your mail.** Export each person's mail with [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). In our apps or webmail, open **Settings → Import & export** and choose the file (see [How do I import and migrate my existing mailbox](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Move your contacts.** Export them from Google Contacts as a vCard (`.vcf`) file. In our apps or webmail, open your contacts and choose **Import vCard**. A contact that is already there is updated, not added twice.
+
+4. **Move your calendars.** Export them from Google Calendar, which gives you one `.ics` file per calendar. In our apps or webmail, open the calendar the events belong in and choose **Import Calendar** for each file (up to 5 MB each). Events are imported; tasks are not.
+
+5. **Switch your MX records.** Point them at our servers (see [How do I get started and set up email forwarding](#how-do-i-get-started-and-set-up-email-forwarding)). Then import any mail that reached Google in the meantime, as in step 2.
 
 ### How do I use my own S3-compatible storage for backups
 

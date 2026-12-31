@@ -43,6 +43,7 @@
   * [איפה ממוקמים השרתים שלכם](#where-are-your-servers-located)
   * [איך לייצא ולגבות את תיבת הדואר שלי](#how-do-i-export-and-backup-my-mailbox)
   * [איך לייבא ולהעביר את תיבת הדואר הקיימת שלי](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [איך עוברים מ-Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [איך להשתמש באחסון תואם S3 לגיבויים](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [איך להמיר גיבויי SQLite לקבצי EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [האם אתם תומכים באירוח עצמי](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ SMTP יוצא כלול בכל התוכניות בתשלום (ללא הגבלה �
     </span>
   </div>
 </div>
+
+### איך עוברים מ-Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+אפשר להעביר את הדואר, אנשי הקשר ולוחות השנה מ-Google Workspace אל Forward Email. הדואר ממשיך להגיע אל Google עד השלב האחרון.
+
+1. **הגדירו את הדומיין ואת תיבות הדואר.** הוסיפו את הדומיין ואמתו אותו באמצעות רשומת ה-TXT שלו, והשאירו בינתיים את רשומות ה-MX מצביעות על Google. בהגדרות המתקדמות של הדומיין אפשר להתעלם מבדיקת ה-MX עד למעבר. לאחר מכן צרו תיבת דואר והפיקו סיסמה לכל אדם (ראו [האם אתם תומכים בקבלת דואר באמצעות IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **העבירו את הדואר.** ייצאו את הדואר של כל אדם באמצעות [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). באפליקציות או בדואר באינטרנט שלנו, פתחו את **הגדרות ← ייבוא וייצוא** ובחרו את הקובץ (ראו [איך לייבא ולהעביר את תיבת הדואר הקיימת שלי](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **העבירו את אנשי הקשר.** ייצאו אותם מאנשי הקשר של Google כקובץ vCard (`.vcf`). באפליקציות או בדואר באינטרנט שלנו, פתחו את אנשי הקשר ובחרו **ייבוא vCard**. איש קשר שכבר קיים מתעדכן ואינו נוסף פעמיים.
+
+4. **העבירו את לוחות השנה.** ייצאו אותם מיומן Google, שמספק קובץ `.ics` אחד לכל לוח שנה. באפליקציות או בדואר באינטרנט שלנו, פתחו את לוח השנה שאליו שייכים האירועים ובחרו **ייבוא לוח שנה** עבור כל קובץ (עד 5MB לכל קובץ). אירועים מיובאים, משימות לא.
+
+5. **החליפו את רשומות ה-MX.** הפנו אותן אל השרתים שלנו (ראו [איך להתחיל ולהגדיר העברת דואר](#how-do-i-get-started-and-set-up-email-forwarding)). לאחר מכן ייבאו, כמו בשלב 2, את הדואר שהגיע בינתיים אל Google.
 
 ### איך להשתמש באחסון תואם S3 משל עצמי לגיבויים {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

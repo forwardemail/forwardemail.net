@@ -43,6 +43,7 @@
   * [Waar bevinden uw servers zich](#where-are-your-servers-located)
   * [Hoe exporteer en back-up ik mijn mailbox](#how-do-i-export-and-backup-my-mailbox)
   * [Hoe importeer en migreer ik mijn bestaande mailbox](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Hoe migreer ik van Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Hoe gebruik ik mijn eigen S3-compatibele opslag voor back-ups](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Hoe converteer ik SQLite-back-ups naar EML-bestanden](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Ondersteunt u zelfhosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Je kunt eenvoudig je e-mail importeren naar Forward Email (bijv. met [Thunderbir
     </span>
   </div>
 </div>
+
+### Hoe migreer ik van Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Je kunt je e-mail, contacten en agenda's van Google Workspace naar Forward Email verhuizen. Je e-mail blijft tot de laatste stap bij Google binnenkomen.
+
+1. **Stel je domein en mailboxen in.** Voeg je domein toe en verifieer het met het TXT-record, en laat de MX-records voorlopig naar Google wijzen. In de geavanceerde instellingen van het domein kun je de MX-controle negeren tot je overstapt. Maak daarna voor elke persoon een mailbox aan en genereer een wachtwoord (zie [Ondersteunt u het ontvangen van e-mail met IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Verhuis je e-mail.** Exporteer de e-mail van elke persoon met [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Open in onze apps of webmail **Instellingen → Importeren en exporteren** en kies het bestand (zie [Hoe importeer en migreer ik mijn bestaande mailbox](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Verhuis je contacten.** Exporteer ze uit Google Contacten als vCard-bestand (`.vcf`). Open in onze apps of webmail je contacten en kies **vCard importeren**. Een contact dat al bestaat, wordt bijgewerkt en niet dubbel toegevoegd.
+
+4. **Verhuis je agenda's.** Exporteer ze uit Google Agenda; je krijgt één `.ics`-bestand per agenda. Open in onze apps of webmail de agenda waarin de afspraken horen en kies **Agenda importeren** voor elk bestand (elk maximaal 5 MB). Afspraken worden geïmporteerd, taken niet.
+
+5. **Zet je MX-records om.** Laat ze naar onze servers wijzen (zie [Hoe begin ik en stel ik e-mail forwarding in](#how-do-i-get-started-and-set-up-email-forwarding)). Importeer daarna, net als in stap 2, de e-mail die intussen nog bij Google is binnengekomen.
 
 ### Hoe gebruik ik mijn eigen S3-compatibele opslag voor backups {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

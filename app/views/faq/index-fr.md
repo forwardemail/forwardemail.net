@@ -43,6 +43,7 @@
   * [Où sont situés vos serveurs](#where-are-your-servers-located)
   * [Comment exporter et sauvegarder ma boîte aux lettres](#how-do-i-export-and-backup-my-mailbox)
   * [Comment importer et migrer ma boîte aux lettres existante](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Comment migrer depuis Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Comment utiliser mon propre stockage compatible S3 pour les sauvegardes](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Comment convertir les sauvegardes SQLite en fichiers EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Supportez-vous l'auto-hébergement](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Vous pouvez facilement importer vos e-mails vers Forward Email (par exemple en u
     </span>
   </div>
 </div>
+
+### Comment migrer depuis Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Vous pouvez transférer vos e-mails, vos contacts et vos calendriers de Google Workspace vers Forward Email. Vos e-mails continuent d'arriver chez Google jusqu'à la dernière étape.
+
+1. **Configurez votre domaine et vos boîtes aux lettres.** Ajoutez votre domaine et vérifiez-le avec son enregistrement TXT, et laissez pour l'instant ses enregistrements MX pointer vers Google. Dans les paramètres avancés du domaine, vous pouvez ignorer la vérification MX jusqu'au basculement. Créez ensuite une boîte aux lettres et générez un mot de passe pour chaque personne (voir [Supportez-vous la réception d'emails via IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Transférez vos e-mails.** Exportez les e-mails de chaque personne avec [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Dans nos applis ou notre webmail, ouvrez **Réglages → Importer et exporter** et choisissez le fichier (voir [Comment importer et migrer ma boîte aux lettres existante](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Transférez vos contacts.** Exportez-les depuis Google Contacts au format vCard (`.vcf`). Dans nos applis ou notre webmail, ouvrez vos contacts et choisissez **Importer une vCard**. Un contact déjà présent est mis à jour et n'est pas ajouté deux fois.
+
+4. **Transférez vos calendriers.** Exportez-les depuis Google Agenda, qui fournit un fichier `.ics` par calendrier. Dans nos applis ou notre webmail, ouvrez le calendrier auquel appartiennent les événements et choisissez **Importer un calendrier** pour chaque fichier (5 Mo maximum chacun). Les événements sont importés, pas les tâches.
+
+5. **Basculez vos enregistrements MX.** Faites-les pointer vers nos serveurs (voir [Comment démarrer et configurer le transfert d'email](#how-do-i-get-started-and-set-up-email-forwarding)). Importez ensuite, comme à l'étape 2, les e-mails arrivés chez Google entre-temps.
 
 ### Comment utiliser mon propre stockage compatible S3 pour les sauvegardes {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

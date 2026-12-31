@@ -43,6 +43,7 @@
   * [サーバーの所在地はどこですか](#where-are-your-servers-located)
   * [メールボックスのエクスポートとバックアップ方法](#how-do-i-export-and-backup-my-mailbox)
   * [既存のメールボックスのインポートと移行方法](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Google Workspace から移行する方法](#how-do-i-migrate-from-google-workspace)
   * [バックアップに自分のS3互換ストレージを使うには](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [SQLiteバックアップをEMLファイルに変換する方法](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [セルフホスティングはサポートしていますか](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Thunderbird を使う場合は、以下の手順に従ってください。
     </span>
   </div>
 </div>
+
+### Google Workspace から移行する方法 {#how-do-i-migrate-from-google-workspace}
+
+メール、連絡先、カレンダーを Google Workspace から Forward Email に移行できます。最後の手順まで、メールは引き続き Google に届きます。
+
+1. **ドメインとメールボックスを設定します。** ドメインを追加して TXT レコードで認証し、MX レコードは当面 Google に向けたままにします。切り替えるまでは、ドメインの詳細設定で MX チェックを無視できます。次に、利用者ごとにメールボックスを作成してパスワードを生成します（[IMAPでのメール受信はサポートしていますか](#do-you-support-receiving-email-with-imap) を参照）。
+
+2. **メールを移行します。** [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail) で各利用者のメールをエクスポートします。当社のアプリまたはウェブメールで **設定 → インポートとエクスポート** を開き、ファイルを選びます（[既存のメールボックスのインポートと移行方法](#how-do-i-import-and-migrate-my-existing-mailbox) を参照）。
+
+3. **連絡先を移行します。** Google コンタクトから vCard ファイル（`.vcf`）としてエクスポートします。当社のアプリまたはウェブメールで連絡先を開き、**vCard をインポート** を選びます。すでにある連絡先は更新され、重複して追加されません。
+
+4. **カレンダーを移行します。** Google カレンダーからエクスポートすると、カレンダーごとに `.ics` ファイルが 1 つ得られます。当社のアプリまたはウェブメールで予定を入れるカレンダーを開き、ファイルごとに **カレンダーをインポート** を選びます（各ファイル 5 MB まで）。予定はインポートされますが、タスクはインポートされません。
+
+5. **MX レコードを切り替えます。** 当社のサーバーに向けます（[メール転送の開始と設定方法](#how-do-i-get-started-and-set-up-email-forwarding) を参照）。その後、その間に Google に届いたメールを手順 2 と同じ方法でインポートします。
 
 ### バックアップに自分のS3互換ストレージを使うには {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

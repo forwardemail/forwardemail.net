@@ -43,6 +43,7 @@
   * [أين تقع خوادمكم](#where-are-your-servers-located)
   * [كيف أصدر نسخة احتياطية من صندوق بريدي](#how-do-i-export-and-backup-my-mailbox)
   * [كيف أستورد وأهاجر صندوق بريدي الحالي](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [كيف أنتقل من Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [كيف أستخدم تخزين S3 متوافق خاص بي للنسخ الاحتياطية](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [كيف أحول نسخ SQLite الاحتياطية إلى ملفات EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [هل تدعمون الاستضافة الذاتية](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
     </span>
   </div>
 </div>
+
+### كيف أنتقل من Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+يمكنك نقل بريدك وجهات اتصالك وتقويماتك من Google Workspace إلى Forward Email. يستمر وصول بريدك إلى Google حتى الخطوة الأخيرة.
+
+1. **أعدّ نطاقك وصناديق بريدك.** أضف نطاقك وتحقق منه عبر سجل TXT، واترك سجلات MX تشير إلى Google في الوقت الحالي. في الإعدادات المتقدمة للنطاق يمكنك تجاهل فحص MX إلى أن تُجري التحويل. ثم أنشئ صندوق بريد وولّد كلمة مرور لكل شخص (انظر [هل تدعمون استقبال البريد الإلكتروني عبر IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **انقل بريدك.** صدّر بريد كل شخص باستخدام [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). في تطبيقاتنا أو بريدنا على الويب، افتح **الإعدادات ← الاستيراد والتصدير** واختر الملف (انظر [كيف أستورد وأهاجر صندوق بريدي الحالي](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **انقل جهات اتصالك.** صدّرها من جهات اتصال Google كملف vCard (`.vcf`). في تطبيقاتنا أو بريدنا على الويب، افتح جهات اتصالك واختر **استيراد vCard**. جهة الاتصال الموجودة مسبقًا تُحدَّث ولا تُضاف مرتين.
+
+4. **انقل تقويماتك.** صدّرها من تقويم Google، وستحصل على ملف `.ics` لكل تقويم. في تطبيقاتنا أو بريدنا على الويب، افتح التقويم الذي تنتمي إليه الأحداث واختر **استيراد تقويم** لكل ملف (حتى 5 ميغابايت لكل ملف). تُستورد الأحداث، أما المهام فلا.
+
+5. **حوّل سجلات MX.** وجّهها إلى خوادمنا (انظر [كيف أبدأ وأُعد إعادة توجيه البريد الإلكتروني](#how-do-i-get-started-and-set-up-email-forwarding)). ثم استورد أي بريد وصل إلى Google في هذه الأثناء، كما في الخطوة 2.
 
 ### كيف أستخدم تخزين S3 متوافق خاص بي للنسخ الاحتياطية {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

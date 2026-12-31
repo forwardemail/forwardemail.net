@@ -43,6 +43,7 @@
   * [Wo befinden sich Ihre Server](#where-are-your-servers-located)
   * [Wie exportiere und sichere ich mein Postfach](#how-do-i-export-and-backup-my-mailbox)
   * [Wie importiere und migriere ich mein bestehendes Postfach](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Wie migriere ich von Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Wie nutze ich meinen eigenen S3-kompatiblen Speicher für Backups](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Wie konvertiere ich SQLite-Backups in EML-Dateien](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Unterstützen Sie Self-Hosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Sie können Ihre E-Mails ganz einfach zu Forward Email importieren (z. B. mit [T
     </span>
   </div>
 </div>
+
+### Wie migriere ich von Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Sie können Ihre E-Mails, Kontakte und Kalender von Google Workspace zu Forward Email umziehen. Bis zum letzten Schritt kommen Ihre E-Mails weiterhin bei Google an.
+
+1. **Domain und Postfächer einrichten.** Fügen Sie Ihre Domain hinzu und verifizieren Sie sie über ihren TXT-Eintrag. Lassen Sie die MX-Einträge vorerst auf Google zeigen. In den erweiterten Einstellungen der Domain können Sie die MX-Prüfung bis zur Umstellung ignorieren. Erstellen Sie dann für jede Person ein Postfach und generieren Sie ein Passwort (siehe [Unterstützen Sie den Empfang von E-Mails per IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **E-Mails umziehen.** Exportieren Sie die E-Mails jeder Person mit [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Öffnen Sie in unseren Apps oder im Webmail **Einstellungen → Import & Export** und wählen Sie die Datei aus (siehe [Wie importiere und migriere ich mein bestehendes Postfach](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Kontakte umziehen.** Exportieren Sie sie aus Google Kontakte als vCard-Datei (`.vcf`). Öffnen Sie in unseren Apps oder im Webmail Ihre Kontakte und wählen Sie **vCard importieren**. Ein bereits vorhandener Kontakt wird aktualisiert und nicht doppelt angelegt.
+
+4. **Kalender umziehen.** Exportieren Sie sie aus Google Kalender; Sie erhalten eine `.ics`-Datei pro Kalender. Öffnen Sie in unseren Apps oder im Webmail den Kalender, in den die Termine gehören, und wählen Sie für jede Datei **Kalender importieren** (jeweils bis zu 5 MB). Termine werden importiert, Aufgaben nicht.
+
+5. **MX-Einträge umstellen.** Richten Sie sie auf unsere Server aus (siehe [Wie starte ich und richte E-Mail-Weiterleitung ein](#how-do-i-get-started-and-set-up-email-forwarding)). Importieren Sie anschließend wie in Schritt 2 alle E-Mails, die in der Zwischenzeit noch bei Google eingegangen sind.
 
 ### Wie verwende ich meinen eigenen S3-kompatiblen Speicher für Backups {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

@@ -43,6 +43,7 @@
   * [서버 위치는 어디인가요](#where-are-your-servers-located)
   * [메일박스 내보내기 및 백업 방법](#how-do-i-export-and-backup-my-mailbox)
   * [기존 메일박스 가져오기 및 마이그레이션 방법](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Google Workspace에서 이전하는 방법](#how-do-i-migrate-from-google-workspace)
   * [자체 S3 호환 스토리지를 백업에 사용하는 방법](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [SQLite 백업을 EML 파일로 변환하는 방법](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [셀프 호스팅을 지원하나요](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Thunderbird를 사용하려면 아래 단계를 따르세요.
     </span>
   </div>
 </div>
+
+### Google Workspace에서 이전하는 방법 {#how-do-i-migrate-from-google-workspace}
+
+메일, 연락처, 캘린더를 Google Workspace에서 Forward Email로 옮길 수 있습니다. 마지막 단계까지 메일은 계속 Google로 도착합니다.
+
+1. **도메인과 메일함을 설정하세요.** 도메인을 추가하고 TXT 레코드로 인증한 뒤, MX 레코드는 당분간 Google을 가리키도록 두세요. 전환할 때까지 도메인의 고급 설정에서 MX 확인을 무시할 수 있습니다. 그런 다음 사람마다 메일함을 만들고 비밀번호를 생성하세요([IMAP을 통한 이메일 수신을 지원하나요](#do-you-support-receiving-email-with-imap) 참고).
+
+2. **메일을 옮기세요.** [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail)으로 각 사람의 메일을 내보내세요. 저희 앱이나 웹메일에서 **설정 → 가져오기 및 내보내기** 메뉴를 열고 파일을 선택하세요([기존 메일박스 가져오기 및 마이그레이션 방법](#how-do-i-import-and-migrate-my-existing-mailbox) 참고).
+
+3. **연락처를 옮기세요.** Google 주소록에서 vCard 파일(`.vcf`)로 내보내세요. 저희 앱이나 웹메일에서 연락처를 열고 **vCard 가져오기** 메뉴를 선택하세요. 이미 있는 연락처는 업데이트되며 두 번 추가되지 않습니다.
+
+4. **캘린더를 옮기세요.** Google 캘린더에서 내보내면 캘린더마다 `.ics` 파일이 하나씩 제공됩니다. 저희 앱이나 웹메일에서 일정이 속한 캘린더를 열고 파일마다 **캘린더 가져오기** 메뉴를 선택하세요(파일당 최대 5MB). 일정은 가져오지만 작업은 가져오지 않습니다.
+
+5. **MX 레코드를 전환하세요.** 저희 서버를 가리키도록 설정하세요([이메일 전달 설정 시작 방법](#how-do-i-get-started-and-set-up-email-forwarding) 참고). 그런 다음 그동안 Google에 도착한 메일을 2단계와 같은 방법으로 가져오세요.
 
 ### 백업을 위해 내 S3 호환 스토리지를 사용하는 방법 {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

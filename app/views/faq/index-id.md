@@ -43,6 +43,7 @@
   * [Di mana server Anda berada](#where-are-your-servers-located)
   * [Bagaimana cara mengekspor dan mencadangkan kotak surat saya](#how-do-i-export-and-backup-my-mailbox)
   * [Bagaimana cara mengimpor dan memigrasi kotak surat saya yang sudah ada](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Bagaimana cara bermigrasi dari Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Bagaimana cara menggunakan penyimpanan kompatibel S3 saya sendiri untuk cadangan](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Bagaimana cara mengonversi cadangan SQLite ke file EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Apakah Anda mendukung self-hosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Anda dapat dengan mudah mengimpor email Anda ke Forward Email (misalnya mengguna
     </span>
   </div>
 </div>
+
+### Bagaimana cara bermigrasi dari Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Anda dapat memindahkan email, kontak, dan kalender dari Google Workspace ke Forward Email. Email tetap masuk ke Google sampai langkah terakhir.
+
+1. **Siapkan domain dan kotak surat Anda.** Tambahkan domain Anda dan verifikasi dengan data TXT-nya, lalu biarkan data MX tetap mengarah ke Google untuk sementara. Di pengaturan lanjutan domain, Anda dapat mengabaikan pemeriksaan MX sampai Anda beralih. Kemudian buat kotak surat dan buat kata sandi untuk setiap orang (lihat [Apakah Anda mendukung penerimaan email dengan IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Pindahkan email Anda.** Ekspor email setiap orang dengan [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Di aplikasi atau webmail kami, buka **Pengaturan → Impor dan ekspor** lalu pilih file tersebut (lihat [Bagaimana cara mengimpor dan memigrasi kotak surat saya yang sudah ada](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Pindahkan kontak Anda.** Ekspor dari Google Kontak sebagai file vCard (`.vcf`). Di aplikasi atau webmail kami, buka kontak Anda lalu pilih **Impor vCard**. Kontak yang sudah ada akan diperbarui, tidak ditambahkan dua kali.
+
+4. **Pindahkan kalender Anda.** Ekspor dari Google Kalender, yang memberi satu file `.ics` untuk setiap kalender. Di aplikasi atau webmail kami, buka kalender tempat acara tersebut berada lalu pilih **Impor Kalender** untuk setiap file (masing-masing hingga 5 MB). Acara diimpor; tugas tidak.
+
+5. **Alihkan data MX Anda.** Arahkan ke server kami (lihat [Bagaimana cara memulai dan mengatur penerusan email](#how-do-i-get-started-and-set-up-email-forwarding)). Kemudian impor email yang masuk ke Google selama itu, seperti pada langkah 2.
 
 ### Bagaimana cara menggunakan penyimpanan kompatibel S3 saya sendiri untuk cadangan {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

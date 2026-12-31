@@ -43,6 +43,7 @@
   * [Kde jsou vaše servery umístěny](#where-are-your-servers-located)
   * [Jak exportovat a zálohovat svou poštovní schránku](#how-do-i-export-and-backup-my-mailbox)
   * [Jak importovat a migrovat svou stávající poštovní schránku](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Jak přejít z Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Jak používat vlastní S3-kompatibilní úložiště pro zálohy](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Jak převést SQLite zálohy na EML soubory](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Podporujete self-hosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Svůj e-mail můžete snadno importovat do Forward Email (např. pomocí [Thunde
     </span>
   </div>
 </div>
+
+### Jak přejít z Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Poštu, kontakty a kalendáře můžete z Google Workspace přesunout do Forward Email. Pošta až do posledního kroku dál přichází do Googlu.
+
+1. **Nastavte doménu a schránky.** Přidejte doménu a ověřte ji pomocí jejího záznamu TXT. Záznamy MX zatím nechte směrovat na Google. V pokročilém nastavení domény můžete kontrolu MX až do přepnutí ignorovat. Poté pro každou osobu vytvořte schránku a vygenerujte heslo (viz [Podporujete příjem emailů přes IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Přesuňte poštu.** Poštu každé osoby exportujte pomocí [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). V našich aplikacích nebo ve webmailu otevřete **Nastavení → Import a export** a vyberte soubor (viz [Jak importovat a migrovat svou stávající poštovní schránku](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Přesuňte kontakty.** Exportujte je z Kontaktů Google jako soubor vCard (`.vcf`). V našich aplikacích nebo ve webmailu otevřete kontakty a zvolte **Importovat vCard**. Kontakt, který už existuje, se aktualizuje a nepřidá se dvakrát.
+
+4. **Přesuňte kalendáře.** Exportujte je z Kalendáře Google; pro každý kalendář dostanete jeden soubor `.ics`. V našich aplikacích nebo ve webmailu otevřete kalendář, do kterého události patří, a pro každý soubor zvolte **Importovat kalendář** (každý nejvýše 5 MB). Importují se události, úkoly ne.
+
+5. **Přepněte záznamy MX.** Nasměrujte je na naše servery (viz [Jak začít a nastavit přeposílání emailů](#how-do-i-get-started-and-set-up-email-forwarding)). Poté stejně jako v kroku 2 importujte poštu, která mezitím dorazila do Googlu.
 
 ### Jak mohu používat vlastní S3-kompatibilní úložiště pro zálohy {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

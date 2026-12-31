@@ -43,6 +43,7 @@
   * [Máy chủ của bạn đặt ở đâu](#where-are-your-servers-located)
   * [Làm thế nào để xuất và sao lưu hộp thư của tôi](#how-do-i-export-and-backup-my-mailbox)
   * [Làm thế nào để nhập và di chuyển hộp thư hiện có của tôi](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Làm thế nào để chuyển từ Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Làm thế nào để sử dụng bộ nhớ tương thích S3 của riêng tôi cho sao lưu](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Làm thế nào để chuyển đổi sao lưu SQLite sang tập tin EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Bạn có hỗ trợ tự lưu trữ không](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Bạn có thể dễ dàng nhập email của mình vào Forward Email (ví dụ
     </span>
   </div>
 </div>
+
+### Làm thế nào để chuyển từ Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Bạn có thể chuyển thư, danh bạ và lịch từ Google Workspace sang Forward Email. Thư vẫn tiếp tục đến Google cho tới bước cuối cùng.
+
+1. **Thiết lập tên miền và hộp thư.** Thêm tên miền của bạn và xác minh bằng bản ghi TXT, đồng thời tạm thời để các bản ghi MX trỏ về Google. Trong phần cài đặt nâng cao của tên miền, bạn có thể bỏ qua việc kiểm tra MX cho tới khi chuyển đổi. Sau đó, tạo hộp thư và tạo mật khẩu cho từng người (xem [Bạn có hỗ trợ nhận email bằng IMAP không](#do-you-support-receiving-email-with-imap)).
+
+2. **Chuyển thư.** Xuất thư của từng người bằng [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Trong ứng dụng hoặc webmail của chúng tôi, mở **Cài đặt → Nhập và xuất** và chọn tệp (xem [Làm thế nào để nhập và di chuyển hộp thư hiện có của tôi](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Chuyển danh bạ.** Xuất từ Google Danh bạ dưới dạng tệp vCard (`.vcf`). Trong ứng dụng hoặc webmail của chúng tôi, mở danh bạ và chọn **Nhập vCard**. Liên hệ đã có sẽ được cập nhật, không bị thêm hai lần.
+
+4. **Chuyển lịch.** Xuất từ Google Lịch, bạn sẽ nhận được một tệp `.ics` cho mỗi lịch. Trong ứng dụng hoặc webmail của chúng tôi, mở lịch chứa các sự kiện đó và chọn **Nhập lịch** cho từng tệp (mỗi tệp tối đa 5 MB). Sự kiện được nhập; việc cần làm thì không.
+
+5. **Chuyển bản ghi MX.** Trỏ chúng về máy chủ của chúng tôi (xem [Làm thế nào để bắt đầu và thiết lập chuyển tiếp email](#how-do-i-get-started-and-set-up-email-forwarding)). Sau đó, nhập thư đã đến Google trong thời gian đó, như ở bước 2.
 
 ### Làm thế nào để tôi sử dụng bộ nhớ tương thích S3 của riêng tôi cho việc sao lưu {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

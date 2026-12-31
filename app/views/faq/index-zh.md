@@ -43,6 +43,7 @@
   * [你们的服务器位于哪里](#where-are-your-servers-located)
   * [如何导出和备份我的邮箱](#how-do-i-export-and-backup-my-mailbox)
   * [如何导入和迁移我现有的邮箱](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [如何从 Google Workspace 迁移](#how-do-i-migrate-from-google-workspace)
   * [如何使用我自己的兼容 S3 的存储进行备份](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [如何将 SQLite 备份转换为 EML 文件](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [你们支持自托管吗](#do-you-support-self-hosting)
@@ -1228,6 +1229,20 @@ echo "Test email body" | mail -s "Test Subject" recipient@example.com
     </span>
   </div>
 </div>
+
+### 如何从 Google Workspace 迁移 {#how-do-i-migrate-from-google-workspace}
+
+您可以将邮件、联系人和日历从 Google Workspace 迁移到 Forward Email。在最后一步之前，邮件仍会送达 Google。
+
+1. **设置域名和邮箱。** 添加您的域名并通过其 TXT 记录进行验证，MX 记录暂时保持指向 Google。在切换之前，您可以在域名的高级设置中忽略 MX 检查。然后为每位成员创建邮箱并生成密码（参见 [你们支持通过 IMAP 接收邮件吗](#do-you-support-receiving-email-with-imap)）。
+
+2. **迁移邮件。** 使用 [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail) 导出每位成员的邮件。在我们的应用或网页邮箱中，打开 **设置 → 导入和导出** 并选择该文件（参见 [如何导入和迁移我现有的邮箱](#how-do-i-import-and-migrate-my-existing-mailbox)）。
+
+3. **迁移联系人。** 从 Google 通讯录导出为 vCard 文件（`.vcf`）。在我们的应用或网页邮箱中，打开联系人并选择 **导入 vCard**。已存在的联系人会被更新，不会重复添加。
+
+4. **迁移日历。** 从 Google 日历导出，每个日历会得到一个 `.ics` 文件。在我们的应用或网页邮箱中，打开这些活动所属的日历，并为每个文件选择 **导入日历**（每个文件不超过 5 MB）。活动会被导入，任务不会。
+
+5. **切换 MX 记录。** 将其指向我们的服务器（参见 [如何开始并设置邮件转发](#how-do-i-get-started-and-set-up-email-forwarding)）。然后按照第 2 步的方法，导入在此期间送达 Google 的邮件。
 
 ### 我如何使用自己的兼容 S3 存储进行备份 {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

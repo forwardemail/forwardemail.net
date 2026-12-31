@@ -43,6 +43,7 @@
   * [Missä palvelimesi sijaitsevat](#where-are-your-servers-located)
   * [Kuinka viedä ja varmuuskopioida postilaatikko](#how-do-i-export-and-backup-my-mailbox)
   * [Kuinka tuoda ja siirtää olemassa oleva postilaatikko](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Miten siirryn Google Workspacesta](#how-do-i-migrate-from-google-workspace)
   * [Kuinka käyttää omaa S3-yhteensopivaa tallennustilaa varmuuskopioihin](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Kuinka muuntaa SQLite-varmuuskopiot EML-tiedostoiksi](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Tuetteko itseisännöintiä](#do-you-support-self-hosting)
@@ -1229,6 +1230,20 @@ Voit helposti tuoda sähköpostisi Forward Emailiin (esim. käyttämällä [Thun
     </span>
   </div>
 </div>
+
+### Miten siirryn Google Workspacesta {#how-do-i-migrate-from-google-workspace}
+
+Voit siirtää sähköpostisi, yhteystietosi ja kalenterisi Google Workspacesta Forward Emailiin. Sähköposti saapuu Googleen viimeiseen vaiheeseen asti.
+
+1. **Määritä verkkotunnus ja postilaatikot.** Lisää verkkotunnuksesi ja vahvista se sen TXT-tietueella. Jätä MX-tietueet toistaiseksi osoittamaan Googleen. Verkkotunnuksen lisäasetuksissa voit ohittaa MX-tarkistuksen siihen asti, kun vaihdat tietueet. Luo sitten jokaiselle henkilölle postilaatikko ja salasana (katso [Tuetteko sähköpostin vastaanottamista IMAPilla](#do-you-support-receiving-email-with-imap)).
+
+2. **Siirrä sähköposti.** Vie jokaisen henkilön sähköposti palvelulla [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Avaa sovelluksissamme tai verkkopostissa **Asetukset → Tuonti ja vienti** ja valitse tiedosto (katso [Kuinka tuoda ja siirtää olemassa oleva postilaatikko](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Siirrä yhteystiedot.** Vie ne Googlen Yhteystiedoista vCard-tiedostona (`.vcf`). Avaa yhteystiedot sovelluksissamme tai verkkopostissa ja valitse **Tuo vCard**. Jo olemassa oleva yhteystieto päivitetään, eikä sitä lisätä kahdesti.
+
+4. **Siirrä kalenterit.** Vie ne Google Kalenterista, josta saat yhden `.ics`-tiedoston kalenteria kohti. Avaa sovelluksissamme tai verkkopostissa kalenteri, johon tapahtumat kuuluvat, ja valitse **Tuo kalenteri** jokaiselle tiedostolle (kukin enintään 5 Mt). Tapahtumat tuodaan, tehtäviä ei.
+
+5. **Vaihda MX-tietueet.** Osoita ne palvelimiimme (katso [Kuinka aloittaa ja määrittää sähköpostin edelleenlähetys](#how-do-i-get-started-and-set-up-email-forwarding)). Tuo sen jälkeen Googleen sillä välin saapunut sähköposti samalla tavalla kuin vaiheessa 2.
 
 ### Kuinka käytän omaa S3-yhteensopivaa tallennustilaa varmuuskopioihin {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

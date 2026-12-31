@@ -43,6 +43,7 @@
   * [Gdzie znajdują się wasze serwery](#where-are-your-servers-located)
   * [Jak eksportować i tworzyć kopie zapasowe mojej skrzynki pocztowej](#how-do-i-export-and-backup-my-mailbox)
   * [Jak importować i migrować moją istniejącą skrzynkę pocztową](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Jak przenieść się z Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Jak używać własnej pamięci zgodnej z S3 do kopii zapasowych](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Jak konwertować kopie zapasowe SQLite na pliki EML](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Czy wspieracie self-hosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Możesz łatwo zaimportować swoją pocztę do Forward Email (np. używając [Th
     </span>
   </div>
 </div>
+
+### Jak przenieść się z Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Możesz przenieść pocztę, kontakty i kalendarze z Google Workspace do Forward Email. Poczta do ostatniego kroku nadal trafia do Google.
+
+1. **Skonfiguruj domenę i skrzynki pocztowe.** Dodaj domenę i zweryfikuj ją za pomocą jej rekordu TXT, a rekordy MX na razie zostaw skierowane na Google. W ustawieniach zaawansowanych domeny możesz pominąć sprawdzanie MX do czasu przełączenia. Następnie utwórz skrzynkę pocztową i wygeneruj hasło dla każdej osoby (zobacz [Czy wspieracie odbieranie maili przez IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Przenieś pocztę.** Wyeksportuj pocztę każdej osoby za pomocą [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). W naszych aplikacjach lub poczcie w przeglądarce otwórz **Ustawienia → Import i eksport** i wybierz plik (zobacz [Jak importować i migrować moją istniejącą skrzynkę pocztową](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Przenieś kontakty.** Wyeksportuj je z Kontaktów Google jako plik vCard (`.vcf`). W naszych aplikacjach lub poczcie w przeglądarce otwórz kontakty i wybierz **Importuj vCard**. Kontakt, który już istnieje, zostanie zaktualizowany i nie zostanie dodany dwa razy.
+
+4. **Przenieś kalendarze.** Wyeksportuj je z Kalendarza Google; otrzymasz jeden plik `.ics` na każdy kalendarz. W naszych aplikacjach lub poczcie w przeglądarce otwórz kalendarz, do którego należą wydarzenia, i dla każdego pliku wybierz **Importuj kalendarz** (każdy do 5 MB). Importowane są wydarzenia, zadania nie.
+
+5. **Przełącz rekordy MX.** Skieruj je na nasze serwery (zobacz [Jak zacząć i ustawić przekazywanie maili](#how-do-i-get-started-and-set-up-email-forwarding)). Następnie, tak jak w kroku 2, zaimportuj pocztę, która w międzyczasie dotarła do Google.
 
 ### Jak korzystać z własnej pamięci zgodnej z S3 do kopii zapasowych {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

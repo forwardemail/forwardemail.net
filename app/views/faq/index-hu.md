@@ -43,6 +43,7 @@
   * [Hol találhatók a szervereitek](#where-are-your-servers-located)
   * [Hogyan exportálhatom és készíthetek biztonsági mentést a postaládámról](#how-do-i-export-and-backup-my-mailbox)
   * [Hogyan importálhatom és migrálhatom a meglévő postaládámat](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Hogyan költözhetek át a Google Workspace-ről](#how-do-i-migrate-from-google-workspace)
   * [Hogyan használhatom saját S3-kompatibilis tárhelyemet biztonsági mentésekhez](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Hogyan konvertálhatom az SQLite biztonsági mentéseket EML fájlokká](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Támogatjátok az önálló üzemeltetést](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Könnyedén importálhatja az e-mailjeit a Forward Email szolgáltatásba (péld
     </span>
   </div>
 </div>
+
+### Hogyan költözhetek át a Google Workspace-ről {#how-do-i-migrate-from-google-workspace}
+
+Leveleit, névjegyeit és naptárait átköltöztetheti a Google Workspace-ről a Forward Emailbe. A levelek az utolsó lépésig továbbra is a Google-höz érkeznek.
+
+1. **Állítsa be a domaint és a postafiókokat.** Adja hozzá a domaint, és igazolja a TXT rekordjával. Az MX rekordokat egyelőre hagyja a Google-re mutatni. A domain speciális beállításaiban az átállásig figyelmen kívül hagyhatja az MX-ellenőrzést. Ezután hozzon létre postafiókot, és generáljon jelszót minden személynek (lásd: [Támogatjátok az IMAP-on keresztüli email fogadást](#do-you-support-receiving-email-with-imap)).
+
+2. **Költöztesse át a leveleket.** Exportálja minden személy leveleit a következővel: [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Alkalmazásainkban vagy a webes levelezőben nyissa meg a **Beállítások → Importálás és exportálás** részt, és válassza ki a fájlt (lásd: [Hogyan importálhatom és migrálhatom a meglévő postaládámat](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Költöztesse át a névjegyeket.** Exportálja őket a Google Névjegyekből vCard-fájlként (`.vcf`). Alkalmazásainkban vagy a webes levelezőben nyissa meg a névjegyeket, és válassza a **vCard importálása** lehetőséget. A már meglévő névjegy frissül, nem kerül be kétszer.
+
+4. **Költöztesse át a naptárakat.** Exportálja őket a Google Naptárból, amely naptáranként egy `.ics` fájlt ad. Alkalmazásainkban vagy a webes levelezőben nyissa meg azt a naptárat, amelyhez az események tartoznak, és minden fájlhoz válassza a **Naptár importálása** lehetőséget (fájlonként legfeljebb 5 MB). Az események importálódnak, a feladatok nem.
+
+5. **Állítsa át az MX rekordokat.** Irányítsa őket a szervereinkre (lásd: [Hogyan kezdjem el és állítsam be az email továbbítást](#how-do-i-get-started-and-set-up-email-forwarding)). Ezután a 2. lépéshez hasonlóan importálja azokat a leveleket, amelyek időközben a Google-höz érkeztek.
 
 ### Hogyan használhatom a saját S3-kompatibilis tárolómat biztonsági mentésekhez {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

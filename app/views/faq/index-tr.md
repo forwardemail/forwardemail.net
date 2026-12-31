@@ -43,6 +43,7 @@
   * [Sunucularınız nerede bulunuyor](#where-are-your-servers-located)
   * [Posta kutumu nasıl dışa aktarır ve yedeklerim](#how-do-i-export-and-backup-my-mailbox)
   * [Mevcut posta kutumu nasıl içe aktarır ve taşırım](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Google Workspace'ten nasıl geçiş yaparım](#how-do-i-migrate-from-google-workspace)
   * [Yedekler için kendi S3 uyumlu depolamamı nasıl kullanırım](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [SQLite yedeklerini EML dosyalarına nasıl dönüştürürüm](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Kendi kendine barındırmayı destekliyor musunuz](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ E-postanızı Forward Email'e (örneğin [Thunderbird](https://www.thunderbird.n
     </span>
   </div>
 </div>
+
+### Google Workspace'ten nasıl geçiş yaparım {#how-do-i-migrate-from-google-workspace}
+
+E-postalarınızı, kişilerinizi ve takvimlerinizi Google Workspace'ten Forward Email'e taşıyabilirsiniz. E-postalarınız son adıma kadar Google'a ulaşmaya devam eder.
+
+1. **Alan adınızı ve posta kutularınızı ayarlayın.** Alan adınızı ekleyin ve TXT kaydıyla doğrulayın; MX kayıtlarını şimdilik Google'ı gösterecek şekilde bırakın. Alan adının gelişmiş ayarlarında, geçiş yapana kadar MX denetimini yok sayabilirsiniz. Ardından her kişi için bir posta kutusu oluşturun ve parola üretin (bkz. [IMAP ile e-posta alımını destekliyor musunuz](#do-you-support-receiving-email-with-imap)).
+
+2. **E-postalarınızı taşıyın.** Her kişinin e-postalarını [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail) ile dışa aktarın. Uygulamalarımızda veya web postamızda **Ayarlar → İçe ve dışa aktarma** bölümünü açın ve dosyayı seçin (bkz. [Mevcut posta kutumu nasıl içe aktarır ve taşırım](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Kişilerinizi taşıyın.** Google Kişiler'den vCard dosyası (`.vcf`) olarak dışa aktarın. Uygulamalarımızda veya web postamızda kişilerinizi açın ve **vCard İçe Aktar** seçeneğini belirleyin. Zaten var olan bir kişi güncellenir, iki kez eklenmez.
+
+4. **Takvimlerinizi taşıyın.** Google Takvim'den dışa aktarın; her takvim için bir `.ics` dosyası alırsınız. Uygulamalarımızda veya web postamızda etkinliklerin ait olduğu takvimi açın ve her dosya için **Takvimi İçe Aktar** seçeneğini belirleyin (her biri en fazla 5 MB). Etkinlikler içe aktarılır, görevler aktarılmaz.
+
+5. **MX kayıtlarınızı değiştirin.** Kayıtları sunucularımıza yönlendirin (bkz. [Başlamak ve e-posta yönlendirmeyi ayarlamak için ne yapmalıyım](#how-do-i-get-started-and-set-up-email-forwarding)). Ardından, bu sırada Google'a ulaşan e-postaları 2. adımdaki gibi içe aktarın.
 
 ### Yedeklemeler için kendi S3 uyumlu depolamamı nasıl kullanırım {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

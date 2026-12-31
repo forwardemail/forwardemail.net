@@ -43,6 +43,7 @@
   * [Hvor er serverne deres lokalisert](#where-are-your-servers-located)
   * [Hvordan eksporterer og sikkerhetskopierer jeg postboksen min](#how-do-i-export-and-backup-my-mailbox)
   * [Hvordan importerer og migrerer jeg min eksisterende postboks](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Hvordan migrerer jeg fra Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Hvordan bruker jeg min egen S3-kompatible lagring for sikkerhetskopier](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Hvordan konverterer jeg SQLite-sikkerhetskopier til EML-filer](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Støtter dere selvhosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Du kan enkelt importere e-posten din til Forward Email (f.eks. ved å bruke [Thu
     </span>
   </div>
 </div>
+
+### Hvordan migrerer jeg fra Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Du kan flytte e-posten, kontaktene og kalenderne dine fra Google Workspace til Forward Email. E-posten fortsetter å komme til Google fram til det siste trinnet.
+
+1. **Sett opp domenet og postkassene dine.** Legg til domenet ditt og bekreft det med TXT-oppføringen. La MX-oppføringene peke til Google inntil videre. I domenets avanserte innstillinger kan du ignorere MX-kontrollen til du bytter. Opprett deretter en postkasse og generer et passord for hver person (se [Støtter dere mottak av e-post med IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Flytt e-posten.** Eksporter e-posten til hver person med [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Åpne **Innstillinger → Import og eksport** i appene eller webmailen vår, og velg filen (se [Hvordan importerer og migrerer jeg min eksisterende postboks](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Flytt kontaktene.** Eksporter dem fra Google Kontakter som en vCard-fil (`.vcf`). Åpne kontaktene dine i appene eller webmailen vår, og velg **Importer vCard**. En kontakt som allerede finnes, blir oppdatert og ikke lagt til to ganger.
+
+4. **Flytt kalenderne.** Eksporter dem fra Google Kalender, som gir deg én `.ics`-fil per kalender. Åpne kalenderen hendelsene hører hjemme i, i appene eller webmailen vår, og velg **Importer kalender** for hver fil (opptil 5 MB hver). Hendelser importeres, oppgaver gjør det ikke.
+
+5. **Bytt MX-oppføringene.** Pek dem til serverne våre (se [Hvordan kommer jeg i gang og setter opp e-postvideresending](#how-do-i-get-started-and-set-up-email-forwarding)). Importer deretter e-posten som i mellomtiden har kommet til Google, som i trinn 2.
 
 ### Hvordan bruker jeg min egen S3-kompatible lagring for sikkerhetskopier {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 

@@ -43,6 +43,7 @@
   * [Var finns era servrar](#where-are-your-servers-located)
   * [Hur exporterar och säkerhetskopierar jag min brevlåda](#how-do-i-export-and-backup-my-mailbox)
   * [Hur importerar och migrerar jag min befintliga brevlåda](#how-do-i-import-and-migrate-my-existing-mailbox)
+  * [Hur migrerar jag från Google Workspace](#how-do-i-migrate-from-google-workspace)
   * [Hur använder jag min egen S3-kompatibla lagring för säkerhetskopior](#how-do-i-use-my-own-s3-compatible-storage-for-backups)
   * [Hur konverterar jag SQLite-säkerhetskopior till EML-filer](#how-do-i-convert-sqlite-backups-to-eml-files)
   * [Stöder ni självhosting](#do-you-support-self-hosting)
@@ -1230,6 +1231,20 @@ Du kan enkelt importera din e-post till Forward Email (t.ex. med [Thunderbird](h
     </span>
   </div>
 </div>
+
+### Hur migrerar jag från Google Workspace {#how-do-i-migrate-from-google-workspace}
+
+Du kan flytta din e-post, dina kontakter och dina kalendrar från Google Workspace till Forward Email. E-posten fortsätter att komma till Google fram till det sista steget.
+
+1. **Konfigurera din domän och dina brevlådor.** Lägg till din domän och verifiera den med dess TXT-post. Låt MX-posterna peka på Google tills vidare. I domänens avancerade inställningar kan du ignorera MX-kontrollen tills du byter. Skapa sedan en brevlåda och generera ett lösenord för varje person (se [Stöder ni att ta emot e-post med IMAP](#do-you-support-receiving-email-with-imap)).
+
+2. **Flytta din e-post.** Exportera varje persons e-post med [Google Takeout](https://takeout.google.com/settings/takeout/custom/gmail). Öppna **Inställningar → Import och export** i våra appar eller vår webbmail och välj filen (se [Hur importerar och migrerar jag min befintliga brevlåda](#how-do-i-import-and-migrate-my-existing-mailbox)).
+
+3. **Flytta dina kontakter.** Exportera dem från Google Kontakter som en vCard-fil (`.vcf`). Öppna dina kontakter i våra appar eller vår webbmail och välj **Importera vCard**. En kontakt som redan finns uppdateras och läggs inte till två gånger.
+
+4. **Flytta dina kalendrar.** Exportera dem från Google Kalender, som ger dig en `.ics`-fil per kalender. Öppna kalendern som händelserna hör hemma i, i våra appar eller vår webbmail, och välj **Importera kalender** för varje fil (upp till 5 MB vardera). Händelser importeras, uppgifter gör det inte.
+
+5. **Byt dina MX-poster.** Peka dem mot våra servrar (se [Hur kommer jag igång och ställer in e-postvidarebefordran](#how-do-i-get-started-and-set-up-email-forwarding)). Importera sedan, som i steg 2, den e-post som under tiden har kommit till Google.
 
 ### Hur använder jag min egen S3-kompatibla lagring för säkerhetskopior {#how-do-i-use-my-own-s3-compatible-storage-for-backups}
 
