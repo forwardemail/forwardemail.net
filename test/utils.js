@@ -627,4 +627,7 @@ exports.normalizeBuildHashes = (html) =>
       /-[\da-f]{10}(\.(?:png|svg|jpe?g|ico|webp|css|js|woff2?|mp4|webm|vtt))/g,
       '-HASH$1'
     )
-    .replace(/(integrity="sha\d{3}-)[^"]+"/g, '$1HASH"');
+    .replace(/(integrity="sha\d{3}-)[^"]+"/g, '$1HASH"')
+    // (the footer's copyright year, which failed every page snapshot on
+    // the first of January)
+    .replace(/(&copy; )\d{4}/g, '$1YEAR');
